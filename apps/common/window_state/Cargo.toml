@@ -2,6 +2,7 @@
 name = "galaxy-window-state"
 version = "1.0.1"
 edition = "2021"
+license = "GPL-3.0-only"
 description = "Cosmos Suite: every app reopens the way it was left (size, position, monitor, maximized)"
 
 [lib]

@@ -94,7 +94,9 @@ def main(platform, app, out):
     if missing:
         sys.exit("no licence text for " + ", ".join(missing))
     with open(os.path.join(out, "THIRD-PARTY-LICENSES.txt"), "w", encoding="utf-8", newline="\r\n") as f:
-        f.write("This program contains the following work of others. Each entry names its licence, where its source is,\n"
+        f.write("This program is part of Cosmos Suite, free software under the GPL v3 (LICENSE.txt). Its source:\n"
+                "https://github.com/DevCatLink/cosmos-suite\n\n"
+                "It contains the following work of others. Each entry names its licence, where its source is,\n"
                 "and the numbers of the licence texts below. Where two licences are offered, either one applies.\n"
                 "Other files here with licences in their names cover further parts.\n\n")
         f.write("\n".join(parts) + "\n")

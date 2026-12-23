@@ -2,6 +2,7 @@
 name = "mailjob"
 version = "1.0.0"
 edition = "2021"
+license = "GPL-3.0-only"
 
 # libmailjob.so: the background check for MailJobService (main process). Engine only: no UI, no GPU.
 [lib]

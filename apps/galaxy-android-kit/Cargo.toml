@@ -2,6 +2,7 @@
 name = "galaxykit"
 version = "1.0.0"
 edition = "2021"
+license = "GPL-3.0-only"
 description = "Shared UI kit of the Cosmos Suite phone apps (Gallery, Mail, Chat): JNI, keyboard, theme, widgets, updates"
 
 [dependencies]

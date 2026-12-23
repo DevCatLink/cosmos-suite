@@ -2,6 +2,7 @@
 name = "galaxy-lounge"
 version = "0.1.2"
 edition = "2024"
+license = "GPL-3.0-only"
 build = "build.rs"
 description = "Cosmos Lounge: a native window around the official Discord web app (unofficial, not affiliated with Discord)"
 

@@ -67,7 +67,8 @@ Android apps, is in [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Licences
 
-Parts of the suite are GPL v3. Which licence applies to what is in [LICENSING.md](LICENSING.md).
+The suite is free software under the [GPL v3](LICENSE). What it uses from others keeps its own licence:
+see [LICENSING.md](LICENSING.md).
 
 Not affiliated with Samsung, Microsoft, Anthropic, Spotify, WhatsApp, Meta, Discord or Google. All product names
 belong to their owners.

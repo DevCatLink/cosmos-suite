@@ -19,4 +19,5 @@ case $app in
   files) mkdir -p "$out/licences"; cp "$a/vendor/unrar/license.txt" "$out/licences/unrar.txt" ;;
   display) mkdir -p "$out/licences"; cp "$a/windows/assets/vdd/LICENSE.txt" "$out/licences/virtual-display-driver.txt" ;;
 esac
+[ -f "$out/LICENSE.txt" ] || cp "$root/LICENSE" "$out/LICENSE.txt"
 python3 -I "$root/tools/third_party.py" "$platform" "$app" "$out"

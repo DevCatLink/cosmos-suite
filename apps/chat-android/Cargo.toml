@@ -2,6 +2,7 @@
 name = "galaxychat"
 version = "1.0.0"
 edition = "2021"
+license = "GPL-3.0-only"
 
 # Cosmos Chat home: NativeActivity + egui (glow/GLES), ":ui" process only while open.
 [lib]

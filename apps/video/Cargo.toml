@@ -2,6 +2,7 @@
 name = "splice-rs"
 version = "1.6.1"
 edition = "2024"
+license = "GPL-3.0-only"
 
 [dependencies]
 galaxy-window-state = { path = "../common/window_state" }

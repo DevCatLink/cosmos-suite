@@ -2,6 +2,7 @@
 name = "galaxy-procinfo"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
 description = "Cosmos Suite shared process table: plain-words descriptions and Essential/Optional/Bloat groups (data + lookup only)"
 
 [dependencies]

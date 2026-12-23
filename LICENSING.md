@@ -1,19 +1,17 @@
 # Licences
 
-The author hasn't chosen a licence for their own code yet. Until then all rights are reserved, except where a
-licence below says otherwise.
+Cosmos Suite, Copyright (C) 2026 DevCatLink, is free software: you can redistribute it and/or modify it under the terms
+of the GNU General Public License, version 3, as published by the Free Software Foundation. It comes without any
+warranty. The text is in [LICENSE](LICENSE). This covers everything in this repository except the work of others below.
 
-## Under the GPL v3
+Some parts couldn't have another licence: Cosmos Share (and Cosmos Taskbar, which contains it) builds on rquickshare,
+and Cosmos Play on moonlight-common-c. Their notices are in `apps/share/dist` and `apps/play/dist`.
 
-| Part | Why | Texts |
-|---|---|---|
-| Cosmos Share (`apps/share`) | Its Quick Share part comes from rquickshare | `apps/share/dist` |
-| Cosmos Taskbar (`apps/taskbar`, `apps/taskbar-guard`) with everything compiled into it | Contains Cosmos Share | `apps/share/dist` |
-| Cosmos Play (`apps/play`) | Built on moonlight-common-c | `apps/play/LICENSE.txt`, `apps/play/dist` |
+**Additional permission for Cosmos Files**, under section 7 of the GPL v3: you may combine Cosmos Files with RARLAB's
+UnRAR code (`apps/files/vendor/unrar`), or a changed version of it, and share the result. The UnRAR licence applies to
+that code and the GPL v3 to the rest.
 
-The parts of the suite these programs are built from (`apps/common`, `apps/galaxy-update`, `apps/select`,
-`apps/record`, `apps/index/client`, `apps/galaxy-link-proto`) may be used under the GPL v3 as part of them. The
-source for the programs in the downloads is this repository at the commit named beside them.
+The source for the programs in the downloads is this repository at the commit named beside them.
 
 ## Work of others in this repository
 
@@ -28,7 +26,7 @@ source for the programs in the downloads is this repository at the commit named 
 | Virtual Display Driver (`apps/display/windows/assets/vdd`) | MIT | `LICENSE.txt` there |
 | llama.cpp (in the engine of Cosmos AI) | MIT | `apps/chat/LICENSES.txt` |
 | GenieX header (`apps/chat/engine/npu/geniex.h`) | BSD-3-Clause | `geniex-LICENSE.txt` there |
-| rawloader, a library in Cosmos Photo | LGPL 2.1: you may change it and rebuild Cosmos Photo from this source for that | in `THIRD-PARTY-LICENSES.txt` of the program |
+| rawloader, a library in Cosmos Photo | LGPL 2.1 | in `THIRD-PARTY-LICENSES.txt` of the program |
 | WebView2 loader (`WebView2Loader.dll`) | Microsoft's WebView2 SDK licence (BSD style) | `docs/licences/webview2.txt` |
 | libunwind (`libunwind.dll` beside the programs) | Apache 2.0 with LLVM exception | `docs/licences/llvm.txt` |
 

@@ -2,6 +2,7 @@
 name="nowtest"
 version="0.1.0"
 edition="2024"
+license = "GPL-3.0-only"
 [dependencies]
 windows={version="0.101.0",features=["Win32_Foundation","Win32_Security","Win32_System_Threading","Win32_System_StationsAndDesktops","Win32_System_JobObjects","Win32_UI_WindowsAndMessaging","Win32_UI_Input_KeyboardAndMouse","Win32_Graphics_Gdi","Win32_System_Com","Foundation","Foundation_Collections","Media","Media_Control","Win32_System_WinRT","Win32_UI_Shell","Win32_System_LibraryLoader","Storage_Streams"]}
 [profile.release]

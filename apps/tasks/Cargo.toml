@@ -2,6 +2,7 @@
 name = "galaxy-tasks"
 version = "0.4.1"
 edition = "2024"
+license = "GPL-3.0-only"
 build = "build.rs"
 
 [[bin]]

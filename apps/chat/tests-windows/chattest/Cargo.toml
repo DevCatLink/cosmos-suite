@@ -2,6 +2,7 @@
 name="chattest"
 version="0.1.0"
 edition="2024"
+license = "GPL-3.0-only"
 [dependencies]
 serde_json="1"
 windows={version="0.62",features=["Win32_Foundation","Win32_System_JobObjects","Win32_System_StationsAndDesktops","Win32_System_Threading","Win32_UI_WindowsAndMessaging","Win32_UI_HiDpi","Win32_Security","Win32_Graphics_Gdi"]}

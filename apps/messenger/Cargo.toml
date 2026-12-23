@@ -2,6 +2,7 @@
 name = "galaxy-messenger"
 version = "0.1.7"
 edition = "2024"
+license = "GPL-3.0-only"
 build = "build.rs"
 description = "Cosmos Messenger: a native window around the official WhatsApp Web (unofficial, not affiliated with WhatsApp or Meta)"
 

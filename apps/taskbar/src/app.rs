@@ -447,6 +447,7 @@ impl App {
         let hooks = Hooks::install(w.bar, WM_REFRESH);
         power::register_notifications(w.bar);
         crate::perfmode::watch(w.bar, WM_CONTROL);
+        crate::kblight::watch(w.bar, WM_CONTROL);
         crate::sysload::init(w.bar, WM_LOAD);
         let mut app = App {
             appbar: AppBar::new(w.bar, WM_APPBAR),
@@ -2753,11 +2754,12 @@ impl App {
         // Control Center view
         let (wifi, bt, brightness, bt_devices) = { let c = self.control.shared.lock().unwrap(); (c.wifi, c.bluetooth, c.brightness, c.bt_devices.clone()) };
         let perf = crate::perfmode::read(&self.power);
+        let kblight = crate::kblight::read();
         let installed = |stem: &str| crate::config::sibling_exe(stem).is_some();
         let order = ui::control::order(&self.cfg.cc_order);
         let available = |id: &str| match id {
             "record" => crate::recordhost::hosted() || installed("GalaxyRecord"), "select" => self.select_available(), "share" => !crate::sharehost::hosted() && installed("GalaxyShare"), "display" => self.display_view.as_ref().is_some_and(|d| d.installed || d.monitors.names.len() > 1),
-            "wifi" => wifi.is_some(), "bluetooth" => bt.is_some(), "quickshare" => crate::sharehost::hosted(), "perf" => perf.is_some(),
+            "wifi" => wifi.is_some(), "bluetooth" => bt.is_some(), "quickshare" => crate::sharehost::hosted(), "perf" => perf.is_some(), "kblight" => kblight.is_some(),
             "link" => crate::sharehost::hosted() || installed("GalaxyShare"), _ => true,
         };
         let airplane = wifi == Some(false) && bt != Some(true);
@@ -2766,6 +2768,7 @@ impl App {
             "wifi" => wifi, "bluetooth" => bt, "airplane" => Some(airplane), "saver" => Some(self.power.saver), "dark" => Some(self.dark),
             // lit when it is not on Windows' standard
             "perf" => perf.map(|n| !n.saver && n.mode != Some(crate::perfmode::Mode::Balanced)),
+            "kblight" => kblight.map(|k| k.level > 0),
             "dnd" => Some(self.panel_state.dnd), "quickshare" => share.as_ref().map(|s| s.visible),
             "display" => self.display_view.as_ref().filter(|d| d.installed).map(|d| d.lit()), _ => None,
         };
@@ -2793,7 +2796,7 @@ impl App {
             wifi: wifi_pill, bluetooth: bt_pill, account, account_initial,
             tiles, hidden, brightness, volume: self.vol, networks: &self.networks, bt_devices: &bt_devices, speed: crate::speedtest::view(), phone: phone_card, battery: self.battery,
             share: share.is_some(), updates: self.updates.len(),
-            display: self.display_view.clone(), perf, now_perf: self.cfg.now_perf,
+            display: self.display_view.clone(), perf, kblight, now_perf: self.cfg.now_perf,
             sound: self.sound_view.as_ref().map(|s| s.0.clone()), buds: crate::buds::view(),
         };
         let mut acts = Vec::new();
@@ -2934,6 +2937,7 @@ impl App {
                 "quickshare" => { let on = crate::sharehost::state().map(|s| s.visible).unwrap_or(false); crate::sharehost::set_visible(!on); }
                 "display" => self.display_tile(),
                 "perf" => if let Some(n) = crate::perfmode::read(&self.power) { self.set_perf(n.mode.map_or(crate::perfmode::Mode::Balanced, |m| m.next())); },
+                "kblight" => if let Some(k) = crate::kblight::read() { self.set_kblight((k.level + 1) % 4); },
                 "location" => open(self, "ms-settings:privacy-location"),
                 "link" => if crate::sharehost::hosted() { crate::sharehost::open(crate::sharehost::OpenPage::Phone) } else { run(self, "GalaxyShare", "") },
                 "keyboard" => { self.hide_panel(); crate::shellmode::toggle_touch_keyboard(); }
@@ -2969,6 +2973,8 @@ impl App {
             C::Details(ui::control::List::Wifi) => open(self, "ms-settings:network-wifi"),
             C::Details(ui::control::List::Bluetooth) => open(self, "ms-settings:bluetooth"),
             C::Details(ui::control::List::Display) => if crate::config::sibling_exe("GalaxyDisplay").is_some() { self.hide_panel(); crate::display::run("--show"); } else { open(self, "ms-settings:display") },
+            C::KbLight(l) => self.set_kblight(l),
+            C::Details(ui::control::List::KbLight) => open(self, "samsungsettings15:-Cat-Keyboard"),
             C::Details(ui::control::List::Perf) => open(self, "ms-settings:powersleep"),
             C::Details(_) => { self.hide_panel(); crate::sharehost::open(crate::sharehost::OpenPage::Home); }
             C::LocationSettings => open(self, "ms-settings:privacy-location"),
@@ -3272,6 +3278,11 @@ impl App {
         crate::perfmode::set(m, self.power.on_ac);
         if let Some(p) = &mut self.panel { p.request(); }
         if self.now_open { self.menu.request(); }
+    }
+
+    fn set_kblight(&mut self, level: u8) {
+        crate::kblight::set(level);
+        if let Some(p) = &mut self.panel { p.request(); }
     }
 
     /// The Second screen toggle: connect or disconnect, whichever is due.
@@ -3638,7 +3649,7 @@ impl App {
                 if self.now_open { self.menu.request(); } else if self.fullscreen || self.slide <= 0.5 || !self.now_shows_load() { self.want_load(false); } else { self.bar.request(); }
             }
             WM_CONTROL => {
-                if let Some(e) = crate::perfmode::take_error() { self.toast = Some(e); }
+                if let Some(e) = crate::perfmode::take_error().or_else(crate::kblight::take_error) { self.toast = Some(e); }
                 if self.now_open { self.menu.request(); }
                 if let Some(p) = &mut self.panel { p.request(); } self.bar.request(); }
             WM_HOTKEY => self.shell_hotkey(w.0 as i32),

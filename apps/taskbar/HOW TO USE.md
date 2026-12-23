@@ -2,7 +2,7 @@
 
 Cosmos Taskbar is a fast replacement for the Windows 11 taskbar. It looks like the rest of Cosmos Suite: One UI 9 frosted glass and calm dark greys, with system blue (#3E91FF) only for what's on or selected.
 
-Version 0.3.28.
+Version 0.3.29.
 
 It runs as a normal app for your user account. It doesn't need admin rights, it doesn't install a service and it doesn't change Explorer.
 
@@ -16,7 +16,7 @@ Cosmos Taskbar appears edge to edge at the bottom of the screen and stays there.
 **Updating:**
 
 - **By hand:** put `GalaxyTaskbar.new.exe` next to `GalaxyTaskbar.exe` and double-click `GalaxyTaskbar update.bat`.
-- **From your update server:** with `GalaxyUpdate` installed next to the other Cosmos apps, Cosmos Taskbar checks once a day (on power and on an unmetered network) for all Cosmos apps, itself included. When something is ready, the Control Center shows **Updates ready (n)** at the bottom and the Now Bar shows a quiet item. Tap it: the taskbar installs its own update and restarts itself; the other apps install on their next start.
+- **From GitHub:** with `GalaxyUpdate` installed next to the other Cosmos apps, Cosmos Taskbar checks once a day (on power and on an unmetered network) for all Cosmos apps, itself included. When something is ready, the Control Center shows **Updates ready (n)** at the bottom and the Now Bar shows a quiet item. Tap it: the taskbar installs its own update and restarts itself; the other apps install on their next start.
 
 ## What's on the bar
 
@@ -101,6 +101,11 @@ Everything else is under **More settings**:
 - hiding the Windows taskbar
 - the Fn keys test
 - the experimental Cosmos Shell
+
+## What's new in 0.3.29
+
+- **Keyboard light in the Control Center** (Samsung laptops with a lit keyboard): the tile shows the level and goes to the next one: off, 30 %, 60 %, 100 %. Tap its name, or right-click or hold the tile, to pick a level. Windows has no setting for this light on these laptops, so the taskbar presses the same key as the Fn shortcut and Samsung's background program does the rest. If that program doesn't answer, the tile says so. Not confirmed on a real laptop yet.
+- **The Fn shortcut itself** also needs Samsung's background program, which did not start under Cosmos Shell before 0.3.28.
 
 ## What's new in 0.3.28
 

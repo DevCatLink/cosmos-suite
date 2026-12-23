@@ -80,10 +80,13 @@ fn samsung() -> Option<Samsung> {
 }
 
 /// A value of Samsung's key as text, whether it is kept as a number or as text.
-fn text(name: windows::core::PCWSTR) -> Option<String> {
+fn text(name: windows::core::PCWSTR) -> Option<String> { hklm_text(SAMSUNG, name) }
+
+/// The same for any key of HKEY_LOCAL_MACHINE.
+pub fn hklm_text(key: windows::core::PCWSTR, name: windows::core::PCWSTR) -> Option<String> {
     use windows::Win32::System::Registry::*;
     let (mut b, mut n, mut kind) = ([0u16; 128], 256u32, REG_VALUE_TYPE::default());
-    unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, SAMSUNG, name, RRF_RT_REG_SZ | RRF_RT_REG_DWORD, Some(&mut kind), Some(b.as_mut_ptr() as _), Some(&mut n)) }.ok().ok()?;
+    unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, key, name, RRF_RT_REG_SZ | RRF_RT_REG_DWORD, Some(&mut kind), Some(b.as_mut_ptr() as _), Some(&mut n)) }.ok().ok()?;
     if kind == REG_DWORD { return Some((b[0] as u32 | (b[1] as u32) << 16).to_string()); }
     Some(String::from_utf16_lossy(&b[..(n as usize / 2).min(b.len())]).trim_end_matches('\0').to_string())
 }

@@ -36,6 +36,7 @@ mod perf;
 mod fullscreen;
 mod glass;
 mod recordhost;
+mod kblight;
 mod perfmode;
 mod power;
 mod safety;

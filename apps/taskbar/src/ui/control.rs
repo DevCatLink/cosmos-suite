@@ -11,7 +11,7 @@ use crate::perfmode::Mode;
 use crate::speedtest::Phase;
 
 /// Default order. Wi-Fi and Bluetooth are the two big pills on top; the rest is the round grid.
-pub const ALL: [&str; 18] = ["wifi", "bluetooth", "airplane", "dnd", "perf", "saver", "dark", "night", "quickshare", "link", "record", "select", "hotspot", "display", "location", "keyboard", "rotation", "share"];
+pub const ALL: [&str; 19] = ["wifi", "bluetooth", "airplane", "dnd", "perf", "kblight", "saver", "dark", "night", "quickshare", "link", "record", "select", "hotspot", "display", "location", "keyboard", "rotation", "share"];
 
 /// The saved order with toggles that came later (or were never moved) at their default place.
 pub fn order(saved: &[String]) -> Vec<String> {
@@ -27,6 +27,7 @@ fn meta(id: &str) -> (&'static str, &'static str) {
         "airplane" => ("\u{E709}", "Airplane mode"),
         "quickshare" => ("\u{E72D}", "Quick Share"),
         "perf" => (Mode::Balanced.icon(), "Performance"),
+        "kblight" => ("\u{ED39}", "Keyboard light"),
         "saver" => ("\u{EBA6}", "Energy saver"),
         "dark" => ("\u{E708}", "Dark mode"),
         "night" => ("\u{E706}", "Night light"),
@@ -45,7 +46,7 @@ fn meta(id: &str) -> (&'static str, &'static str) {
 }
 
 #[derive(Default, PartialEq, Clone, Copy)]
-pub enum List { #[default] None, Wifi, Bluetooth, Share, Display, Sound, Perf }
+pub enum List { #[default] None, Wifi, Bluetooth, Share, Display, Sound, Perf, KbLight }
 
 /// The Sound popup: devices (id, name, default) and the app mixer.
 #[derive(Clone, Default)]
@@ -145,6 +146,8 @@ pub struct View<'a> {
     /// Windows' power mode (None where Windows has none).
     pub perf: Option<crate::perfmode::Now>,
     pub now_perf: bool,
+    /// The keyboard's backlight (None where it can't be read).
+    pub kblight: Option<crate::kblight::Now>,
     /// The internet speed test in the Wi-Fi popup.
     pub speed: crate::speedtest::View,
 }
@@ -159,6 +162,8 @@ pub enum Act {
     ToggleHidden(String),
     /// Switch Windows' power mode.
     Perf(Mode),
+    /// Keyboard backlight: go to this level (0 to 3).
+    KbLight(u8),
     /// "Performance" in the Now Bar on / off.
     NowPerf(bool),
     Brightness(u8),
@@ -324,6 +329,7 @@ pub fn content(ui: &mut egui::Ui, st: &mut State, v: &View, out: &mut Vec<Act>) 
             g = n.mode.map_or(g, Mode::icon);
             label = if n.saver { "Held by energy saver" } else { n.mode.map_or(label, |m| n.name(m)) };
         }
+        if *id == "kblight" && !st.edit && let Some(k) = v.kblight { label = ["Keyboard light off", "Keyboard light 30 %", "Keyboard light 60 %", "Keyboard light 100 %"][k.level.min(3) as usize]; }
         if *id == "display" && let Some(l) = v.display.as_ref().and_then(|d| d.tile_label()) { label = l; }
         // on: a white circle with a dark icon (One UI 9); off: light glass with a white icon
         gp.text(c, Align2::CENTER_CENTER, g, FontId::proportional(19.0), if *hidden { p.muted } else { Color32::WHITE.lerp_to_gamma(p.on_accent, if super::accent_white() { t } else { 0.0 }) });
@@ -355,11 +361,12 @@ pub fn content(ui: &mut egui::Ui, st: &mut State, v: &View, out: &mut Vec<Act>) 
         } else if r.clicked() {
             out.push(Act::Tile(id.to_string()));
         }
-        if !st.edit && *id == "perf" {
+        if !st.edit && matches!(*id, "perf" | "kblight") {
             // the round chip goes to the next mode; the label (or a long-press) opens the choice
+            let list = if *id == "perf" { List::Perf } else { List::KbLight };
             let label_r = Rect::from_min_max(pos2(cell.left(), cell.top() + 60.0), pos2(cell.right(), cell.bottom()));
-            let lr = ui.interact(label_r.intersect(grid), Id::unique("cc-perf-label"), Sense::click());
-            if lr.clicked() || r.secondary_clicked() || r.long_touched() { st.open_detail(List::Perf, tr, ui.input(|i| i.time)); }
+            let lr = ui.interact(label_r.intersect(grid), Id::unique(("cc-choice-label", *id)), Sense::click());
+            if lr.clicked() || r.secondary_clicked() || r.long_touched() { st.open_detail(list, tr, ui.input(|i| i.time)); }
         }
         if !st.edit && *id == "display" {
             // the round chip toggles the tablet screen; the label (or a long-press) opens the popup
@@ -808,7 +815,7 @@ fn monitors(ui: &mut egui::Ui, m: &crate::display::Monitors, out: &mut Vec<Act>)
 fn detail_content(ui: &mut egui::Ui, st: &mut State, v: &View, list: List, out: &mut Vec<Act>) {
     let p = pal();
     let soft = Color32::from_rgb(0x2a, 0x2a, 0x2a);
-    let title = match list { List::Wifi => "Wi-Fi", List::Bluetooth => "Bluetooth", List::Share => "Quick Share", List::Display => "Second screen", List::Sound => "Sound", List::Perf => "Performance", List::None => "" };
+    let title = match list { List::Wifi => "Wi-Fi", List::Bluetooth => "Bluetooth", List::Share => "Quick Share", List::Display => "Second screen", List::Sound => "Sound", List::Perf => "Performance", List::KbLight => "Keyboard light", List::None => "" };
     ui.vertical_centered(|ui| { ui.label(super::bold(title, 24.0)); });
     ui.add_space(12.0);
     let bottom = 52.0;
@@ -1058,6 +1065,26 @@ fn detail_content(ui: &mut egui::Ui, st: &mut State, v: &View, list: List, out: 
                 ui.add(egui::Label::new(RichText::new(line).size(12.5).color(p.muted)).wrap());
                 ui.add_space(4.0);
                 live(ui, out);
+            }
+            List::KbLight => {
+                let Some(k) = v.kblight else { return };
+                group(ui, &mut |ui| for (n, name) in crate::kblight::LEVELS.iter().enumerate() {
+                    let on = k.level as usize == n;
+                    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 52.0), Sense::click());
+                    if resp.hovered() { ui.painter().rect_filled(r, 12.0, Color32::from_white_alpha(10)); }
+                    let t = ui.ctx().animate_bool_with_time(Id::unique(("kblight", n)), on, 0.15);
+                    let c = pos2(r.left() + 22.0, r.center().y);
+                    ui.painter().circle_filled(c, 20.0, Color32::from_white_alpha(22).lerp_to_gamma(p.accent, t));
+                    // the symbol is as bright as the keys would be
+                    let ink = Color32::WHITE.gamma_multiply([0.35, 0.55, 0.78, 1.0][n]);
+                    ui.painter().text(c, Align2::CENTER_CENTER, "\u{ED39}", FontId::proportional(17.0), ink.lerp_to_gamma(p.on_accent, if super::accent_white() { t } else { 0.0 }));
+                    ui.painter().text(pos2(r.left() + 54.0, r.center().y), Align2::LEFT_CENTER, *name, FontId::proportional(15.0), p.text);
+                    ui.painter().text(pos2(r.right() - 14.0, r.center().y), Align2::CENTER_CENTER, "\u{E73E}", FontId::proportional(15.0), p.accent_text.gamma_multiply(t));
+                    if resp.clicked() && !on { out.push(Act::KbLight(n as u8)); }
+                });
+                let line = if k.answers { "The light steps through its levels like with the Fn key, so it can pass a brighter one on the way." }
+                    else { "Samsung's background program didn't answer the last time. Signing out and in can help. Details opens Samsung Settings." };
+                ui.add(egui::Label::new(RichText::new(line).size(12.5).color(p.muted)).wrap());
             }
             List::None => {}
         }

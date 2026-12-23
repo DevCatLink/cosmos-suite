@@ -1,0 +1,18 @@
+[package]
+name = "galaxylink"
+version = "0.1.0"
+edition = "2021"
+
+# The app's UI: NativeActivity + egui (glow/GLES). Runs in the ":ui" process only while open.
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+linkshared = { path = "../shared" }
+galaxy-link-proto = { workspace = true }
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "android-native-activity"] }
+egui = { version = "0.38.1", default-features = false }
+winit = { version = "0.30.13", default-features = false, features = ["android-native-activity"] }
+serde_json = { workspace = true }
+jni = { workspace = true }
+rqrr = { version = "0.10", default-features = false }

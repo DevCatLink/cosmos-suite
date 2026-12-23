@@ -1,0 +1,157 @@
+/* The Cosmos look for WhatsApp Web: colours and shapes only (SUITE.md palette and radii).
+ *
+ * It switches itself off when it no longer fits:
+ *  - `:has(#pane-side)`: only while the chat list is on the page. The QR code page and the loading
+ *    screen always keep WhatsApp's own look.
+ *  - `@container style(...)`: only while WhatsApp still defines the colour names used here. If they
+ *    are renamed, no rule below applies.
+ * Selectors use ids, data-testid, data-icon and role, never WhatsApp's generated class names.
+ * No url() or @import: a style sheet must not cause any request. */
+
+@container style(--WDS-surface-default) and style(--WDS-content-default) and style(--WDS-systems-bubble-surface-outgoing) {
+  /* Every level from the page's root down to the chat list, and what sits beside it (chat, menus,
+   * dialogs): WhatsApp may set its theme on any of them. */
+  :has(#pane-side) > * {
+    --galaxy-look: on;
+    color-scheme: dark;
+
+    /* Accent: Cosmos green */
+    --WDS-accent: #3DDC84 !important;
+    --WDS-accent-RGB: 61, 220, 132 !important;
+    --WDS-accent-emphasized: #81E8AF !important;
+    --WDS-accent-emphasized-RGB: 129, 232, 175 !important;
+    --WDS-accent-deemphasized: #1E3A2B !important;
+    --WDS-accent-deemphasized-RGB: 30, 58, 43 !important;
+    --WDS-content-on-accent: #000000 !important;
+    --WDS-content-on-accent-RGB: 0, 0, 0 !important;
+    --WDS-content-action-emphasized: #81E8AF !important;
+    --WDS-content-action-emphasized-RGB: 129, 232, 175 !important;
+    --WDS-content-external-link: #81E8AF !important;
+    --WDS-content-external-link-RGB: 129, 232, 175 !important;
+    --WDS-secondary-positive: #3DDC84 !important;
+    --WDS-secondary-positive-RGB: 61, 220, 132 !important;
+    --WDS-secondary-positive-deemphasized: #1E3A2B !important;
+    --WDS-secondary-positive-deemphasized-RGB: 30, 58, 43 !important;
+    --WDS-persistent-activity-indicator: #3DDC84 !important;
+    --WDS-persistent-activity-indicator-RGB: 61, 220, 132 !important;
+    --WDS-persistent-always-branded: #3DDC84 !important;
+    --WDS-persistent-always-branded-RGB: 61, 220, 132 !important;
+    /* Text */
+    --WDS-content-default: #FAFAFA !important;
+    --WDS-content-default-RGB: 250, 250, 250 !important;
+    --WDS-content-action-default: #FAFAFA !important;
+    --WDS-content-action-default-RGB: 250, 250, 250 !important;
+    --WDS-content-deemphasized: #A6A6AB !important;
+    --WDS-content-deemphasized-RGB: 166, 166, 171 !important;
+    --WDS-content-disabled: #6B6B70 !important;
+    --WDS-content-disabled-RGB: 107, 107, 112 !important;
+    /* Backgrounds: true black, cards on top */
+    --WDS-background-wash-plain: #000000 !important;
+    --WDS-background-wash-plain-RGB: 0, 0, 0 !important;
+    --WDS-background-wash-inset: #000000 !important;
+    --WDS-background-wash-inset-RGB: 0, 0, 0 !important;
+    --WDS-background-elevated-wash-plain: #171717 !important;
+    --WDS-background-elevated-wash-plain-RGB: 23, 23, 23 !important;
+    --WDS-background-elevated-wash-inset: #171717 !important;
+    --WDS-background-elevated-wash-inset-RGB: 23, 23, 23 !important;
+    --WDS-surface-default: #000000 !important;
+    --WDS-surface-default-RGB: 0, 0, 0 !important;
+    --WDS-surface-emphasized: #1F1F1F !important;
+    --WDS-surface-emphasized-RGB: 31, 31, 31 !important;
+    --WDS-surface-highlight: #1F1F1F !important;
+    --WDS-surface-highlight-RGB: 31, 31, 31 !important;
+    --WDS-surface-pressed: #2A2A2A !important;
+    --WDS-surface-pressed-RGB: 42, 42, 42 !important;
+    --WDS-surface-elevated-default: #1F1F1F !important;
+    --WDS-surface-elevated-default-RGB: 31, 31, 31 !important;
+    --WDS-surface-elevated-emphasized: #2A2A2A !important;
+    --WDS-surface-elevated-emphasized-RGB: 42, 42, 42 !important;
+    /* Navigation, selected chat, filters */
+    --WDS-components-surface-nav-bar: #000000 !important;
+    --WDS-components-surface-nav-bar-RGB: 0, 0, 0 !important;
+    --WDS-components-active-list-row: #1E3A2B !important;
+    --WDS-components-active-list-row-RGB: 30, 58, 43 !important;
+    --WDS-components-filter-surface-selected: #1E3A2B !important;
+    --WDS-components-filter-surface-selected-RGB: 30, 58, 43 !important;
+    /* Lines */
+    --WDS-lines-divider: #1F1F1F !important;
+    --WDS-lines-divider-RGB: 31, 31, 31 !important;
+    --WDS-lines-outline-default: #3A3A3E !important;
+    --WDS-lines-outline-default-RGB: 58, 58, 62 !important;
+    --WDS-lines-outline-deemphasized: #2E2E2E !important;
+    --WDS-lines-outline-deemphasized-RGB: 46, 46, 46 !important;
+    /* Chat and bubbles */
+    --WDS-systems-chat-background-wallpaper: #000000 !important;
+    --WDS-systems-chat-background-wallpaper-RGB: 0, 0, 0 !important;
+    --WDS-systems-chat-foreground-wallpaper: #000000 !important;
+    --WDS-systems-chat-foreground-wallpaper-RGB: 0, 0, 0 !important;
+    --WDS-systems-chat-surface-composer: #1F1F1F !important;
+    --WDS-systems-chat-surface-composer-RGB: 31, 31, 31 !important;
+    --WDS-systems-chat-surface-tray: #000000 !important;
+    --WDS-systems-chat-surface-tray-RGB: 0, 0, 0 !important;
+    --WDS-systems-bubble-surface-incoming: #1F1F1F !important;
+    --WDS-systems-bubble-surface-incoming-RGB: 31, 31, 31 !important;
+    --WDS-systems-bubble-surface-outgoing: #1E3A2B !important;
+    --WDS-systems-bubble-surface-outgoing-RGB: 30, 58, 43 !important;
+    --WDS-systems-bubble-surface-system: #171717 !important;
+    --WDS-systems-bubble-surface-system-RGB: 23, 23, 23 !important;
+    --WDS-systems-bubble-surface-e2e: #171717 !important;
+    --WDS-systems-bubble-surface-e2e-RGB: 23, 23, 23 !important;
+    --WDS-systems-bubble-surface-business: #171717 !important;
+    --WDS-systems-bubble-surface-business-RGB: 23, 23, 23 !important;
+    --WDS-systems-bubble-content-deemphasized: #A6A6AB !important;
+    --WDS-systems-bubble-content-deemphasized-RGB: 166, 166, 171 !important;
+    /* Older names that parts of the page still use */
+    --background-default: #000000 !important;
+    --background-default-hover: #1F1F1F !important;
+    --background-default-active: #1E3A2B !important;
+    --panel-background: #000000 !important;
+    --panel-header-background: #000000 !important;
+    --search-container-background: #1F1F1F !important;
+    --drawer-background: #000000 !important;
+    --dropdown-background: #1F1F1F !important;
+    --intro-background: #000000 !important;
+    --compose-panel-background: #000000 !important;
+    --compose-input-background: #1F1F1F !important;
+    --conversation-panel-background: #000000 !important;
+    --incoming-background: #1F1F1F !important;
+    --incoming-background-deeper: #2A2A2A !important;
+    --outgoing-background: #1E3A2B !important;
+    --outgoing-background-deeper: #2A4F3B !important;
+    --system-message-background: #171717 !important;
+    --unread-marker-background: #3DDC84 !important;
+  }
+}
+
+@container style(--galaxy-look: on) {
+  /* Page */
+  #app, .app-wrapper-web, #side, #pane-side, #main { background-color: #000000 !important; }
+  #app { font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif !important; }
+  * { scrollbar-width: thin; scrollbar-color: #3A3A3E transparent; }
+  ::selection { background-color: #3DDC84; color: #000000; }
+
+  /* Chat list */
+  #pane-side [data-testid="cell-frame-container"] { border-radius: 16px !important; }
+  #side [data-testid="chat-list-search-container"] div:has(> div > input) {
+    background-color: #1F1F1F !important;
+    border-color: transparent !important;
+    border-radius: 26px !important;
+  }
+
+  /* Chat header and the plain black background behind the messages */
+  #main [data-testid="conversation-header"] { background-color: #000000 !important; border-color: #1F1F1F !important; }
+  #main [data-testid^="conversation-background"] { opacity: 0 !important; }
+
+  /* Bubbles: evenly rounded, without the little tail */
+  #main [data-testid="msg-container"] > div:first-of-type { border-radius: 16px !important; }
+  #main [data-testid="msg-container"] :is([data-icon^="tail"], [data-testid^="tail"]) { display: none !important; }
+
+  /* Input field */
+  #main footer { background-color: #000000 !important; border-color: transparent !important; }
+  #main footer [data-testid="compose-box"] > span > div > div > div:has([role="textbox"]) { border-radius: 26px !important; }
+
+  /* Menus and dialogs */
+  [role="menu"] { border-radius: 20px !important; }
+  [role="menu"] [role="menuitem"] { border-radius: 12px !important; }
+  [data-animate-modal-popup="true"] { border-radius: 26px !important; }
+}

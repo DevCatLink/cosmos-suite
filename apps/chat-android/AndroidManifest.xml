@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.galaxystudio.chat">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- only asked when claude.ai voice input wants the microphone -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Cosmos Update -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Cosmos Link API: only apps signed with the Cosmos Suite key (defined by every suite app) -->
+    <permission android:name="com.galaxystudio.permission.LINK_API" android:protectionLevel="signature" />
+    <uses-permission android:name="com.galaxystudio.permission.LINK_API" />
+    <queries>
+        <package android:name="com.galaxystudio.link" />
+        <!-- open non-claude.ai links in the default browser -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
+    <uses-feature android:glEsVersion="0x00030000" android:required="true" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <application
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:theme="@style/Black"
+        android:allowBackup="false"
+        android:extractNativeLibs="false"
+        android:resizeableActivity="true"
+        android:supportsRtl="true">
+
+        <!-- Home (accounts): egui in its own process, alive only while open -->
+        <activity android:name=".ChatActivity"
+            android:process=":ui"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|fontScale">
+            <meta-data android:name="android.app.lib_name" android:value="galaxychat" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter android:label="@string/ask">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <!-- claude.ai links (e.g. the e-mail sign-in link), if you allow it under "Open by default" -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="claude.ai" />
+            </intent-filter>
+        </activity>
+
+        <!-- One process + WebView data directory per account (separate cookies / sign-in) -->
+        <activity android:name=".Acct0" android:process=":a0" android:taskAffinity="com.galaxystudio.chat.a0" android:launchMode="singleTask" android:exported="false" android:theme="@style/Black" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode" />
+        <activity android:name=".Acct1" android:process=":a1" android:taskAffinity="com.galaxystudio.chat.a1" android:launchMode="singleTask" android:exported="false" android:theme="@style/Black" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode" />
+        <activity android:name=".Acct2" android:process=":a2" android:taskAffinity="com.galaxystudio.chat.a2" android:launchMode="singleTask" android:exported="false" android:theme="@style/Black" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode" />
+        <activity android:name=".Acct3" android:process=":a3" android:taskAffinity="com.galaxystudio.chat.a3" android:launchMode="singleTask" android:exported="false" android:theme="@style/Black" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode" />
+        <activity android:name=".Acct4" android:process=":a4" android:taskAffinity="com.galaxystudio.chat.a4" android:launchMode="singleTask" android:exported="false" android:theme="@style/Black" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode" />
+
+        <receiver android:name="com.galaxystudio.update.InstallReceiver" android:exported="false" />
+    </application>
+</manifest>

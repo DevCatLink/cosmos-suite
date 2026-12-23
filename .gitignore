@@ -1,0 +1,14 @@
+/target/
+/out/
+target/
+apps/installer/payload/*
+!apps/installer/payload/.gitkeep
+apps/*/build/
+__pycache__/
+*.log
+# never in here: keys and the settings of a publishing PC
+signing.key
+update.json
+access.dat
+*.jks
+*.keystore

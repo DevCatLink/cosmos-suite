@@ -1,0 +1,57 @@
+[package]
+name = "galaxy-tasks"
+version = "0.4.1"
+edition = "2024"
+build = "build.rs"
+
+[[bin]]
+name = "GalaxyTasks"
+path = "src/main.rs"
+
+[dependencies]
+# which PC this is: name and core types
+galaxy-device-info = { path = "../common/device_info" }
+galaxy-window-state = { path = "../common/window_state" }
+# auto-updates from the Cosmos Suite server (chip, Updates card, install on exit)
+galaxy_update = { path = "../galaxy-update", features = ["egui"] }
+galaxy-procinfo = { path = "../galaxy-procinfo" }
+egui = "0.38.1"
+egui-winit = "0.38.1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+winit = "0.30.13"
+windows = { version = "0.101.0", features = [
+  "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D_Fxc",
+  "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_DirectComposition", "Win32_Graphics_Dwm", "Win32_Graphics_DXCore",
+  "Win32_Graphics_Gdi",
+  "Win32_System_Com",
+  "Win32_System_Threading", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_Memory",
+  "Win32_System_Power", "Win32_System_SystemInformation", "Win32_System_Performance", "Win32_System_IO", "Win32_System_LibraryLoader",
+  "Win32_System_Diagnostics_Debug", "Win32_System_Services",
+  "Win32_System_Kernel", "Win32_System_Environment", "Win32_System_Time",
+  "Win32_Storage_FileSystem", "Win32_Storage_Packaging_Appx",
+  "Win32_Devices_DeviceAndDriverInstallation",
+  "Win32_Security",
+  "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock",
+] }
+
+# Final build profile per SUITE.md (fat LTO, one codegen unit). While iterating use
+# lto = "thin" and codegen-units = 16.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# The bindings crate is huge to compile and only thin wrappers: build it cheaply.
+[profile.release.package.windows]
+opt-level = 1
+codegen-units = 16
+
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 2

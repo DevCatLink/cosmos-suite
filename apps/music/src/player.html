@@ -1,0 +1,34 @@
+<!doctype html><meta charset="utf-8"><title>Cosmos Music</title>
+<script>
+// The page around Spotify's official Web Playback SDK. It has no look: Cosmos Music's own window shows everything.
+const send = m => chrome.webview.postMessage(m);
+const waiting = [];
+let player;
+chrome.webview.addEventListener('message', e => {
+  const m = e.data;
+  if (m.c === 'token') { waiting.splice(0).forEach(cb => cb(m.v)); return; }
+  if (m.c === 'check') {
+    navigator.requestMediaKeySystemAccess('com.widevine.alpha', [{ initDataTypes: ['cenc'], audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"', robustness: 'SW_SECURE_CRYPTO' }] }])
+      .then(() => send({ t: 'check', ok: true }), () => send({ t: 'check', ok: false }));
+    return;
+  }
+  if (!player) return;
+  if (m.c === 'state') { player.getCurrentState().then(s => s && send({ t: 'state', state: s })); return; }
+  const run = { toggle: () => player.togglePlay(), pause: () => player.pause(), resume: () => player.resume(),
+    next: () => player.nextTrack(), prev: () => player.previousTrack(), seek: () => player.seek(m.v), volume: () => player.setVolume(m.v) }[m.c];
+  if (run) Promise.resolve().then(run).catch(err => send({ t: 'error', kind: 'command', text: String(err && err.message || err) }));
+});
+window.onSpotifyWebPlaybackSDKReady = () => {
+  const start = JSON.parse(document.getElementById('start').textContent);
+  player = new Spotify.Player({ name: start.name, volume: start.volume, enableMediaSession: false,
+    getOAuthToken: cb => { waiting.push(cb); send({ t: 'token' }); } });
+  player.addListener('ready', d => send({ t: 'ready', id: d.device_id }));
+  player.addListener('not_ready', () => send({ t: 'not_ready' }));
+  player.addListener('player_state_changed', s => send({ t: 'state', state: s }));
+  for (const kind of ['initialization_error', 'authentication_error', 'account_error', 'playback_error', 'autoplay_failed'])
+    player.addListener(kind, e => send({ t: 'error', kind, text: String(e && e.message || '') }));
+  player.connect().then(ok => { if (!ok) send({ t: 'error', kind: 'connect', text: '' }); });
+};
+</script>
+<script id="start" type="application/json">/*START*/</script>
+<script src="https://sdk.scdn.co/spotify-player.js" onerror="send({t:'error',kind:'load',text:''})"></script>

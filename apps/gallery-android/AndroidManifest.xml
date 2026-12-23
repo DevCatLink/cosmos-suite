@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.galaxystudio.gallery">
+
+    <!-- Photos and videos (Android 14+: "Allow all" or "Select photos") -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+    <!-- Cosmos Update (HTTPS manifest + APK, installed through Android's own confirmation) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Cosmos Link API: only apps signed with the Cosmos Suite key (defined by every suite app) -->
+    <permission android:name="com.galaxystudio.permission.LINK_API" android:protectionLevel="signature" />
+    <uses-permission android:name="com.galaxystudio.permission.LINK_API" />
+    <queries><package android:name="com.galaxystudio.link" /></queries>
+
+    <uses-feature android:glEsVersion="0x00030000" android:required="true" />
+
+    <application
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:theme="@style/Black"
+        android:allowBackup="false"
+        android:extractNativeLibs="false"
+        android:resizeableActivity="true"
+        android:supportsRtl="true">
+
+        <!-- UI: egui in its own process, alive only while open -->
+        <activity android:name=".GalleryActivity"
+            android:process=":ui"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|fontScale">
+            <meta-data android:name="android.app.lib_name" android:value="galaxygallery" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity android:name=".PlayerActivity"
+            android:process=":ui"
+            android:exported="false"
+            android:theme="@style/Black"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode" />
+
+        <receiver android:name="com.galaxystudio.update.InstallReceiver" android:exported="false" />
+    </application>
+</manifest>

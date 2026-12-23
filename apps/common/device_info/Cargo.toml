@@ -1,0 +1,10 @@
+[package]
+name = "galaxy-device-info"
+version = "1.0.0"
+edition = "2024"
+
+[dependencies]
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_System_SystemInformation"] }
+
+[workspace]

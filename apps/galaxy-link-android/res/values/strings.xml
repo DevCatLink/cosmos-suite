@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Cosmos Link</string>
+    <string name="share_label">Cosmos Share</string>
+    <string name="send_clipboard">Send clipboard</string>
+    <string name="status_starting">Starting…</string>
+    <string name="ch_link">Connection</string>
+    <string name="ch_transfers">Transfers</string>
+    <string name="ch_alerts">From your laptop</string>
+    <string name="receiving">Receiving from your laptop</string>
+    <string name="sending">Sending to your laptop</string>
+    <string name="received">Saved to Download/Galaxy Share · tap to open</string>
+    <string name="sent">Sent to your laptop</string>
+    <string name="failed">Transfer failed</string>
+    <string name="link_from_laptop">Link from your laptop · tap to open</string>
+    <string name="ringing_title">Your laptop is looking for this phone</string>
+    <string name="ringing_text">Tap Stop to silence</string>
+    <string name="stop">Stop</string>
+    <string name="nearby_title">Your laptop is on this Wi-Fi</string>
+    <string name="nearby_text">Tap to connect Cosmos Link</string>
+    <string name="api_opening">Sending · it opens on your laptop when it arrives</string>
+    <string name="share_failed">Couldn\'t open the shared files</string>
+    <string name="scan_hint">Point the camera at the QR code in Cosmos Share on your laptop</string>
+    <string name="type_code">Type the code instead</string>
+    <string name="camera_denied">Camera permission is needed to scan. You can type the code instead.</string>
+    <string name="pairing">Pairing…</string>
+    <plurals name="sending_n">
+        <item quantity="one">Sending %d file to your laptop</item>
+        <item quantity="other">Sending %d files to your laptop</item>
+    </plurals>
+</resources>

@@ -1,0 +1,26 @@
+# Cosmos Relay: phone <-> laptop store-and-forward through the user's relay server.
+#   galaxy-relay (lib galaxy_relay): item format (end-to-end encryption), HTTP API types, client
+#                 (laptop + phone), laptop host service. No OS-specific APIs except ssh.exe/CREATE_NO_WINDOW.
+#   server      (bin galaxy-relay): the daemon on the relay server (Linux, static).
+[workspace]
+resolver = "2"
+members = ["galaxy-relay", "server"]
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+getrandom = "0.2"
+subtle = "2.6"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 2

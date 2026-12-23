@@ -1,0 +1,10 @@
+# Like the other phone apps: no +dotprod/+fp16.
+# The Galaxy Tab S6 Lite 2020 (SM-P610/P615) has an Exynos 9611 = Cortex-A73/A53, i.e. ARMv8.0:
+# code using those ARMv8.2 extensions would crash there with SIGILL. Baseline aarch64 runs on
+# every Tab S6 Lite (2020 Exynos 9611, 2022 Snapdragon 720G, 2024 Exynos 1280).
+[build]
+target = "aarch64-linux-android"
+[unstable]
+build-std = ["std", "panic_abort"]
+[target.aarch64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]

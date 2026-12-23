@@ -1,0 +1,31 @@
+# Cosmos Link for Android: two native libraries so the always-on part stays small.
+#   core -> liblinkcore.so  : loaded by the foreground service (no GPU, no UI); TLS link to the laptop.
+#   ui   -> libgalaxylink.so: NativeActivity + egui, runs in the separate ":ui" process only while open.
+#   shared                  : types both exchange over the local socket.
+[workspace]
+resolver = "2"
+members = ["shared", "core", "ui"]
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+jni = { version = "0.21", default-features = false }
+libc = "0.2"
+galaxy-link-proto = { path = "../galaxy-link-proto", default-features = false }
+
+[profile.release]
+opt-level = "s"          # size first; the hot paths (TLS, SHA-256) are asm in ring
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+[profile.release.package.ring]
+opt-level = 3
+[profile.release.package.sha2]
+opt-level = 3
+[profile.release.package.rqrr]
+opt-level = 3
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 2

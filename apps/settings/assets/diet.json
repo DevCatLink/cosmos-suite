@@ -1,0 +1,988 @@
+{
+ "comment": "Cosmos Settings process diet presets. Process descriptions/groups and the never-stop service list come from the shared crate galaxy-procinfo (processes.json); never_services here adds preset-specific protection. Elevated actions only ever accept items listed here.",
+ "services": [
+  {
+   "name": "DiagTrack",
+   "title": "Connected User Experiences and Telemetry",
+   "set": "disabled",
+   "preset": "strong",
+   "default": true,
+   "requires": null,
+   "tradeoff": "Stops sending usage data to Microsoft. Feedback Hub diagnostics need it."
+  },
+  {
+   "name": "dmwappushservice",
+   "title": "Device management push messages",
+   "set": "disabled",
+   "preset": "strong",
+   "default": true,
+   "requires": null,
+   "tradeoff": "Only used by work/school device management."
+  },
+  {
+   "name": "MapsBroker",
+   "title": "Downloaded maps manager",
+   "set": "disabled",
+   "preset": "strong",
+   "default": true,
+   "requires": null,
+   "tradeoff": "Offline maps stop updating automatically."
+  },
+  {
+   "name": "RetailDemo",
+   "title": "Retail demo",
+   "set": "disabled",
+   "preset": "strong",
+   "default": true,
+   "requires": null,
+   "tradeoff": "Only used in shop demo mode."
+  },
+  {
+   "name": "Fax",
+   "title": "Fax",
+   "set": "disabled",
+   "preset": "strong",
+   "default": true,
+   "requires": null,
+   "tradeoff": "No faxing."
+  },
+  {
+   "name": "WMPNetworkSvc",
+   "title": "Windows Media Player sharing",
+   "set": "disabled",
+   "preset": "strong",
+   "default": true,
+   "requires": null,
+   "tradeoff": "Media Player can't share your library on the network."
+  },
+  {
+   "name": "XblAuthManager",
+   "title": "Xbox Live sign-in",
+   "set": "manual",
+   "preset": "strong",
+   "default": true,
+   "requires": null,
+   "tradeoff": "Xbox games ask to sign in again when started (still works)."
+  },
+  {
+   "name": "XblGameSave",
+   "title": "Xbox game saves",
+   "set": "manual",
+   "preset": "strong",
+   "default": true,
+   "requires": null,
+   "tradeoff": "Xbox cloud saves sync only when a game starts it."
+  },
+  {
+   "name": "XboxNetApiSvc",
+   "title": "Xbox networking",
+   "set": "manual",
+   "preset": "strong",
+   "default": true,
+   "requires": null,
+   "tradeoff": "Xbox multiplayer networking starts on demand."
+  },
+  {
+   "name": "XboxGipSvc",
+   "title": "Xbox accessories",
+   "set": "manual",
+   "preset": "strong",
+   "default": true,
+   "requires": null,
+   "tradeoff": "Xbox controller accessories start on demand."
+  },
+  {
+   "name": "WSearch",
+   "title": "Windows Search indexer",
+   "set": "manual",
+   "preset": "strong",
+   "default": false,
+   "requires": "galaxy_files_index",
+   "tradeoff": "Start menu and Explorer search get slower; Cosmos Files' own index is used instead."
+  },
+  {
+   "name": "SysMain",
+   "title": "SysMain (Superfetch)",
+   "set": "manual",
+   "preset": "strong",
+   "default": false,
+   "requires": null,
+   "tradeoff": "Little gain on 8 GB RAM with fast UFS storage; apps you use often may start a bit slower."
+  },
+  {
+   "name": "lfsvc",
+   "title": "Geolocation",
+   "set": "manual",
+   "preset": "strong",
+   "default": false,
+   "requires": null,
+   "tradeoff": "Maps, weather and Find my device stop knowing your location."
+  },
+  {
+   "name": "PhoneSvc",
+   "title": "Telephony state",
+   "set": "manual",
+   "preset": "strong",
+   "default": true,
+   "requires": null,
+   "tradeoff": "Only for phone calls through the PC."
+  },
+  {
+   "name": "wisvc",
+   "title": "Windows Insider service",
+   "set": "manual",
+   "preset": "strong",
+   "default": false,
+   "requires": null,
+   "tradeoff": "WARNING: you are on an Insider build; this blocks new Insider flights."
+  },
+  {
+   "name": "RemoteRegistry",
+   "title": "Remote Registry",
+   "set": "disabled",
+   "preset": "strong",
+   "default": true,
+   "requires": null,
+   "tradeoff": "Nobody can edit this PC's registry over the network (safer)."
+  },
+  {
+   "name": "WerSvc",
+   "title": "Windows Error Reporting",
+   "set": "manual",
+   "preset": "strong",
+   "default": true,
+   "requires": null,
+   "tradeoff": "Crash reports are sent only when something asks for it."
+  },
+  {
+   "name": "PcaSvc",
+   "title": "Program Compatibility Assistant",
+   "set": "manual",
+   "preset": "strong",
+   "default": false,
+   "requires": null,
+   "tradeoff": "No more 'this program might not have installed correctly' help."
+  },
+  {
+   "name": "TrkWks",
+   "title": "Distributed Link Tracking Client",
+   "set": "manual",
+   "preset": "strong",
+   "default": true,
+   "requires": null,
+   "tradeoff": "Shortcuts to files moved on NTFS network drives aren't repaired."
+  },
+  {
+   "name": "SEMgrSvc",
+   "title": "Payments and NFC/SE Manager",
+   "set": "manual",
+   "preset": "strong",
+   "default": true,
+   "requires": null,
+   "tradeoff": "NFC payments start on demand."
+  },
+  {
+   "name": "WpcMonSvc",
+   "title": "Parental controls",
+   "set": "manual",
+   "preset": "strong",
+   "default": true,
+   "requires": null,
+   "tradeoff": "Family Safety limits start on demand."
+  },
+  {
+   "name": "Spooler",
+   "title": "Print Spooler",
+   "set": "manual",
+   "preset": "max",
+   "default": false,
+   "requires": null,
+   "tradeoff": "Printing only works after the service is started again (opt in)."
+  }
+ ],
+ "never_services": [
+  "AppXSvc",
+  "Appinfo",
+  "AudioEndpointBuilder",
+  "Audiosrv",
+  "BFE",
+  "BthAvctpSvc",
+  "CDPSvc",
+  "CDPUserSvc",
+  "ClipSVC",
+  "CoreMessagingRegistrar",
+  "CryptSvc",
+  "DcomLaunch",
+  "DeviceAssociationService",
+  "DevicesFlowUserSvc",
+  "Dhcp",
+  "DispBrokerDesktopSvc",
+  "DisplayEnhancementService",
+  "Dnscache",
+  "EapHost",
+  "EventLog",
+  "FDResPub",
+  "FontCache",
+  "FrameServer",
+  "InstallService",
+  "LSM",
+  "LicenseManager",
+  "NgcCtnrSvc",
+  "NgcSvc",
+  "NlaSvc",
+  "PlugPlay",
+  "PolicyAgent",
+  "Power",
+  "ProfSvc",
+  "RmSvc",
+  "RpcEptMapper",
+  "RpcSs",
+  "SSDPSRV",
+  "SamSs",
+  "SamsungDeviceSettings",
+  "SamsungPlatformEngine",
+  "SamsungSystemSupportService",
+  "Schedule",
+  "SecurityHealthService",
+  "Sense",
+  "SensorDataService",
+  "SensorService",
+  "SensrSvc",
+  "StateRepository",
+  "StorSvc",
+  "TabletInputService",
+  "TextInputManagementService",
+  "Themes",
+  "TokenBroker",
+  "TrustedInstaller",
+  "UserManager",
+  "UsoSvc",
+  "VaultSvc",
+  "WaaSMedicSvc",
+  "WbioSrvc",
+  "Wcmsvc",
+  "WdNisSvc",
+  "WebClient",
+  "WinDefend",
+  "WinHttpAutoProxySvc",
+  "Winmgmt",
+  "WlanSvc",
+  "WpnService",
+  "WpnUserService",
+  "bthserv",
+  "camsvc",
+  "dot3svc",
+  "fdPHost",
+  "hidserv",
+  "icssvc",
+  "iphlpsvc",
+  "lmhosts",
+  "mpssvc",
+  "msiserver",
+  "netprofm",
+  "nsi",
+  "seclogon",
+  "sppsvc",
+  "upnphost",
+  "wscsvc",
+  "wuauserv"
+ ],
+ "light": [
+  {
+   "id": "widgets_button",
+   "title": "Hide the Widgets button",
+   "tradeoff": "Widgets no longer open from the taskbar (Win+W still works until the package is removed).",
+   "default": true,
+   "user": [
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+     "TaskbarDa",
+     0
+    ]
+   ]
+  },
+  {
+   "id": "copilot_button",
+   "title": "Hide the Copilot button",
+   "tradeoff": "Copilot stays installed; open it from Start if you need it.",
+   "default": true,
+   "user": [
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+     "ShowCopilotButton",
+     0
+    ]
+   ]
+  },
+  {
+   "id": "recall_off",
+   "title": "Turn off Recall-style snapshots and Copilot (policy)",
+   "tradeoff": "Windows AI snapshots (Recall) and the Copilot shortcut are switched off by policy.",
+   "default": true,
+   "machine": [
+    "ai_snapshots",
+    "copilot_policy"
+   ]
+  },
+  {
+   "id": "gamebar_off",
+   "title": "Xbox Game Bar and Game DVR off",
+   "tradeoff": "Win+G and background game recording stop working.",
+   "default": true,
+   "user": [
+    [
+     "System\\GameConfigStore",
+     "GameDVR_Enabled",
+     0
+    ],
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR",
+     "AppCaptureEnabled",
+     0
+    ],
+    [
+     "Software\\Microsoft\\GameBar",
+     "UseNexusForGameBarEnabled",
+     0
+    ]
+   ]
+  },
+  {
+   "id": "tips_off",
+   "title": "Tips, suggestions and ads in Start and Settings off",
+   "tradeoff": "No more suggested apps, tips or 'finish setting up' screens.",
+   "default": true,
+   "user": [
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+     "SubscribedContent-338388Enabled",
+     0
+    ],
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+     "SubscribedContent-338389Enabled",
+     0
+    ],
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+     "SubscribedContent-310093Enabled",
+     0
+    ],
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+     "SubscribedContent-338393Enabled",
+     0
+    ],
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+     "SubscribedContent-353694Enabled",
+     0
+    ],
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+     "SubscribedContent-353696Enabled",
+     0
+    ],
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+     "SystemPaneSuggestionsEnabled",
+     0
+    ],
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+     "SilentInstalledAppsEnabled",
+     0
+    ],
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+     "SoftLandingEnabled",
+     0
+    ],
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\UserProfileEngagement",
+     "ScoobeSystemSettingEnabled",
+     0
+    ]
+   ]
+  },
+  {
+   "id": "spotlight_off",
+   "title": "Windows Spotlight on the lock screen off",
+   "tradeoff": "The lock screen keeps a fixed picture instead of daily Bing photos.",
+   "default": false,
+   "user": [
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+     "RotatingLockScreenEnabled",
+     0
+    ],
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+     "RotatingLockScreenOverlayEnabled",
+     0
+    ]
+   ]
+  },
+  {
+   "id": "edge_background",
+   "title": "Edge Startup boost and background mode off (policy)",
+   "tradeoff": "Edge starts a little slower the first time; it no longer runs when closed.",
+   "default": true,
+   "machine": [
+    "edge_startup_boost",
+    "edge_background"
+   ]
+  },
+  {
+   "id": "bg_policy",
+   "title": "Block all Store apps from running in the background (policy)",
+   "tradeoff": "Strong: Phone Link, Mail and other Store apps get no background updates. Cosmos apps aren't affected.",
+   "default": false,
+   "machine": [
+    "bg_apps_policy"
+   ]
+  }
+ ],
+ "machine_values": [
+  {
+   "id": "ai_snapshots",
+   "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsAI",
+   "name": "DisableAIDataAnalysis",
+   "value": 1
+  },
+  {
+   "id": "copilot_policy",
+   "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsCopilot",
+   "name": "TurnOffWindowsCopilot",
+   "value": 1
+  },
+  {
+   "id": "edge_startup_boost",
+   "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+   "name": "StartupBoostEnabled",
+   "value": 0
+  },
+  {
+   "id": "edge_background",
+   "key": "SOFTWARE\\Policies\\Microsoft\\Edge",
+   "name": "BackgroundModeEnabled",
+   "value": 0
+  },
+  {
+   "id": "bg_apps_policy",
+   "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\AppPrivacy",
+   "name": "LetAppsRunInBackground",
+   "value": 2
+  },
+  {
+   "id": "search_box_suggestions",
+   "key": "SOFTWARE\\Policies\\Microsoft\\Windows\\Explorer",
+   "name": "DisableSearchBoxSuggestions",
+   "value": 1
+  }
+ ],
+ "startup_bloat": [
+  "OneDrive",
+  "Teams",
+  "MSTeams",
+  "com.squirrel.Teams.Teams",
+  "MicrosoftEdgeAutoLaunch",
+  "Spotify",
+  "Discord",
+  "Skype",
+  "Cortana",
+  "Copilot",
+  "Clipchamp",
+  "EpicGamesLauncher",
+  "Steam",
+  "AdobeGCInvoker",
+  "CCleaner"
+ ],
+ "appx": [
+  {
+   "family": "Clipchamp.Clipchamp_yxz26nhyzhsrt",
+   "title": "Clipchamp",
+   "what": "Video editor (Cosmos Studio replaces it)",
+   "default": true,
+   "requires": null
+  },
+  {
+   "family": "Microsoft.BingNews_8wekyb3d8bbwe",
+   "title": "News",
+   "what": "News app",
+   "default": true,
+   "requires": null
+  },
+  {
+   "family": "Microsoft.BingWeather_8wekyb3d8bbwe",
+   "title": "Weather",
+   "what": "Weather app",
+   "default": true,
+   "requires": null
+  },
+  {
+   "family": "Microsoft.BingSearch_8wekyb3d8bbwe",
+   "title": "Bing Search",
+   "what": "Bing web search add-on",
+   "default": true,
+   "requires": null
+  },
+  {
+   "family": "Microsoft.MicrosoftSolitaireCollection_8wekyb3d8bbwe",
+   "title": "Solitaire Collection",
+   "what": "Card games",
+   "default": true,
+   "requires": null
+  },
+  {
+   "family": "Microsoft.GetHelp_8wekyb3d8bbwe",
+   "title": "Get Help",
+   "what": "Microsoft support chat",
+   "default": true,
+   "requires": null
+  },
+  {
+   "family": "Microsoft.WindowsFeedbackHub_8wekyb3d8bbwe",
+   "title": "Feedback Hub",
+   "what": "Insiders use it to send feedback",
+   "default": false,
+   "requires": "not_insider"
+  },
+  {
+   "family": "Microsoft.Todos_8wekyb3d8bbwe",
+   "title": "Microsoft To Do",
+   "what": "Task lists",
+   "default": true,
+   "requires": null
+  },
+  {
+   "family": "microsoft.windowscommunicationsapps_8wekyb3d8bbwe",
+   "title": "Mail and Calendar (old)",
+   "what": "Old mail app",
+   "default": false,
+   "requires": "galaxy_mail_setup"
+  },
+  {
+   "family": "Microsoft.OutlookForWindows_8wekyb3d8bbwe",
+   "title": "Outlook (new)",
+   "what": "Outlook mail",
+   "default": false,
+   "requires": "galaxy_mail_setup"
+  },
+  {
+   "family": "MicrosoftWindows.Client.WebExperience_cw5n1h2txyewy",
+   "title": "Widgets",
+   "what": "Widgets board and its background service",
+   "default": true,
+   "requires": null
+  },
+  {
+   "family": "Microsoft.Copilot_8wekyb3d8bbwe",
+   "title": "Copilot",
+   "what": "Copilot app",
+   "default": false,
+   "requires": null
+  },
+  {
+   "family": "Microsoft.XboxGamingOverlay_8wekyb3d8bbwe",
+   "title": "Xbox Game Bar",
+   "what": "Win+G overlay",
+   "default": true,
+   "requires": null
+  },
+  {
+   "family": "Microsoft.GamingApp_8wekyb3d8bbwe",
+   "title": "Xbox app",
+   "what": "Xbox PC app",
+   "default": false,
+   "requires": null
+  },
+  {
+   "family": "Microsoft.ZuneMusic_8wekyb3d8bbwe",
+   "title": "Media Player",
+   "what": "Music/video player",
+   "default": false,
+   "requires": null
+  },
+  {
+   "family": "Microsoft.ZuneVideo_8wekyb3d8bbwe",
+   "title": "Movies & TV",
+   "what": "Video player",
+   "default": true,
+   "requires": null
+  },
+  {
+   "family": "Microsoft.People_8wekyb3d8bbwe",
+   "title": "People",
+   "what": "Contacts",
+   "default": true,
+   "requires": null
+  },
+  {
+   "family": "Microsoft.PowerAutomateDesktop_8wekyb3d8bbwe",
+   "title": "Power Automate",
+   "what": "Automation",
+   "default": true,
+   "requires": null
+  },
+  {
+   "family": "Microsoft.MicrosoftOfficeHub_8wekyb3d8bbwe",
+   "title": "Microsoft 365 (Office) hub",
+   "what": "Office launcher",
+   "default": false,
+   "requires": null
+  },
+  {
+   "family": "Microsoft.549981C3F5F10_8wekyb3d8bbwe",
+   "title": "Cortana",
+   "what": "Old assistant",
+   "default": true,
+   "requires": null
+  },
+  {
+   "family": "MicrosoftCorporationII.QuickAssist_8wekyb3d8bbwe",
+   "title": "Quick Assist",
+   "what": "Remote help",
+   "default": false,
+   "requires": null
+  },
+  {
+   "family": "Microsoft.Windows.Photos_8wekyb3d8bbwe",
+   "title": "Photos",
+   "what": "Photos app",
+   "default": false,
+   "requires": "galaxy_gallery_default"
+  },
+  {
+   "family": "MicrosoftTeams_8wekyb3d8bbwe",
+   "title": "Teams (personal)",
+   "what": "Teams chat",
+   "default": true,
+   "requires": null
+  },
+  {
+   "family": "MSTeams_8wekyb3d8bbwe",
+   "title": "Teams",
+   "what": "Teams",
+   "default": false,
+   "requires": null
+  },
+  {
+   "family": "Microsoft.YourPhone_8wekyb3d8bbwe",
+   "title": "Phone Link",
+   "what": "Phone Link (Cosmos Link/Share replace it)",
+   "default": false,
+   "requires": "galaxy_link_paired"
+  },
+  {
+   "family": "SAMSUNGELECTRONICSCoLtd.SamsungFlux_3c1yjt4zspk6g",
+   "title": "Samsung Flow",
+   "what": "Samsung phone link",
+   "default": false,
+   "requires": null
+  },
+  {
+   "family": "SAMSUNGELECTRONICSCO.LTD.SamsungMembers_3c1yjt4zspk6g",
+   "title": "Samsung Members",
+   "what": "Samsung community app",
+   "default": false,
+   "requires": null
+  },
+  {
+   "family": "SAMSUNGELECTRONICSCO.LTD.SmartThingsWindows_3c1yjt4zspk6g",
+   "title": "SmartThings",
+   "what": "Samsung smart home",
+   "default": false,
+   "requires": null
+  },
+  {
+   "family": "SAMSUNGELECTRONICSCO.LTD.GalaxyBookExperience_3c1yjt4zspk6g",
+   "title": "Galaxy Book Experience",
+   "what": "Samsung tips app",
+   "default": false,
+   "requires": null
+  }
+ ],
+ "never_appx": [
+  "Microsoft.AAD.BrokerPlugin",
+  "Microsoft.AV1VideoExtension",
+  "Microsoft.AccountsControl",
+  "Microsoft.DesktopAppInstaller",
+  "Microsoft.HEIFImageExtension",
+  "Microsoft.HEVCVideoExtension",
+  "Microsoft.LockApp",
+  "Microsoft.MPEG2VideoExtension",
+  "Microsoft.NET",
+  "Microsoft.RawImageExtension",
+  "Microsoft.SecHealthUI",
+  "Microsoft.Services.Store.Engagement",
+  "Microsoft.StorePurchaseApp",
+  "Microsoft.UI.Xaml",
+  "Microsoft.VCLibs",
+  "Microsoft.VP9VideoExtensions",
+  "Microsoft.WebView2",
+  "Microsoft.WebpImageExtension",
+  "Microsoft.Windows.CloudExperienceHost",
+  "Microsoft.Windows.SecureAssessmentBrowser",
+  "Microsoft.Windows.ShellExperienceHost",
+  "Microsoft.Windows.StartMenuExperienceHost",
+  "Microsoft.WindowsAppRuntime",
+  "Microsoft.WindowsNotepad",
+  "Microsoft.WindowsStore",
+  "Microsoft.Winget.Source",
+  "MicrosoftWindows.Client.CBS",
+  "MicrosoftWindows.Client.Core",
+  "SAMSUNGELECTRONICSCO.LTD.SamsungDeviceSettings",
+  "SAMSUNGELECTRONICSCO.LTD.SamsungPlatform",
+  "SAMSUNGELECTRONICSCO.LTD.SamsungRecovery",
+  "SAMSUNGELECTRONICSCO.LTD.SamsungSettings",
+  "SAMSUNGELECTRONICSCO.LTD.SamsungSystemSupport",
+  "SAMSUNGELECTRONICSCO.LTD.SamsungUpdate"
+ ],
+ "tasks": [
+  {
+   "path": "\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser",
+   "title": "Compatibility appraiser (telemetry)",
+   "tradeoff": "Upgrade compatibility checks run only when Windows Update needs them."
+  },
+  {
+   "path": "\\Microsoft\\Windows\\Application Experience\\ProgramDataUpdater",
+   "title": "Program data updater (telemetry)",
+   "tradeoff": "Stops a daily inventory upload."
+  },
+  {
+   "path": "\\Microsoft\\Windows\\Application Experience\\StartupAppTask",
+   "title": "Startup app impact scan",
+   "tradeoff": "Task Manager's 'startup impact' column may stay empty."
+  },
+  {
+   "path": "\\Microsoft\\Windows\\Application Experience\\PcaPatchDbTask",
+   "title": "Compatibility database update",
+   "tradeoff": "Old-program compatibility fixes update less often."
+  },
+  {
+   "path": "\\Microsoft\\Windows\\Customer Experience Improvement Program\\Consolidator",
+   "title": "CEIP consolidator",
+   "tradeoff": "No Customer Experience Improvement uploads."
+  },
+  {
+   "path": "\\Microsoft\\Windows\\Customer Experience Improvement Program\\UsbCeip",
+   "title": "CEIP USB data",
+   "tradeoff": "No USB usage uploads."
+  },
+  {
+   "path": "\\Microsoft\\Windows\\Autochk\\Proxy",
+   "title": "Autochk telemetry proxy",
+   "tradeoff": "No disk-check telemetry upload."
+  },
+  {
+   "path": "\\Microsoft\\Windows\\DiskDiagnostic\\Microsoft-Windows-DiskDiagnosticDataCollector",
+   "title": "Disk diagnostic data collector",
+   "tradeoff": "No disk diagnostic uploads."
+  },
+  {
+   "path": "\\Microsoft\\Windows\\Feedback\\Siuf\\DmClient",
+   "title": "Feedback client",
+   "tradeoff": "Feedback prompts/data collection paused."
+  },
+  {
+   "path": "\\Microsoft\\Windows\\Feedback\\Siuf\\DmClientOnScenarioDownload",
+   "title": "Feedback scenario download",
+   "tradeoff": "Feedback scenarios aren't downloaded."
+  },
+  {
+   "path": "\\Microsoft\\Windows\\Maps\\MapsUpdateTask",
+   "title": "Offline maps update",
+   "tradeoff": "Offline maps don't update automatically."
+  },
+  {
+   "path": "\\Microsoft\\Windows\\Maps\\MapsToastTask",
+   "title": "Maps notifications",
+   "tradeoff": "No maps notifications."
+  },
+  {
+   "path": "\\Microsoft\\Windows\\CloudExperienceHost\\CreateObjectTask",
+   "title": "Cloud experience setup",
+   "tradeoff": "Fewer 'finish setting up' prompts."
+  },
+  {
+   "path": "\\Microsoft\\Windows\\XblGameSave\\XblGameSaveTask",
+   "title": "Xbox game save sync",
+   "tradeoff": "Xbox cloud saves sync when a game runs."
+  }
+ ],
+ "explorer": [
+  {
+   "id": "exp_recent",
+   "title": "Stop tracking recent and frequent files",
+   "tradeoff": "Quick access and Start no longer list recently opened files.",
+   "default": true,
+   "user": [
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+     "Start_TrackDocs",
+     0
+    ],
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer",
+     "ShowRecent",
+     0
+    ],
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer",
+     "ShowFrequent",
+     0
+    ]
+   ]
+  },
+  {
+   "id": "exp_nav_home",
+   "title": "Hide Home in the navigation pane",
+   "tradeoff": "Explorer opens on This PC; Cosmos Files is your home.",
+   "default": true,
+   "requires": "galaxy_files_installed",
+   "user": [
+    [
+     "Software\\Classes\\CLSID\\{f874310e-b6b7-47dc-bc84-b9e6b38f5903}",
+     "System.IsPinnedToNameSpaceTree",
+     0
+    ]
+   ]
+  },
+  {
+   "id": "exp_nav_gallery",
+   "title": "Hide Gallery in the navigation pane",
+   "tradeoff": "Use Cosmos Gallery instead.",
+   "default": true,
+   "requires": "galaxy_files_installed",
+   "user": [
+    [
+     "Software\\Classes\\CLSID\\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}",
+     "System.IsPinnedToNameSpaceTree",
+     0
+    ]
+   ]
+  },
+  {
+   "id": "exp_nav_onedrive",
+   "title": "Hide OneDrive in the navigation pane",
+   "tradeoff": "OneDrive still syncs; open it from its folder.",
+   "default": false,
+   "requires": "galaxy_files_installed",
+   "user": [
+    [
+     "Software\\Classes\\CLSID\\{018D5C66-4533-4307-9B53-224DE2ED1FE6}",
+     "System.IsPinnedToNameSpaceTree",
+     0
+    ]
+   ]
+  },
+  {
+   "id": "exp_search_web",
+   "title": "No Bing web results or search highlights in search",
+   "tradeoff": "Start search only shows apps, files and settings on this PC.",
+   "default": true,
+   "user": [
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\Search",
+     "BingSearchEnabled",
+     0
+    ],
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings",
+     "IsDynamicSearchBoxEnabled",
+     0
+    ]
+   ],
+   "machine": [
+    "search_box_suggestions"
+   ]
+  },
+  {
+   "id": "exp_start_cloud",
+   "title": "No cloud recommendations or account notices in Start",
+   "tradeoff": "Start's recommended area shows only your own items.",
+   "default": true,
+   "user": [
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+     "Start_IrisRecommendations",
+     0
+    ],
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+     "Start_AccountNotifications",
+     0
+    ]
+   ]
+  },
+  {
+   "id": "exp_taskbar_buttons",
+   "title": "Remove Widgets, Chat, Task View and Copilot buttons",
+   "tradeoff": "Win+Tab still opens Task View.",
+   "default": true,
+   "user": [
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+     "TaskbarDa",
+     0
+    ],
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+     "TaskbarMn",
+     0
+    ],
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+     "ShowTaskViewButton",
+     0
+    ],
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+     "ShowCopilotButton",
+     0
+    ]
+   ]
+  },
+  {
+   "id": "exp_single_process",
+   "title": "Keep folder windows in Explorer's main process",
+   "tradeoff": "One explorer.exe instead of one per window (less RAM).",
+   "default": true,
+   "user": [
+    [
+     "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+     "SeparateProcess",
+     0
+    ]
+   ]
+  },
+  {
+   "id": "exp_folder_type",
+   "title": "Stop folder type sniffing",
+   "tradeoff": "Large folders open faster; every folder uses the general view (no special Music/Pictures columns).",
+   "default": true,
+   "user": [
+    [
+     "Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\Shell\\Bags\\AllFolders\\Shell",
+     "FolderType",
+     "NotSpecified"
+    ]
+   ]
+  },
+  {
+   "id": "exp_thumbs",
+   "title": "Clean the thumbnail cache",
+   "tradeoff": "Thumbnails are rebuilt as you browse (can't be undone; it's only a cache).",
+   "default": false,
+   "special": "clean_thumbs"
+  },
+  {
+   "id": "exp_snappy",
+   "title": "Fewer animations (Snappy visual effects)",
+   "tradeoff": "Windows open and close instantly instead of animating.",
+   "default": false,
+   "special": "snappy"
+  }
+ ]
+}

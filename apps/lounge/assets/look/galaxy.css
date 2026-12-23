@@ -1,0 +1,199 @@
+/* The Cosmos look for Discord: colours and shapes only (SUITE.md palette and radii).
+ *
+ * It switches itself off when it no longer fits: `@container style(...)` applies the rules only while
+ * Discord still defines the main colour names used here. If they are renamed, Discord looks the way
+ * Discord made it. A light theme picked in Discord's settings stays as it is, and so do profiles with
+ * their own colours.
+ * Shapes use the readable part of Discord's class names; one that is renamed just loses its shape.
+ * No url() or @import: a style sheet must not cause any request. */
+
+@container style(--background-base-lower) and style(--text-default) and style(--control-primary-background-default) {
+  html:not(.theme-light) body,
+  :is(.theme-dark, .theme-darker, .theme-midnight):not(.custom-user-profile-theme) {
+    --galaxy-look: on;
+    color-scheme: dark;
+
+    /* Backgrounds: true black, cards on top */
+    --app-frame-background: #000000 !important;
+    --app-frame-border: #1F1F1F !important;
+    --background-base-lowest: #000000 !important;
+    --background-base-lower: #000000 !important;
+    --background-base-low: #0C0C0D !important;
+    --background-surface-high: #171717 !important;
+    --background-surface-higher: #1F1F1F !important;
+    --background-surface-highest: #2A2A2A !important;
+    --background-secondary-alt: #171717 !important;
+    --background-code: #171717 !important;
+    --background-accent: #2A2A2A !important;
+    --background-brand: #22C7D6 !important;
+    --background-mod-subtle: rgb(255 255 255 / 0.06) !important;
+    --background-mod-normal: rgb(255 255 255 / 0.10) !important;
+    --background-mod-strong: rgb(255 255 255 / 0.15) !important;
+    --background-mod-muted: rgb(255 255 255 / 0.03) !important;
+    --chat-background-default: #171717 !important;
+    --home-background: #000000 !important;
+    --modal-background: #171717 !important;
+    --modal-footer-background: #171717 !important;
+    --card-background-default: #171717 !important;
+    --panel-bg: #171717 !important;
+    --bg-surface-raised: #171717 !important;
+    --channeltextarea-background: #171717 !important;
+
+    /* Text and icons */
+    --text-default: #EDEDEE !important;
+    --text-strong: #FAFAFA !important;
+    --text-subtle: #C4C4C9 !important;
+    --text-muted: #A6A6AB !important;
+    --text-link: #6FDBE4 !important;
+    --text-brand: #6FDBE4 !important;
+    --channels-default: #A6A6AB !important;
+    --channel-icon: #A6A6AB !important;
+    --channel-text-area-placeholder: #8A8A90 !important;
+    --icon-default: #D8D8DC !important;
+    --icon-strong: #FAFAFA !important;
+    --icon-subtle: #A6A6AB !important;
+    --icon-muted: #8A8A90 !important;
+    --icon-link: #6FDBE4 !important;
+    --interactive-text-default: #A6A6AB !important;
+    --interactive-text-hover: #EDEDEE !important;
+    --interactive-text-active: #FAFAFA !important;
+    --interactive-icon-default: #A6A6AB !important;
+    --interactive-icon-hover: #EDEDEE !important;
+    --interactive-icon-active: #FAFAFA !important;
+    --interactive-background-hover: rgb(255 255 255 / 0.07) !important;
+    --interactive-background-active: rgb(255 255 255 / 0.12) !important;
+    --interactive-background-selected: #193739 !important;
+    --interactive-muted: #5C5C60 !important;
+
+    /* Lines */
+    --border-subtle: #1F1F1F !important;
+    --border-muted: #1F1F1F !important;
+    --border-normal: #2E2E2E !important;
+    --border-strong: #3A3A3E !important;
+    --border-focus: #22C7D6 !important;
+
+    /* Accent: Cosmos cyan, black text on it */
+    --control-brand-foreground: #22C7D6 !important;
+    --control-brand-foreground-new: #22C7D6 !important;
+    --control-primary-background-default: #22C7D6 !important;
+    --control-primary-background-hover: #4DD2DE !important;
+    --control-primary-background-active: #6FDBE4 !important;
+    --control-primary-border-default: transparent !important;
+    --control-primary-border-hover: transparent !important;
+    --control-primary-border-active: transparent !important;
+    --control-primary-text-default: #000000 !important;
+    --control-primary-text-hover: #000000 !important;
+    --control-primary-text-active: #000000 !important;
+    --control-primary-icon-default: #000000 !important;
+    --control-primary-icon-hover: #000000 !important;
+    --control-primary-icon-active: #000000 !important;
+    --control-secondary-background-default: #2A2A2A !important;
+    --control-secondary-background-hover: #343437 !important;
+    --control-secondary-background-active: #3E3E42 !important;
+    --control-secondary-border-default: transparent !important;
+    --control-secondary-border-hover: transparent !important;
+    --control-secondary-border-active: transparent !important;
+    --control-secondary-text-default: #FAFAFA !important;
+    --control-secondary-text-hover: #FAFAFA !important;
+    --control-secondary-text-active: #FAFAFA !important;
+    --control-critical-primary-background-default: #FF5A52 !important;
+    --control-critical-primary-background-hover: #FF7A73 !important;
+    --control-critical-primary-background-active: #FF8F89 !important;
+    --control-critical-primary-text-default: #000000 !important;
+    --control-critical-primary-text-hover: #000000 !important;
+    --control-critical-primary-text-active: #000000 !important;
+    --control-critical-primary-icon-default: #000000 !important;
+    --control-critical-primary-icon-hover: #000000 !important;
+    --control-critical-primary-icon-active: #000000 !important;
+    --checkbox-background-selected-default: #22C7D6 !important;
+    --checkbox-background-selected-hover: #4DD2DE !important;
+    --radio-background-selected-default: #22C7D6 !important;
+    --radio-background-selected-hover: #4DD2DE !important;
+    --switch-background-default: #3A3A3E !important;
+    --switch-background-hover: #46464B !important;
+    --switch-background-selected-default: #22C7D6 !important;
+    --switch-background-selected-hover: #4DD2DE !important;
+    --switch-thumb-background-default: #A6A6AB !important;
+    --switch-thumb-background-selected-default: #FFFFFF !important;
+    --slider-indicator-background: #22C7D6 !important;
+    --slider-track-background: #3A3A3E !important;
+    --progressbar-indicator-background: #22C7D6 !important;
+    --progressbar-track-background: #2A2A2A !important;
+
+    /* Text boxes */
+    --input-background-default: #1F1F1F !important;
+    --input-border-default: transparent !important;
+    --input-border-hover: #3A3A3E !important;
+    --input-border-active: #22C7D6 !important;
+    --input-text-default: #FAFAFA !important;
+    --input-placeholder-text-default: #8A8A90 !important;
+
+    /* Messages */
+    --message-background-hover: rgb(255 255 255 / 0.03) !important;
+    --message-mentioned-background-default: rgb(34 199 214 / 0.10) !important;
+    --message-mentioned-background-hover: rgb(34 199 214 / 0.14) !important;
+    --message-highlight-background-default: rgb(34 199 214 / 0.10) !important;
+    --message-highlight-background-hover: rgb(34 199 214 / 0.14) !important;
+    --mention-foreground: #6FDBE4 !important;
+    --mention-background: rgb(34 199 214 / 0.18) !important;
+    --reaction-background-default: #1F1F1F !important;
+    --reaction-background-hover: #2A2A2A !important;
+    --reaction-background-reacted-default: #193739 !important;
+    --reaction-background-reacted-hover: #22494C !important;
+    --reaction-border-reacted-default: #22C7D6 !important;
+    --reaction-text-reacted-default: #6FDBE4 !important;
+
+    /* Status: online and speaking keep green, so they aren't confused with the accent */
+    --icon-status-online: #3DDC84 !important;
+    --icon-status-idle: #FFB224 !important;
+    --icon-status-dnd: #FF5A52 !important;
+    --status-danger: #FF5A52 !important;
+    --status-online: #3DDC84 !important;
+    --status-speaking: #3DDC84 !important;
+    --badge-notification-background: #FF5A52 !important;
+
+    /* User area and profile */
+    --user-profile-background-hover: rgb(255 255 255 / 0.07) !important;
+    --user-profile-border: #2E2E2E !important;
+
+    --scrollbar-thin-thumb: #3A3A3E !important;
+    --scrollbar-thin-track: transparent !important;
+    --scrollbar-auto-thumb: #3A3A3E !important;
+    --scrollbar-auto-track: transparent !important;
+    --scrollbar-auto-scrollbar-color-thumb: #3A3A3E !important;
+    --scrollbar-auto-scrollbar-color-track: transparent !important;
+
+    /* Corners: One UI's rounder steps, for everything that uses Discord's own */
+    --radius-xs: 6px !important;
+    --radius-sm: 12px !important;
+    --radius-md: 16px !important;
+    --radius-lg: 20px !important;
+    --radius-xl: 26px !important;
+
+    /* Brand colour steps that parts of the page use directly */
+    --brand-260: #A0E8EE !important;
+    --brand-360: #6FDBE4 !important;
+    --brand-500: #22C7D6 !important;
+  }
+}
+
+@container style(--galaxy-look: on) {
+  ::selection { background-color: #22C7D6; color: #000000; }
+
+  /* Text buttons are pills */
+  button[class*="button_"][class*="hasText_"], button[class*="lookFilled_"] { border-radius: 999px !important; }
+
+  /* Message box, embeds, pictures: they have corners of their own */
+  [class*="channelTextArea_"], [class*="channelTextArea_"] [class*="scrollableContainer_"] { border-radius: 24px !important; }
+  [class*="embedFull_"], [class*="codeContainer_"] code, [class*="imageWrapper_"] { border-radius: 16px !important; }
+  [class*="panels_"] { background: #171717 !important; border-radius: 20px !important; }
+
+  /* Menus and small pop-ups: frosted like the rest of the suite */
+  [role="menu"][class*="menu_"], [class*="autocomplete_"], [class*="drawerSizingWrapper_"] {
+    background: rgb(20 20 22 / 0.78) !important;
+    backdrop-filter: blur(28px) saturate(1.3);
+    border: 1px solid rgb(255 255 255 / 0.08) !important;
+    border-radius: 16px !important;
+  }
+  [role="menu"][class*="menu_"] [role^="menuitem"] { border-radius: 10px !important; }
+}

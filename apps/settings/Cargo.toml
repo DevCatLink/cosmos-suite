@@ -1,0 +1,63 @@
+[package]
+name = "galaxy-settings"
+version = "0.4.15"
+edition = "2024"
+build = "build.rs"
+
+[[bin]]
+name = "GalaxySettings"
+path = "src/main.rs"
+
+[features]
+# test builds only: talk to settings-tools/fake_buds.py instead of real Galaxy Buds
+buds-test = []
+
+[dependencies]
+galaxy-device-info = { path = "../common/device_info" }
+galaxy-window-state = { path = "../common/window_state" }
+# auto-updates from the update server (chip, Updates card, install on exit)
+galaxy_update = { path = "../galaxy-update", features = ["egui"] }
+egui = "0.38.1"
+egui-winit = "0.38.1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+galaxy-procinfo = { path = "../galaxy-procinfo" }
+winit = "0.30.13"
+windows = { version = "0.101.0", features = [
+  "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D_Fxc",
+  "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_DirectComposition", "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Variant", "Win32_System_Ole", "Win32_System_Wmi",
+  "Win32_System_Threading", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Power", "Win32_System_SystemInformation", "Win32_System_Performance",
+  "Win32_System_IO", "Win32_System_LibraryLoader", "Win32_System_RemoteDesktop",
+  "Win32_Storage_FileSystem", "Win32_Security", "Win32_Security_Authorization",
+  "Win32_Devices_DeviceAndDriverInstallation",
+  "Win32_System_DataExchange", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi",
+  "Win32_System_Services", "Win32_System_TaskScheduler", "Win32_System_EventLog", "Win32_System_RestartManager",
+  "Foundation", "Foundation_Collections", "Devices_Radios", "Management_Deployment", "ApplicationModel",
+  # Cosmos Settings 0.3: sound, wallpaper + Cosmos Gallery picker, display modes, devices, Wi-Fi, time & language
+  "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_Devices_FunctionDiscovery", "Win32_Devices_Properties",
+  "Win32_UI_Shell_PropertiesSystem", "Win32_System_Com_StructuredStorage", "Win32_Graphics_Imaging", "Win32_System_Time",
+  "Win32_UI_Input_KeyboardAndMouse", "Win32_Globalization", "Win32_NetworkManagement_WiFi", "Win32_Security_Authentication_Identity",
+  "Devices_Bluetooth", "Devices_Enumeration", "Networking_NetworkOperators", "Networking_Connectivity",
+  # Galaxy Buds: their settings channel (RFCOMM socket)
+  "Devices_Bluetooth_Rfcomm", "Win32_Networking_WinSock", "Win32_Devices_Bluetooth",
+] }
+
+# the code keeps one thought per line; these two would only reshape it
+[lints.clippy]
+collapsible_if = "allow"
+too_many_arguments = "allow"
+
+# Final build profile (SUITE.md): fat LTO, one codegen unit.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 2

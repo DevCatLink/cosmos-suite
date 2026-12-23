@@ -1,0 +1,67 @@
+//! Performance test mode (`--perf` or GALAXY_PERF=1): one JSON line per second while the window is
+//! visible in %LOCALAPPDATA%\GalaxyStudio\Update\perf.jsonl: start-up to first frame, frame times,
+//! working set, our CPU %, and the key operations (row refresh, last server check).
+
+use std::io::Write;
+use std::time::Instant;
+
+pub struct Perf { file: Option<std::fs::File>, start: Instant, first_frame_ms: Option<f32>, frames: Vec<f32>, last: Instant, cpu: (u64, Instant) }
+
+fn cpu_time() -> u64 {
+    use windows::Win32::Foundation::FILETIME;
+    use windows::Win32::System::Threading::*;
+    let (mut c, mut e, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+    unsafe { let _ = GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u); }
+    let f = |x: FILETIME| (x.dwHighDateTime as u64) << 32 | x.dwLowDateTime as u64;
+    f(k) + f(u)
+}
+
+fn working_set_mb() -> f32 {
+    use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows::Win32::System::Threading::GetCurrentProcess;
+    let mut m = PROCESS_MEMORY_COUNTERS::default();
+    unsafe { let _ = GetProcessMemoryInfo(GetCurrentProcess(), &mut m, std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32); }
+    m.WorkingSetSize as f32 / 1048576.0
+}
+
+impl Perf {
+    pub fn new(start: Instant, dir: &std::path::Path) -> Self {
+        let on = std::env::args().any(|a| a == "--perf") || std::env::var("GALAXY_PERF").is_ok_and(|v| v == "1");
+        let file = on.then(|| {
+            let _ = std::fs::create_dir_all(dir);
+            std::fs::OpenOptions::new().create(true).append(true).open(dir.join("perf.jsonl")).ok()
+        }).flatten();
+        Perf { file, start, first_frame_ms: None, frames: vec![], last: Instant::now(), cpu: (cpu_time(), Instant::now()) }
+    }
+
+    /// True on the very first frame.
+    pub fn frame(&mut self, ms: f32) -> bool {
+        let first = self.first_frame_ms.is_none();
+        if first { self.first_frame_ms = Some(self.start.elapsed().as_secs_f32() * 1000.0); }
+        if self.file.is_some() { self.frames.push(ms); }
+        first
+    }
+
+    /// Writes a line once a second. True while perf mode wants 1 s wake-ups.
+    pub fn tick(&mut self, rows_ms: f32, check_ms: Option<f32>, ways: impl FnOnce() -> String, visible: bool) -> bool {
+        let Some(f) = &mut self.file else { return false };
+        if !visible { return false; }
+        if self.last.elapsed().as_secs_f32() < 1.0 { return true; }
+        self.last = Instant::now();
+        let mut ft = std::mem::take(&mut self.frames);
+        ft.sort_by(|a, b| a.total_cmp(b));
+        let avg = if ft.is_empty() { 0.0 } else { ft.iter().sum::<f32>() / ft.len() as f32 };
+        let p95 = ft.get(((ft.len() as f32 * 0.95) as usize).min(ft.len().saturating_sub(1))).copied().unwrap_or(0.0);
+        let now = cpu_time();
+        let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(8) as f32;
+        let cpu = (now - self.cpu.0) as f32 / 1e7 / self.cpu.1.elapsed().as_secs_f32().max(0.001) / cores * 100.0;
+        self.cpu = (now, Instant::now());
+        let line = serde_json::json!({
+            "app": "Update", "t": self.start.elapsed().as_secs_f32(), "start_ms": self.first_frame_ms,
+            "frames": ft.len(), "frame_avg_ms": avg, "frame_p95_ms": p95, "ws_mb": working_set_mb(), "cpu_pct": cpu,
+            "ops": { "rows_refresh_ms": rows_ms, "server_check_ms": check_ms, "server_ways": ways() },
+        });
+        let _ = writeln!(f, "{line}");
+        true
+    }
+}

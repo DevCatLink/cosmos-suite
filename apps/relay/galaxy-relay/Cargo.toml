@@ -1,0 +1,33 @@
+[package]
+name = "galaxy-relay"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "Cosmos Relay: end-to-end encrypted store-and-forward between the user's devices through their relay server."
+
+[lib]
+name = "galaxy_relay"
+
+[features]
+default = ["client"]
+# HTTPS client, outbox/inbox sync, laptop host service. Off for the server (it only needs the
+# wire types and the HTTP framing).
+client = ["dep:webpki-roots", "dep:hpke", "dep:chacha20poly1305", "dep:galaxy-link-proto"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+getrandom = { workspace = true }
+subtle = { workspace = true }
+rustls = { workspace = true }
+base64 = "0.22"
+# RFC 9180 HPKE (X25519, HKDF-SHA256, ChaCha20-Poly1305), RustCrypto AEAD for the chunks.
+hpke = { version = "0.13", default-features = false, features = ["x25519", "alloc"], optional = true }
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"], optional = true }
+webpki-roots = { version = "1", optional = true }
+# Only the message types (relay_offer / relay_keys / relay_ready / relay_off) for the laptop host.
+galaxy-link-proto = { path = "../../galaxy-link-proto", default-features = false, optional = true }
+
+[dev-dependencies]
+rcgen = { version = "0.13", default-features = false, features = ["ring", "crypto"] }

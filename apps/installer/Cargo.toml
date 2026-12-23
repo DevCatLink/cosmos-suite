@@ -1,0 +1,46 @@
+[package]
+name = "galaxy-studio-setup"
+version = "1.0.2"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Cosmos Suite setup for x64 PCs: installs, modifies and removes the Cosmos apps for this user (no admin)"
+build = "build.rs"
+
+[[bin]]
+name = "GalaxyStudioSetup"
+path = "src/main.rs"
+
+[features]
+# command-line install/uninstall for tests; never in the delivered setup
+selftest = []
+
+[dependencies]
+# Config defaults and paths of the update system, so the desktop checks the same server
+galaxy_update = { path = "../galaxy-update" }
+egui = "0.38.1"
+egui-winit = "0.38.1"
+winit = "0.30.13"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+# pure-Rust xz decoder for the embedded apps (packed with `xz -9e` by tools/pack.py)
+lzma-rs = "0.3"
+windows = { version = "0.101.0", features = [
+    "Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_System_Registry", "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_SystemInformation", "Win32_System_LibraryLoader", "Win32_System_Power",
+    "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D_Fxc", "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common", "Win32_Graphics_DirectComposition", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi",
+    "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem",
+    "Win32_Storage_FileSystem",
+] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 2

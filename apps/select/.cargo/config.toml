@@ -1,0 +1,17 @@
+[target.aarch64-pc-windows-gnullvm]
+linker = "/opt/llvm-mingw/bin/aarch64-w64-mingw32-clang"
+# Snapdragon 8cx: Kryo 495 Gold = Cortex-A76 (ARMv8.2 + dotprod; the A55s run the same code)
+rustflags = ["-C", "target-cpu=cortex-a76"]
+[target.x86_64-pc-windows-gnullvm]
+# Any x64 PC with AVX2 (about 2013 and newer). For one certain PC, its own target-cpu (such as znver3) is a bit faster.
+linker = "/opt/llvm-mingw/bin/x86_64-w64-mingw32-clang"
+rustflags = ["-C", "target-cpu=x86-64-v3"]
+[env]
+CC_aarch64_pc_windows_gnullvm = "/opt/llvm-mingw/bin/aarch64-w64-mingw32-clang"
+AR_aarch64_pc_windows_gnullvm = "/opt/llvm-mingw/bin/llvm-ar"
+CC_x86_64_pc_windows_gnullvm = "/opt/llvm-mingw/bin/x86_64-w64-mingw32-clang"
+AR_x86_64_pc_windows_gnullvm = "/opt/llvm-mingw/bin/llvm-ar"
+[build]
+target = "aarch64-pc-windows-gnullvm"
+[unstable]
+build-std = ["std", "panic_abort"]

@@ -1,0 +1,13 @@
+[package]
+name = "mailjob"
+version = "1.0.0"
+edition = "2021"
+
+# libmailjob.so: the background check for MailJobService (main process). Engine only: no UI, no GPU.
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+mailengine = { path = "../engine" }
+jni = { version = "0.21", default-features = false }
+serde_json = "1"

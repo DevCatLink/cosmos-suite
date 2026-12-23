@@ -1,0 +1,73 @@
+[package]
+name = "galaxy-share"
+version = "0.2.9"
+edition = "2024"
+license = "GPL-3.0-only"
+build = "build.rs"
+
+[lib]
+name = "galaxy_share"
+path = "src/lib.rs"
+
+[[bin]]
+name = "GalaxyShare"
+path = "src/main.rs"
+
+[dependencies]
+galaxy-device-info = { path = "../common/device_info" }
+galaxy-window-state = { path = "../common/window_state" }
+galaxy-link-proto = { path = "../galaxy-link-proto" }
+galaxy-relay = { path = "../relay/galaxy-relay" } # GALAXY RELAY HOOK
+egui = "0.38.1"
+egui-winit = "0.38.1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+winit = "0.30.13"
+windows-core = "0.101.0"
+windows-future = "0.101.0"
+prost = { version = "0.13", default-features = false, features = ["std", "prost-derive"] }
+p256 = { version = "0.13", default-features = false, features = ["ecdh", "arithmetic", "std"] }
+sha2 = "0.10"
+hmac = "0.12"
+hkdf = "0.12"
+aes = "0.8"
+cbc = { version = "0.1", features = ["std"] }
+getrandom = "0.4"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+mdns-sd = "0.13"
+qrcode = { version = "0.14", default-features = false }
+png = "0.17"
+windows = { version = "0.101.0", features = [
+  "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D_Fxc",
+  "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_DirectComposition", "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Memory",
+  "Win32_System_Threading", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_Power",
+  "Win32_System_LibraryLoader", 
+  "Win32_Storage_FileSystem", "Win32_Security", "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock",
+  "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi",
+  
+  "Foundation", "Foundation_Collections", "Storage_Streams",
+  "Devices_Bluetooth", "Devices_Bluetooth_Advertisement", "Networking_Connectivity",
+  "Win32_System_Pipes", "Win32_NetworkManagement_WindowsFirewall", "Win32_System_Ole", "Win32_Media_Audio", "Win32_Media_Audio_Endpoints", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_System_IO", "Win32_Security_Authorization", "Win32_System_Time",
+] }
+
+# Final build profile (SUITE.md): fat LTO, one codegen unit.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# The windows crate is huge; building it with many codegen units keeps compile memory down on
+# the shared build machine (fat LTO still optimises across everything at link time).
+[profile.release.package.windows]
+codegen-units = 16
+opt-level = 1
+
+[profile.dev]
+opt-level = 1
+debug = 0
+[profile.dev.package."*"]
+opt-level = 2

@@ -1,0 +1,19 @@
+[package]
+name = "galaxy-link-proto"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "Cosmos Link protocol (phone <-> laptop): messages, framing, pairing + certificate pinning, resumable file transfer. No OS-specific APIs."
+
+[features]
+default = ["tls"]
+# rustls configs with pinned self-signed certificates (both sides authenticate)
+tls = ["dep:rustls", "dep:rcgen"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+getrandom = "0.4"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+rcgen = { version = "0.13", default-features = false, features = ["ring", "crypto"], optional = true }

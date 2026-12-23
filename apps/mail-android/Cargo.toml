@@ -1,0 +1,20 @@
+# Cosmos Mail for Android: two native libraries so the background job stays small.
+#   engine -> (rlib)          : IMAP/SMTP/MIME from the laptop app + the phone's JSON cache
+#   ui     -> libgalaxymail.so: NativeActivity + egui, ":ui" process, only while open
+#   job    -> libmailjob.so   : JobScheduler check in the main process (no UI, no GPU)
+[workspace]
+resolver = "2"
+members = ["engine", "ui", "job"]
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+[profile.release.package.ring]
+opt-level = 3
+[profile.release.package.sha2]
+opt-level = 3
+[profile.release.package.curve25519-dalek]
+opt-level = 3

@@ -1,0 +1,68 @@
+[package]
+name = "galaxy_update"
+version = "1.3.8"
+edition = "2024"
+description = "Cosmos Update: signed auto-updates for every Cosmos Suite app, from the owner's server"
+
+[lib]
+path = "src/lib.rs"
+
+# GalaxyUpdate.exe: the window (no arguments), the background checker (--tray) and every CLI flag.
+# The window needs the "gui" feature: build the delivered exe with tools/build.sh
+# (`--features gui`). Without it you get the 1.0-style command-line-only helper (used by the tests).
+[[bin]]
+name = "GalaxyUpdate"
+path = "src/bin/GalaxyUpdate/main.rs"
+
+# GalaxyUpdate.com: a tiny console front end. GalaxyUpdate.exe is a windowed program now, so a terminal
+# wouldn't wait for it; typing `GalaxyUpdate --publish …` picks the .com first (PATHEXT), which runs the
+# .exe with the terminal's input/output and returns its exit code.
+[[bin]]
+name = "GalaxyUpdateCli"
+path = "src/bin/GalaxyUpdateCli.rs"
+
+[features]
+default = []
+# the "Update ready" chip and the Updates settings card for egui apps
+egui = ["dep:egui"]
+# JNI entry points for the Android companion apps (see ANDROID.md)
+android-jni = []
+# the GalaxyUpdate.exe window + background checker (Windows only; nothing for apps that link the library)
+gui = [
+    "egui", "egui/default", "dep:egui-winit", "dep:winit", "dep:galaxy-window-state",
+    "windows/Win32_Graphics_Direct3D", "windows/Win32_Graphics_Direct3D11", "windows/Win32_Graphics_Direct3D_Fxc",
+    "windows/Win32_Graphics_Dxgi", "windows/Win32_Graphics_Dxgi_Common", "windows/Win32_Graphics_DirectComposition",
+    "windows/Win32_Graphics_Dwm", "windows/Win32_Graphics_Gdi", "windows/Win32_UI_WindowsAndMessaging", "windows/Win32_UI_Shell",
+    "windows/Win32_UI_Input_KeyboardAndMouse", "windows/Win32_System_Registry", "windows/Win32_System_Console",
+    "windows/Win32_System_ProcessStatus", "windows/Win32_System_LibraryLoader", "windows/Win32_System_IO",
+    "windows/Win32_Storage_FileSystem", "windows/Win32_NetworkManagement_IpHelper",
+    "windows/Win32_NetworkManagement_Ndis", "windows/Win32_Networking_WinSock",
+    "windows/Win32_UI_Shell_PropertiesSystem", "windows/Win32_System_Com_StructuredStorage", "windows/Win32_System_Variant",
+    "windows/Foundation", "windows/Data_Xml_Dom", "windows/UI_Notifications",
+]
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = { version = "0.10.9", default-features = false }
+ed25519-dalek = { version = "2.1", default-features = false, features = ["std", "zeroize", "fast"] }
+egui = { version = "0.38.1", optional = true, default-features = false }
+egui-winit = { version = "0.38.1", optional = true }
+winit = { version = "0.30.13", optional = true }
+galaxy-window-state = { path = "../common/window_state", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_System_Power",
+    "Win32_System_Threading",
+    "Win32_System_Com",
+    "Win32_Networking_NetworkListManager",
+    "Win32_Networking_WinHttp",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Cryptography",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_UI_WindowsAndMessaging",
+] }
+

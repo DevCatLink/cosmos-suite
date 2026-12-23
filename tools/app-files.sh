@@ -1,0 +1,22 @@
+#!/bin/bash
+# Adds what belongs beside an app's exe: how-to, licence texts and the few libraries and data files.
+# Called by build-all.sh:  app-files.sh <x64|arm64> <app folder name> <output folder>
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd); platform=$1 app=$2 out=$3; a=$root/apps/$app
+for f in "$a/HOW TO USE.md" "$a/dist/HOW TO USE.md"; do [ -f "$f" ] && cp "$f" "$out/"; done
+case $app in
+  lounge|messenger|music) cp "$a/assets/webview2/$platform/WebView2Loader.dll" "$out/" ;;
+  chat)
+    cp "$a/LICENSES.txt" "$out/"
+    cp "$root/apps/lounge/assets/webview2/$platform/WebView2Loader.dll" "$out/"
+    # the engine for the on-device model is built by apps/chat/engine/build.sh
+    for f in "${COSMOS_ENGINE_DIR:-$root/target/engine-$platform}"/GalaxyAIEngine*; do [ -f "$f" ] && cp "$f" "$out/"; done ;;
+  share) cp "$a/dist/LICENSE.txt" "$a/dist/THIRD-PARTY-NOTICES.txt" "$out/" ;;
+  taskbar) # contains Cosmos Share, so the same licence
+    cp "$root/apps/share/dist/LICENSE.txt" "$root/apps/share/dist/THIRD-PARTY-NOTICES.txt" "$out/"; cp -r "$a/identity" "$out/" ;;
+  play) cp "$a/LICENSE.txt" "$a/dist/SOURCE.txt" "$a/dist/THIRD-PARTY.txt" "$out/" ;;
+  write) cp -r "$a/german" "$a/licences" "$out/" ;;
+  files) mkdir -p "$out/licences"; cp "$a/vendor/unrar/license.txt" "$out/licences/unrar.txt" ;;
+  display) mkdir -p "$out/licences"; cp "$a/windows/assets/vdd/LICENSE.txt" "$out/licences/virtual-display-driver.txt" ;;
+esac
+exit 0

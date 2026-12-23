@@ -1,0 +1,23 @@
+[package]
+name = "linkcore"
+version = "0.1.0"
+edition = "2021"
+
+# Loaded by the foreground service (com.galaxystudio.link.Native). No GPU, no UI, no async runtime:
+# one thread with poll(2) owns every socket, so an idle link costs no CPU and no wakeups.
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+linkshared = { path = "../shared" }
+galaxy-link-proto = { workspace = true, features = ["tls"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+jni = { workspace = true }
+libc = { workspace = true }
+# Relay-server store-and-forward (end-to-end encrypted), shared with the laptop.
+galaxy-relay = { path = "../../relay/galaxy-relay" }
+
+[dev-dependencies]
+sha2 = "0.10"

@@ -1,0 +1,23 @@
+1 ICON "desktop.ico"
+1 24 "app.manifest"
+
+1 VERSIONINFO
+FILEVERSION VER_NUM
+PRODUCTVERSION VER_NUM
+FILEOS 0x40004
+FILETYPE 0x1
+{
+  BLOCK "StringFileInfo"
+  {
+    BLOCK "040904B0"
+    {
+      VALUE "FileDescription", "Cosmos Desktop"
+      VALUE "FileVersion", VER_STR
+      VALUE "InternalName", "GalaxyDesktop"
+      VALUE "OriginalFilename", "GalaxyDesktop.exe"
+      VALUE "ProductName", "Cosmos Suite"
+      VALUE "ProductVersion", VER_STR
+    }
+  }
+  BLOCK "VarFileInfo" { VALUE "Translation", 0x409, 1200 }
+}

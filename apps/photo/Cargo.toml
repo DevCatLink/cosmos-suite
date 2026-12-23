@@ -1,0 +1,31 @@
+[package]
+name = "galaxy-photo"
+version = "0.3.0"
+edition = "2024"
+
+[[bin]]
+name = "GalaxyPhoto"
+path = "src/main.rs"
+
+[dependencies]
+galaxy-window-state = { path = "../common/window_state" }
+egui = "0.38.1"
+egui-winit = "0.38.1"
+memmap2 = "0.9.12"
+serde = { version = "1.0.230", features = ["derive", "rc"] }
+serde_json = "1.0.157"
+rawloader = "0.37.1"
+windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D_Fxc", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Graphics_Imaging", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_Graphics_DirectComposition", "Win32_Graphics_Dwm", "Win32_System_Registry", "Win32_System_Power", "Win32_System_Ole", "Win32_Graphics_Gdi", "Win32_System_Time", "Win32_Security", "Win32_UI_HiDpi"] }
+winit = "0.30.13"
+galaxy_update = { path = "../galaxy-update", features = ["egui"] }
+
+# a matter of style only; the code is written in this compact form on purpose
+[lints.clippy]
+collapsible_if = "allow"
+collapsible_match = "allow"
+possible_missing_else = "allow"
+suspicious_else_formatting = "allow"
+type_complexity = "allow"
+too_many_arguments = "allow"
+needless_range_loop = "allow"
+wrong_self_convention = "allow"

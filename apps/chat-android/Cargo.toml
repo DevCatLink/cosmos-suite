@@ -1,0 +1,27 @@
+[package]
+name = "galaxychat"
+version = "1.0.0"
+edition = "2021"
+
+# Cosmos Chat home: NativeActivity + egui (glow/GLES), ":ui" process only while open.
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+galaxykit = { path = "../galaxy-android-kit" }
+eframe = { version = "0.38.1", default-features = false, features = ["glow", "android-native-activity"] }
+egui = { version = "0.38.1", default-features = false }
+winit = { version = "0.30.13", default-features = false, features = ["android-native-activity"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+[profile.release.package.sha2]
+opt-level = 3
+[profile.release.package.curve25519-dalek]
+opt-level = 3

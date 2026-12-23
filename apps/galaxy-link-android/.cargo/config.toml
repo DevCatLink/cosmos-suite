@@ -1,0 +1,11 @@
+# Cargo config for the Cosmos Suite phone apps built with galaxykit (Gallery, Mail, Chat).
+# Baseline ARMv8.0-A on purpose: no +dotprod/+fp16, so the same APKs also run on ARMv8.0 devices
+# such as the Galaxy Tab S6 Lite (Exynos 9611), which SIGILLs on ARMv8.2 instructions.
+# std is built from source (no prebuilt rust-std for Android here; RUSTC_BOOTSTRAP=1 via apkbuild.sh).
+[build]
+target = "aarch64-linux-android"
+[unstable]
+build-std = ["std", "panic_abort"]
+[target.aarch64-linux-android]
+# 16 KB page alignment keeps the .so loadable on Android 15+ devices that use 16 KB pages.
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]

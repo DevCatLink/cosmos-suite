@@ -1,0 +1,13 @@
+[package]
+name = "galaxy-display-proto"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "Cosmos Display protocol (Galaxy Book <-> Tab S6 Lite): control messages, framing, TLS channel, encrypted UDP video with FEC. No OS-specific APIs."
+
+[dependencies]
+galaxy-link-proto = { path = "../../galaxy-link-proto", features = ["tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ring = "0.17"

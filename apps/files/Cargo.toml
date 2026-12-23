@@ -1,0 +1,63 @@
+[package]
+name = "galaxy-files"
+version = "0.6.0"
+edition = "2024"
+build = "build.rs"
+
+[[bin]]
+name = "GalaxyFiles"
+path = "src/main.rs"
+
+[dependencies]
+galaxy-window-state = { path = "../common/window_state" }
+# auto-updates from the suite's server (chip, Updates card, install on exit)
+galaxy_update = { path = "../galaxy-update", features = ["egui"] }
+egui = "0.38.1"
+egui-winit = "0.38.1"
+galaxy-index-client = { path = "../index/client" }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# writes .rar files; independent of UnRAR (see src/fs/rar_pack.rs)
+rars = { version = "=0.13.5", default-features = false, features = ["write", "parallel"] }
+# reads .7z files (deflate, zstd and others need extra C or zlib code and are rare in .7z)
+sevenz-rust2 = { version = "=0.30.0", default-features = false, features = ["aes256", "bzip2", "ppmd"] }
+rayon = "1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+winit = "0.30.13"
+windows-core = "0.101.0"
+windows = { version = "0.101.0", features = [
+  "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D_Fxc",
+  "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_DirectComposition", "Win32_Graphics_Dwm",
+  "Win32_Graphics_Imaging", "Win32_Graphics_Gdi",
+  "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_System_Ole",
+  "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_ProcessStatus", "Win32_System_Registry",
+  "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_LibraryLoader",
+  "Win32_System_WinRT", "Win32_System_SystemInformation",
+  "Win32_Storage_FileSystem", "Win32_Storage_EnhancedStorage", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Time",
+  "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse",
+  "Foundation", "Storage", "Storage_Streams", "Data_Pdf",
+] }
+
+[lints.clippy]
+# the code's own style: conditions that say different things stay on lines of their own
+collapsible_if = "allow"
+collapsible_match = "allow"
+type_complexity = "allow"
+
+[build-dependencies]
+# compiles vendor/unrar
+cc = { version = "1", features = ["parallel"] }
+
+# Final build profile per SUITE.md (fat LTO, one codegen unit).
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 2

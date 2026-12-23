@@ -1,0 +1,1102 @@
+{
+ "comment": "Shared Cosmos Studio process table: plain-words descriptions and Essential/Optional/Bloat groups for common Windows, Qualcomm and Samsung processes, plus services that must never be stopped. Copied from Cosmos Settings' diet.json (processes + never_services); Cosmos Settings and Cosmos Tasks both read it from here.",
+ "processes": [
+  {
+   "exe": "System",
+   "group": "essential",
+   "what": "Windows kernel"
+  },
+  {
+   "exe": "Registry",
+   "group": "essential",
+   "what": "Holds the registry in memory"
+  },
+  {
+   "exe": "smss.exe",
+   "group": "essential",
+   "what": "Session manager: starts Windows"
+  },
+  {
+   "exe": "csrss.exe",
+   "group": "essential",
+   "what": "Client/server runtime: windows and consoles"
+  },
+  {
+   "exe": "wininit.exe",
+   "group": "essential",
+   "what": "Windows start-up"
+  },
+  {
+   "exe": "winlogon.exe",
+   "group": "essential",
+   "what": "Sign-in and lock screen"
+  },
+  {
+   "exe": "services.exe",
+   "group": "essential",
+   "what": "Service control manager"
+  },
+  {
+   "exe": "lsass.exe",
+   "group": "essential",
+   "what": "Security: passwords, sign-in, Windows Hello"
+  },
+  {
+   "exe": "lsaiso.exe",
+   "group": "essential",
+   "what": "Credential Guard (isolated security)"
+  },
+  {
+   "exe": "svchost.exe",
+   "group": "essential",
+   "what": "Host for Windows services (see services below)"
+  },
+  {
+   "exe": "dwm.exe",
+   "group": "essential",
+   "what": "Desktop Window Manager: draws every window"
+  },
+  {
+   "exe": "explorer.exe",
+   "group": "essential",
+   "what": "File Explorer, desktop and the stock taskbar"
+  },
+  {
+   "exe": "fontdrvhost.exe",
+   "group": "essential",
+   "what": "Font driver host"
+  },
+  {
+   "exe": "sihost.exe",
+   "group": "essential",
+   "what": "Shell infrastructure: action center, notifications"
+  },
+  {
+   "exe": "ctfmon.exe",
+   "group": "essential",
+   "what": "Text input: touch keyboard, pen, languages"
+  },
+  {
+   "exe": "TextInputHost.exe",
+   "group": "essential",
+   "what": "Touch keyboard, emoji panel and pen input"
+  },
+  {
+   "exe": "taskhostw.exe",
+   "group": "essential",
+   "what": "Host for scheduled tasks of your session"
+  },
+  {
+   "exe": "RuntimeBroker.exe",
+   "group": "essential",
+   "what": "Permission broker for Store apps"
+  },
+  {
+   "exe": "StartMenuExperienceHost.exe",
+   "group": "essential",
+   "what": "Start menu"
+  },
+  {
+   "exe": "ShellExperienceHost.exe",
+   "group": "essential",
+   "what": "Quick settings, notification center, clock flyout"
+  },
+  {
+   "exe": "ShellHost.exe",
+   "group": "essential",
+   "what": "Windows 11 shell flyouts (quick settings)"
+  },
+  {
+   "exe": "SearchHost.exe",
+   "group": "optional",
+   "what": "Start menu search box"
+  },
+  {
+   "exe": "SearchIndexer.exe",
+   "group": "optional",
+   "what": "Windows Search indexer (fast Start/Explorer search)"
+  },
+  {
+   "exe": "SearchProtocolHost.exe",
+   "group": "optional",
+   "what": "Windows Search: reads files for the index"
+  },
+  {
+   "exe": "SearchFilterHost.exe",
+   "group": "optional",
+   "what": "Windows Search: extracts text for the index"
+  },
+  {
+   "exe": "audiodg.exe",
+   "group": "essential",
+   "what": "Windows audio engine"
+  },
+  {
+   "exe": "conhost.exe",
+   "group": "essential",
+   "what": "Console window host"
+  },
+  {
+   "exe": "dllhost.exe",
+   "group": "essential",
+   "what": "COM surrogate (thumbnails, shell extensions)"
+  },
+  {
+   "exe": "WmiPrvSE.exe",
+   "group": "essential",
+   "what": "WMI provider host (system information)"
+  },
+  {
+   "exe": "spoolsv.exe",
+   "group": "optional",
+   "what": "Print spooler (only needed for printing)"
+  },
+  {
+   "exe": "MsMpEng.exe",
+   "group": "essential",
+   "what": "Microsoft Defender antivirus engine"
+  },
+  {
+   "exe": "NisSrv.exe",
+   "group": "essential",
+   "what": "Defender network inspection"
+  },
+  {
+   "exe": "MpDefenderCoreService.exe",
+   "group": "essential",
+   "what": "Defender core service"
+  },
+  {
+   "exe": "SecurityHealthService.exe",
+   "group": "essential",
+   "what": "Windows Security health"
+  },
+  {
+   "exe": "SecurityHealthSystray.exe",
+   "group": "essential",
+   "what": "Windows Security tray icon"
+  },
+  {
+   "exe": "smartscreen.exe",
+   "group": "essential",
+   "what": "SmartScreen: checks downloads and apps"
+  },
+  {
+   "exe": "SgrmBroker.exe",
+   "group": "essential",
+   "what": "System Guard runtime monitor"
+  },
+  {
+   "exe": "MsSense.exe",
+   "group": "essential",
+   "what": "Defender for Endpoint"
+  },
+  {
+   "exe": "wlanext.exe",
+   "group": "essential",
+   "what": "Wi-Fi driver framework"
+  },
+  {
+   "exe": "WUDFHost.exe",
+   "group": "essential",
+   "what": "User-mode drivers: touchscreen, sensors, fingerprint"
+  },
+  {
+   "exe": "dasHost.exe",
+   "group": "essential",
+   "what": "Device association: Bluetooth and paired devices"
+  },
+  {
+   "exe": "LockApp.exe",
+   "group": "essential",
+   "what": "Lock screen"
+  },
+  {
+   "exe": "LogonUI.exe",
+   "group": "essential",
+   "what": "Sign-in screen"
+  },
+  {
+   "exe": "userinit.exe",
+   "group": "essential",
+   "what": "Starts your desktop after sign-in"
+  },
+  {
+   "exe": "SystemSettings.exe",
+   "group": "optional",
+   "what": "Windows Settings app"
+  },
+  {
+   "exe": "ApplicationFrameHost.exe",
+   "group": "essential",
+   "what": "Window frames for Store apps"
+  },
+  {
+   "exe": "backgroundTaskHost.exe",
+   "group": "optional",
+   "what": "Runs background tasks of Store apps"
+  },
+  {
+   "exe": "CompPkgSrv.exe",
+   "group": "essential",
+   "what": "Component package support (media codecs)"
+  },
+  {
+   "exe": "MoUsoCoreWorker.exe",
+   "group": "essential",
+   "what": "Windows Update orchestrator"
+  },
+  {
+   "exe": "TiWorker.exe",
+   "group": "essential",
+   "what": "Windows Modules Installer (updates)"
+  },
+  {
+   "exe": "TrustedInstaller.exe",
+   "group": "essential",
+   "what": "Windows Modules Installer"
+  },
+  {
+   "exe": "usocoreworker.exe",
+   "group": "essential",
+   "what": "Windows Update orchestrator worker"
+  },
+  {
+   "exe": "WaaSMedicAgent.exe",
+   "group": "essential",
+   "what": "Keeps Windows Update healthy"
+  },
+  {
+   "exe": "sppsvc.exe",
+   "group": "essential",
+   "what": "Software protection (activation)"
+  },
+  {
+   "exe": "SppExtComObj.Exe",
+   "group": "essential",
+   "what": "Activation helper"
+  },
+  {
+   "exe": "MemCompression",
+   "group": "essential",
+   "what": "Compressed memory store"
+  },
+  {
+   "exe": "Secure System",
+   "group": "essential",
+   "what": "Virtualization-based security"
+  },
+  {
+   "exe": "Idle",
+   "group": "essential",
+   "what": "Idle time of the CPU"
+  },
+  {
+   "exe": "vmmem",
+   "group": "optional",
+   "what": "Virtual machine memory (WSL / Hyper-V)"
+  },
+  {
+   "exe": "vmmemWSL",
+   "group": "optional",
+   "what": "WSL virtual machine"
+  },
+  {
+   "exe": "vmcompute.exe",
+   "group": "optional",
+   "what": "Hyper-V host compute"
+  },
+  {
+   "exe": "wslservice.exe",
+   "group": "optional",
+   "what": "Windows Subsystem for Linux"
+  },
+  {
+   "exe": "Widgets.exe",
+   "group": "bloat",
+   "what": "Widgets board"
+  },
+  {
+   "exe": "WidgetService.exe",
+   "group": "bloat",
+   "what": "Widgets background service"
+  },
+  {
+   "exe": "WebExperienceHostApp.exe",
+   "group": "bloat",
+   "what": "Widgets/web experience host"
+  },
+  {
+   "exe": "msedgewebview2.exe",
+   "group": "essential",
+   "what": "Edge WebView2: web content inside apps (Cosmos Chat needs it)"
+  },
+  {
+   "exe": "msedge.exe",
+   "group": "optional",
+   "what": "Microsoft Edge (may run in the background with Startup boost)"
+  },
+  {
+   "exe": "MicrosoftEdgeUpdate.exe",
+   "group": "optional",
+   "what": "Edge updater"
+  },
+  {
+   "exe": "OneDrive.exe",
+   "group": "optional",
+   "what": "OneDrive sync"
+  },
+  {
+   "exe": "OneDrive.Sync.Service.exe",
+   "group": "optional",
+   "what": "OneDrive sync service"
+  },
+  {
+   "exe": "FileCoAuth.exe",
+   "group": "optional",
+   "what": "OneDrive co-authoring for Office files"
+  },
+  {
+   "exe": "Teams.exe",
+   "group": "bloat",
+   "what": "Microsoft Teams (classic)"
+  },
+  {
+   "exe": "ms-teams.exe",
+   "group": "bloat",
+   "what": "Microsoft Teams"
+  },
+  {
+   "exe": "msteams.exe",
+   "group": "bloat",
+   "what": "Microsoft Teams"
+  },
+  {
+   "exe": "msteamsupdate.exe",
+   "group": "bloat",
+   "what": "Teams updater"
+  },
+  {
+   "exe": "PhoneExperienceHost.exe",
+   "group": "optional",
+   "what": "Phone Link"
+  },
+  {
+   "exe": "YourPhone.exe",
+   "group": "optional",
+   "what": "Phone Link (old name)"
+  },
+  {
+   "exe": "YourPhoneServer.exe",
+   "group": "optional",
+   "what": "Phone Link server"
+  },
+  {
+   "exe": "GameBar.exe",
+   "group": "bloat",
+   "what": "Xbox Game Bar"
+  },
+  {
+   "exe": "GameBarFTServer.exe",
+   "group": "bloat",
+   "what": "Xbox Game Bar helper"
+  },
+  {
+   "exe": "GameBarPresenceWriter.exe",
+   "group": "bloat",
+   "what": "Game Bar presence"
+  },
+  {
+   "exe": "XboxPcAppFT.exe",
+   "group": "bloat",
+   "what": "Xbox app helper"
+  },
+  {
+   "exe": "XboxGameBarWidgets.exe",
+   "group": "bloat",
+   "what": "Game Bar widgets"
+  },
+  {
+   "exe": "gamingservices.exe",
+   "group": "bloat",
+   "what": "Xbox Gaming Services"
+  },
+  {
+   "exe": "gamingservicesnet.exe",
+   "group": "bloat",
+   "what": "Xbox Gaming Services network"
+  },
+  {
+   "exe": "Copilot.exe",
+   "group": "bloat",
+   "what": "Microsoft Copilot app"
+  },
+  {
+   "exe": "M365Copilot.exe",
+   "group": "bloat",
+   "what": "Microsoft 365 Copilot"
+  },
+  {
+   "exe": "ai.exe",
+   "group": "optional",
+   "what": "Windows AI component host"
+  },
+  {
+   "exe": "WindowsAI.exe",
+   "group": "optional",
+   "what": "Windows AI features"
+  },
+  {
+   "exe": "aihost.exe",
+   "group": "optional",
+   "what": "Windows AI host (Click to Do / Recall-style features)"
+  },
+  {
+   "exe": "ClickToDo.exe",
+   "group": "optional",
+   "what": "Click to Do"
+  },
+  {
+   "exe": "Cortana.exe",
+   "group": "bloat",
+   "what": "Cortana"
+  },
+  {
+   "exe": "SearchApp.exe",
+   "group": "optional",
+   "what": "Windows Search (older name)"
+  },
+  {
+   "exe": "HxOutlook.exe",
+   "group": "bloat",
+   "what": "Mail and Calendar (old)"
+  },
+  {
+   "exe": "HxTsr.exe",
+   "group": "bloat",
+   "what": "Mail and Calendar sync"
+  },
+  {
+   "exe": "olk.exe",
+   "group": "optional",
+   "what": "Outlook (new)"
+  },
+  {
+   "exe": "Clipchamp.exe",
+   "group": "bloat",
+   "what": "Clipchamp video editor"
+  },
+  {
+   "exe": "Microsoft.Photos.exe",
+   "group": "optional",
+   "what": "Photos app"
+  },
+  {
+   "exe": "PhotosApp.exe",
+   "group": "optional",
+   "what": "Photos app"
+  },
+  {
+   "exe": "Video.UI.exe",
+   "group": "bloat",
+   "what": "Movies & TV"
+  },
+  {
+   "exe": "Music.UI.exe",
+   "group": "bloat",
+   "what": "Groove Music"
+  },
+  {
+   "exe": "Microsoft.Media.Player.exe",
+   "group": "optional",
+   "what": "Media Player"
+  },
+  {
+   "exe": "Spotify.exe",
+   "group": "optional",
+   "what": "Spotify"
+  },
+  {
+   "exe": "SkypeApp.exe",
+   "group": "bloat",
+   "what": "Skype"
+  },
+  {
+   "exe": "SkypeBackgroundHost.exe",
+   "group": "bloat",
+   "what": "Skype background"
+  },
+  {
+   "exe": "HelpPane.exe",
+   "group": "bloat",
+   "what": "Get Help"
+  },
+  {
+   "exe": "GetHelp.exe",
+   "group": "bloat",
+   "what": "Get Help"
+  },
+  {
+   "exe": "PeopleApp.exe",
+   "group": "bloat",
+   "what": "People"
+  },
+  {
+   "exe": "FeedbackHub.exe",
+   "group": "optional",
+   "what": "Feedback Hub (Insider feedback)"
+  },
+  {
+   "exe": "WinStore.App.exe",
+   "group": "essential",
+   "what": "Microsoft Store"
+  },
+  {
+   "exe": "AppInstaller.exe",
+   "group": "essential",
+   "what": "App Installer"
+  },
+  {
+   "exe": "Calculator.exe",
+   "group": "optional",
+   "what": "Calculator"
+  },
+  {
+   "exe": "CalculatorApp.exe",
+   "group": "optional",
+   "what": "Calculator"
+  },
+  {
+   "exe": "Notepad.exe",
+   "group": "optional",
+   "what": "Notepad"
+  },
+  {
+   "exe": "WindowsTerminal.exe",
+   "group": "optional",
+   "what": "Terminal"
+  },
+  {
+   "exe": "OpenConsole.exe",
+   "group": "optional",
+   "what": "Terminal console host"
+  },
+  {
+   "exe": "SnippingTool.exe",
+   "group": "optional",
+   "what": "Snipping Tool"
+  },
+  {
+   "exe": "ScreenClippingHost.exe",
+   "group": "optional",
+   "what": "Screen snip"
+  },
+  {
+   "exe": "PowerToys.exe",
+   "group": "optional",
+   "what": "PowerToys"
+  },
+  {
+   "exe": "Taskmgr.exe",
+   "group": "optional",
+   "what": "Task Manager"
+  },
+  {
+   "exe": "mmc.exe",
+   "group": "optional",
+   "what": "Management console"
+  },
+  {
+   "exe": "CrossDeviceService.exe",
+   "group": "optional",
+   "what": "Cross-device experiences (phone, camera)"
+  },
+  {
+   "exe": "CrossDeviceResume.exe",
+   "group": "optional",
+   "what": "Resume apps from your phone"
+  },
+  {
+   "exe": "WindowsPackageManagerServer.exe",
+   "group": "optional",
+   "what": "winget package manager"
+  },
+  {
+   "exe": "MusNotification.exe",
+   "group": "essential",
+   "what": "Windows Update notifications"
+  },
+  {
+   "exe": "MusNotifyIcon.exe",
+   "group": "essential",
+   "what": "Windows Update notifications"
+  },
+  {
+   "exe": "DeviceCensus.exe",
+   "group": "bloat",
+   "what": "Telemetry: device census"
+  },
+  {
+   "exe": "CompatTelRunner.exe",
+   "group": "bloat",
+   "what": "Telemetry: compatibility appraiser"
+  },
+  {
+   "exe": "DiagTrackRunner.exe",
+   "group": "bloat",
+   "what": "Telemetry"
+  },
+  {
+   "exe": "WerFault.exe",
+   "group": "optional",
+   "what": "Windows Error Reporting"
+  },
+  {
+   "exe": "wermgr.exe",
+   "group": "optional",
+   "what": "Windows Error Reporting"
+  },
+  {
+   "exe": "MpCmdRun.exe",
+   "group": "essential",
+   "what": "Defender command-line scan"
+  },
+  {
+   "exe": "MsMpEngCP.exe",
+   "group": "essential",
+   "what": "Defender engine"
+  },
+  {
+   "exe": "sdxhelper.exe",
+   "group": "optional",
+   "what": "Office update helper"
+  },
+  {
+   "exe": "OfficeClickToRun.exe",
+   "group": "optional",
+   "what": "Office updates"
+  },
+  {
+   "exe": "AppVShNotify.exe",
+   "group": "optional",
+   "what": "Office virtualization"
+  },
+  {
+   "exe": "unsecapp.exe",
+   "group": "essential",
+   "what": "WMI callbacks"
+  },
+  {
+   "exe": "WmiApSrv.exe",
+   "group": "essential",
+   "what": "WMI performance adapter"
+  },
+  {
+   "exe": "SettingSyncHost.exe",
+   "group": "optional",
+   "what": "Settings sync"
+  },
+  {
+   "exe": "UserOOBEBroker.exe",
+   "group": "optional",
+   "what": "Out-of-box setup broker"
+  },
+  {
+   "exe": "PickerHost.exe",
+   "group": "essential",
+   "what": "File picker for Store apps"
+  },
+  {
+   "exe": "LsaIso.exe",
+   "group": "essential",
+   "what": "Credential Guard"
+  },
+  {
+   "exe": "NgcIso.exe",
+   "group": "essential",
+   "what": "Windows Hello isolated keys"
+  },
+  {
+   "exe": "WinHello.exe",
+   "group": "essential",
+   "what": "Windows Hello"
+  },
+  {
+   "exe": "BioIso.exe",
+   "group": "essential",
+   "what": "Windows Hello biometrics (isolated)"
+  },
+  {
+   "exe": "SensorDataService.exe",
+   "group": "essential",
+   "what": "Sensors (screen rotation, light sensor)"
+  },
+  {
+   "exe": "SystemSettingsBroker.exe",
+   "group": "essential",
+   "what": "Settings broker"
+  },
+  {
+   "exe": "CHXSmartScreen.exe",
+   "group": "essential",
+   "what": "SmartScreen for apps"
+  },
+  {
+   "exe": "Microsoft.SharePoint.exe",
+   "group": "optional",
+   "what": "OneDrive SharePoint sync"
+  },
+  {
+   "exe": "NVDisplay.Container.exe",
+   "group": "optional",
+   "what": "Display driver container"
+  },
+  {
+   "exe": "igfxEM.exe",
+   "group": "optional",
+   "what": "Graphics driver helper"
+  },
+  {
+   "exe": "qcdx11arm64um.dll",
+   "group": "essential",
+   "what": "Adreno graphics driver"
+  },
+  {
+   "exe": "QcShutdownSvc.exe",
+   "group": "essential",
+   "what": "Qualcomm shutdown service"
+  },
+  {
+   "exe": "QcomWlanSrvx.exe",
+   "group": "essential",
+   "what": "Qualcomm Wi-Fi service"
+  },
+  {
+   "exe": "AdrenoService.exe",
+   "group": "essential",
+   "what": "Qualcomm Adreno graphics service"
+  },
+  {
+   "exe": "qcsensor.exe",
+   "group": "essential",
+   "what": "Qualcomm sensor service"
+  },
+  {
+   "exe": "QualcommAtfwdService.exe",
+   "group": "essential",
+   "what": "Qualcomm modem/LTE service"
+  },
+  {
+   "exe": "QcomPosService.exe",
+   "group": "essential",
+   "what": "Qualcomm location service"
+  },
+  {
+   "exe": "SnapdragonService.exe",
+   "group": "essential",
+   "what": "Qualcomm platform service"
+  },
+  {
+   "exe": "qcppx.exe",
+   "group": "optional",
+   "what": "Qualcomm Snapdragon helper"
+  },
+  {
+   "exe": "SamsungSettings.exe",
+   "group": "essential",
+   "what": "Samsung Settings (battery protection, touchpad)"
+  },
+  {
+   "exe": "SamsungSettingsService.exe",
+   "group": "essential",
+   "what": "Samsung Settings service"
+  },
+  {
+   "exe": "SamsungSystemSupportService.exe",
+   "group": "essential",
+   "what": "Samsung system support"
+  },
+  {
+   "exe": "SamsungSystemSupportEngine.exe",
+   "group": "essential",
+   "what": "Samsung system support engine"
+  },
+  {
+   "exe": "SamsungNotes.exe",
+   "group": "optional",
+   "what": "Samsung Notes"
+  },
+  {
+   "exe": "SamsungFlow.exe",
+   "group": "bloat",
+   "what": "Samsung Flow"
+  },
+  {
+   "exe": "QuickShare.exe",
+   "group": "essential",
+   "what": "Samsung Quick Share"
+  },
+  {
+   "exe": "QuickShareService.exe",
+   "group": "essential",
+   "what": "Samsung Quick Share service"
+  },
+  {
+   "exe": "NearbyShare.exe",
+   "group": "optional",
+   "what": "Quick Share (Google)"
+  },
+  {
+   "exe": "SamsungUpdate.exe",
+   "group": "essential",
+   "what": "Samsung Update"
+  },
+  {
+   "exe": "SamsungRecovery.exe",
+   "group": "essential",
+   "what": "Samsung Recovery"
+  },
+  {
+   "exe": "SamsungMembers.exe",
+   "group": "bloat",
+   "what": "Samsung Members"
+  },
+  {
+   "exe": "GalaxyBookExperience.exe",
+   "group": "bloat",
+   "what": "Galaxy Book Experience"
+  },
+  {
+   "exe": "SmartThings.exe",
+   "group": "bloat",
+   "what": "SmartThings"
+  },
+  {
+   "exe": "SamsungMultiControl.exe",
+   "group": "essential",
+   "what": "Samsung Multi Control"
+  },
+  {
+   "exe": "SecondScreen.exe",
+   "group": "essential",
+   "what": "Samsung Second Screen"
+  },
+  {
+   "exe": "SamsungCloud.exe",
+   "group": "bloat",
+   "what": "Samsung Cloud"
+  },
+  {
+   "exe": "SamsungStudioPlus.exe",
+   "group": "bloat",
+   "what": "Samsung Studio Plus"
+  },
+  {
+   "exe": "SamsungPrintService.exe",
+   "group": "essential",
+   "what": "Samsung printer service"
+  },
+  {
+   "exe": "BixbyPC.exe",
+   "group": "bloat",
+   "what": "Bixby"
+  },
+  {
+   "exe": "GalaxyVideo.exe",
+   "group": "essential",
+   "what": "Cosmos Studio: video editor"
+  },
+  {
+   "exe": "GalaxyGallery.exe",
+   "group": "essential",
+   "what": "Cosmos Studio: gallery"
+  },
+  {
+   "exe": "GalaxyPhoto.exe",
+   "group": "essential",
+   "what": "Cosmos Studio: photo editor"
+  },
+  {
+   "exe": "GalaxyMotion.exe",
+   "group": "essential",
+   "what": "Cosmos Studio: motion graphics"
+  },
+  {
+   "exe": "GalaxyFiles.exe",
+   "group": "essential",
+   "what": "Cosmos Studio: files"
+  },
+  {
+   "exe": "GalaxySettings.exe",
+   "group": "essential",
+   "what": "Cosmos Studio: this settings app"
+  },
+  {
+   "exe": "GalaxyChat.exe",
+   "group": "essential",
+   "what": "Cosmos Studio: Claude tabs"
+  },
+  {
+   "exe": "GalaxySelect.exe",
+   "group": "essential",
+   "what": "Cosmos Studio: screen search"
+  },
+  {
+   "exe": "GalaxyShare.exe",
+   "group": "essential",
+   "what": "Cosmos Studio: sharing"
+  },
+  {
+   "exe": "GalaxyMail.exe",
+   "group": "essential",
+   "what": "Cosmos Studio: mail"
+  },
+  {
+   "exe": "GalaxyTaskbar.exe",
+   "group": "essential",
+   "what": "Cosmos Studio: taskbar"
+  },
+  {
+   "exe": "SamsungPlatformEngine.exe",
+   "group": "essential",
+   "what": "Samsung Platform Engine (Fn keys, OSD)"
+  },
+  {
+   "exe": "SamsungDeviceSettings.exe",
+   "group": "essential",
+   "what": "Samsung Device Settings (Fn keys)"
+  },
+  {
+   "exe": "SamsungOSD.exe",
+   "group": "essential",
+   "what": "Samsung on-screen display for Fn keys"
+  },
+  {
+   "exe": "SamsungHotkey.exe",
+   "group": "essential",
+   "what": "Samsung Fn hotkeys"
+  },
+  {
+   "exe": "SamsungSettingsBackgroundTask.exe",
+   "group": "essential",
+   "what": "Samsung Settings background task"
+  },
+  {
+   "exe": "SamsungSettingsRuntime.exe",
+   "group": "essential",
+   "what": "Samsung Settings runtime"
+  },
+  {
+   "exe": "GalaxyTasks.exe",
+   "group": "optional",
+   "what": "Cosmos Tasks: this task manager"
+  },
+  {
+   "exe": "GalaxyIndex.exe",
+   "group": "optional",
+   "what": "Cosmos Index: on-device photo and PDF search"
+  },
+  {
+   "exe": "GalaxyRecord.exe",
+   "group": "optional",
+   "what": "Cosmos Record: screen recorder"
+  },
+  {
+   "exe": "GalaxyDisplay.exe",
+   "group": "optional",
+   "what": "Cosmos Display: tablet as second monitor"
+  },
+  {
+   "exe": "GalaxyDesktop.exe",
+   "group": "optional",
+   "what": "Cosmos Desktop: desktop and widgets"
+  }
+ ],
+ "essential_services": [
+  "AppXSvc",
+  "Appinfo",
+  "AudioEndpointBuilder",
+  "Audiosrv",
+  "BFE",
+  "BthAvctpSvc",
+  "CDPSvc",
+  "CDPUserSvc",
+  "ClipSVC",
+  "CoreMessagingRegistrar",
+  "CryptSvc",
+  "DcomLaunch",
+  "DeviceAssociationService",
+  "DevicesFlowUserSvc",
+  "Dhcp",
+  "DispBrokerDesktopSvc",
+  "DisplayEnhancementService",
+  "Dnscache",
+  "EapHost",
+  "EventLog",
+  "FDResPub",
+  "FontCache",
+  "FrameServer",
+  "InstallService",
+  "LSM",
+  "LicenseManager",
+  "NgcCtnrSvc",
+  "NgcSvc",
+  "NlaSvc",
+  "PlugPlay",
+  "PolicyAgent",
+  "Power",
+  "ProfSvc",
+  "RmSvc",
+  "RpcEptMapper",
+  "RpcSs",
+  "SSDPSRV",
+  "SamSs",
+  "SamsungDeviceSettings",
+  "SamsungPlatformEngine",
+  "SamsungSystemSupportService",
+  "Schedule",
+  "SecurityHealthService",
+  "Sense",
+  "SensorDataService",
+  "SensorService",
+  "SensrSvc",
+  "StateRepository",
+  "StorSvc",
+  "TabletInputService",
+  "TextInputManagementService",
+  "Themes",
+  "TokenBroker",
+  "TrustedInstaller",
+  "UserManager",
+  "UsoSvc",
+  "VaultSvc",
+  "WaaSMedicSvc",
+  "WbioSrvc",
+  "Wcmsvc",
+  "WdNisSvc",
+  "WebClient",
+  "WinDefend",
+  "WinHttpAutoProxySvc",
+  "Winmgmt",
+  "WlanSvc",
+  "WpnService",
+  "WpnUserService",
+  "bthserv",
+  "camsvc",
+  "dot3svc",
+  "fdPHost",
+  "hidserv",
+  "icssvc",
+  "iphlpsvc",
+  "lmhosts",
+  "mpssvc",
+  "msiserver",
+  "netprofm",
+  "nsi",
+  "seclogon",
+  "sppsvc",
+  "upnphost",
+  "wscsvc",
+  "wuauserv"
+ ]
+}

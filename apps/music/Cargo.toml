@@ -1,0 +1,61 @@
+[package]
+name = "galaxy-music"
+version = "0.1.3"
+edition = "2024"
+build = "build.rs"
+description = "Cosmos Music: a fast native player for Spotify (unofficial, not affiliated with Spotify)"
+
+[[bin]]
+name = "GalaxyMusic"
+path = "src/main.rs"
+
+[features]
+# Test build only: talks to a stand-in server on 127.0.0.1 (GALAXY_MUSIC_TEST=<port>) and plays nothing.
+selftest = []
+
+[dependencies]
+galaxy-window-state = { path = "../common/window_state" }
+galaxy_update = { path = "../galaxy-update", features = ["egui"] }
+egui = "0.38.1"
+egui-winit = "0.38.1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+winit = "0.30.13"
+sha2 = "0.10"
+getrandom = "0.3"
+memmap2 = "0.9"
+webview2-com = "0.39.1"
+# webview2-com is built on windows 0.62; only player.rs uses it
+windows62 = { package = "windows", version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-core = "0.101.0"
+windows = { version = "0.101.0", features = [
+  "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D_Fxc",
+  "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_DirectComposition", "Win32_Graphics_Dwm",
+  "Win32_Graphics_Imaging", "Win32_Graphics_Gdi",
+  "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant",
+  "Win32_System_Threading", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_DataExchange",
+  "Win32_System_Power", "Win32_System_SystemInformation", "Win32_System_LibraryLoader", "Win32_System_WinRT", "Win32_Storage_FileSystem", "Win32_Security",
+  "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse",
+  "Foundation", "Networking", "Networking_Connectivity", "Media", "Storage_Streams",
+] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev]
+opt-level = 1
+debug = 0
+[profile.dev.package."*"]
+opt-level = 2
+
+# The windows crates are thin FFI wrappers: low optimisation is enough and keeps their compile small.
+[profile.release.package.windows]
+opt-level = 1
+codegen-units = 16
+[profile.release.package.webview2-com-sys]
+opt-level = 1
+codegen-units = 16

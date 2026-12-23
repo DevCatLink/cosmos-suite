@@ -1,0 +1,82 @@
+[package]
+name = "galaxy-play"
+version = "0.2.7"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Cosmos Play: a Moonlight game-streaming client for Sunshine / GameStream hosts (Cosmos Suite)"
+build = "build.rs"
+
+[[bin]]
+name = "GalaxyPlay"
+path = "src/main.rs"
+
+[dependencies]
+galaxy-window-state = { path = "../common/window_state" }
+galaxy-device-info = { path = "../common/device_info" }
+egui = "0.38.1"
+egui-winit = "0.38.1"
+winit = "0.30.13"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+# HTTPS to the host (client certificate from pairing, pinned server certificate)
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["ring", "std"] }
+ring = "0.17.14"
+# pairing: RSA-2048 client key + self-signed certificate, AES-128-ECB, SHA-256
+rsa = { version = "0.9", default-features = false, features = ["std", "pem"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
+aes = "0.8"
+# stream crypto for moonlight-common-c (control stream / RTSP / video: AES-GCM, audio: AES-CBC)
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
+pem = "3"
+sha2 = "0.10"
+getrandom = "0.2"
+mdns-sd = "0.13"
+png = "0.17"
+# signed auto-updates from the Cosmos Suite update server (Cosmos Suite; part of the corresponding source)
+galaxy_update = { path = "../galaxy-update", features = ["egui"] }
+windows = { version = "0.101.0", features = [
+  "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D_Fxc",
+  "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi",
+  "Win32_System_Com",
+  "Win32_System_Threading", "Win32_System_ProcessStatus", "Win32_System_Power", "Win32_System_LibraryLoader",
+  "Win32_System_IO", 
+  "Win32_Storage_FileSystem", "Win32_Security",
+  "Win32_Media", "Win32_Media_MediaFoundation", "Win32_Media_Audio", "Win32_Media_KernelStreaming",
+  "Win32_Devices_HumanInterfaceDevice", "Win32_Devices_DeviceAndDriverInstallation",
+  "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", 
+  "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_XboxController", "Win32_UI_Input_Pointer",
+    "Foundation", "Networking_Connectivity",
+] }
+
+[build-dependencies]
+cc = "1"
+
+# Development profile per SUITE.md (thin LTO, many codegen units). The final build switches to fat LTO.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 16
+panic = "abort"
+strip = true
+
+[profile.release.package.windows]
+opt-level = 1
+codegen-units = 16
+
+[profile.dev]
+opt-level = 1
+debug = 0
+[profile.dev.package."*"]
+opt-level = 2
+
+# Style only: nested `if let`s and wide drawing calls are written like this on purpose.
+[lints.clippy]
+collapsible_if = "allow"
+collapsible_match = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"
+upper_case_acronyms = "allow"
+manual_c_str_literals = "allow"
+doc_lazy_continuation = "allow"

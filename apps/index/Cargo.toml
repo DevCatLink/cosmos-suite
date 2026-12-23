@@ -1,0 +1,62 @@
+[package]
+name = "galaxy-index"
+version = "0.6.0"
+edition = "2024"
+build = "build.rs"
+
+[workspace]
+members = ["client"]
+
+[lib]
+name = "galaxy_index"
+path = "src/lib.rs"
+
+[[bin]]
+name = "GalaxyIndex"
+path = "src/main.rs"
+
+[dependencies]
+galaxy-index-client = { path = "client" }
+# signed updates from the owner's server (no UI: installs when the query server idles out)
+galaxy_update = { path = "../galaxy-update" }
+# processor name and core types (an ARM build runs on different laptops)
+galaxy-device-info = { path = "../common/device_info" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+memchr = "2"
+half = "2.7"
+memmap2 = "0.9.12"
+sha2 = "0.10"
+flate2 = "1"
+tar = { version = "0.4", default-features = false }
+zip = { version = "*", default-features = false, features = ["deflate"] }
+# Inference (pure Rust, NEON): CLIP, DistilBERT, BERT, quantized Qwen2.
+candle-core = { version = "0.11.1", default-features = false }
+candle-nn = { version = "0.11.1", default-features = false }
+candle-transformers = { version = "0.11.1", default-features = false }
+tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"] }
+# ONNX Runtime is optional at run time: onnxruntime.dll is loaded only if it was installed.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "directml", "qnn", "api-20"] }
+pdf-extract = "0.12.1"
+windows = { version = "0.101.0", features = [
+  "Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem",
+  "Win32_System_Threading", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Pipes",
+  "Win32_System_IO", "Win32_System_SystemInformation", "Win32_System_Com", "Win32_System_WinRT",
+  "Win32_System_LibraryLoader", "Win32_System_Console", "Win32_Graphics_Gdi", "Win32_Graphics_Dxgi", "Win32_System_Registry", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp",
+  "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_Networking_WinHttp",
+  "Foundation", "Foundation_Collections", "Storage", "Storage_Streams", "Graphics_Imaging",
+  "Media_Ocr", "Security_Cryptography", "Globalization", "Data_Pdf", "Networking_Connectivity",
+] }
+
+# Development profile per SUITE.md; the final build switches to fat LTO.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 16
+panic = "abort"
+strip = true
+
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 2

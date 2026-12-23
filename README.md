@@ -14,4 +14,4 @@ Lounge, Music and Move aren't in the setup.
 - No update server is built in, so these builds don't update themselves.
 - The programs aren't signed. Windows may warn at the first start, and Microsoft Defender has removed some earlier builds as `Bearfoos.A!ml`, a guess by its machine learning. It's probably a false alarm, but Microsoft hasn't confirmed that. Please leave Defender on.
 - These builds were started under Wine only, not yet on a real Windows PC. The ARM64 builds have not been started at all.
-- `SHA256SUMS.txt` has the checksums. The source of the GPL programs (Share, Taskbar, Play) is the `main` branch (tag `v2026.12.23`).
+- `SHA256SUMS.txt` has the checksums. The source of the GPL programs (Share, Taskbar, Play) is [this repository at commit 86d3430](https://github.com/DevCatLink/cosmos-suite/tree/86d3430ec73364752bad6aa665d7584e2eb00a10).

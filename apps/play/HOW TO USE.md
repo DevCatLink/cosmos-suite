@@ -123,7 +123,7 @@ tooltip says "no MAC address saved for wake-on-LAN yet" and Wake isn't offered).
 
 ## Updates
 
-Cosmos Play updates itself from your server like the other Cosmos Suite apps: Settings →
+Cosmos Play updates itself from GitHub like the other Cosmos Suite apps: Settings →
 **Updates** (Check now, automatic, channel, roll back). When an update has been downloaded, an
 "Update ready – Restart to update" chip appears next to the + button on the start screen. It never
 restarts during a stream.

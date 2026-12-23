@@ -186,7 +186,7 @@ replay, switch instant replay on or off, open the Videos folder, Settings, Exit.
 
 ## Updates
 
-On its own (without Cosmos Taskbar), Cosmos Record updates itself from your server like the other Galaxy
+On its own (without Cosmos Taskbar), Cosmos Record updates itself from GitHub like the other Galaxy
 Studio apps: Settings → More settings → **Updates** (Check now, automatic, channel, roll back). An update
 never installs during a recording. With Cosmos Taskbar, the recorder's controls are part of the taskbar and
 update with it; `GalaxyRecord.exe` (the background recorder) is replaced together with it.

@@ -68,7 +68,7 @@ you open More options, and shrinks back when you close them).
 - **Quality**: **Battery** (1600 × 960, up to 30 fps), **Balanced** (2000 × 1200, up to 60 fps),
   **Smooth 60** (2000 × 1200, 60 fps); one choice for plugged in and one for on battery (default Battery).
 - Paired tablets, the display driver, USB help, settings (auto-start, tablet input, shortcut, performance log).
-- **Updates**: Cosmos Display updates itself from your server like the other Cosmos Suite apps
+- **Updates**: Cosmos Display updates itself from GitHub like the other Cosmos Suite apps
   (Check now, automatic updates, channel, roll back). When an update is downloaded, an
   "Update ready – Restart to update" chip appears above the card; it never restarts while the
   tablet is showing something.

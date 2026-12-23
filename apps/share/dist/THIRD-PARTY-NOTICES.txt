@@ -46,4 +46,4 @@ Fonts and icons are not bundled: Segoe UI and Segoe Fluent Icons are loaded from
 libunwind.dll — LLVM libunwind (Apache-2.0 WITH LLVM-exception), from the llvm-mingw toolchain.
 
 Source code: the complete corresponding source is the Cosmos Suite "share", "galaxy-link-proto"
-and "relay" (galaxy-relay) projects; ask the person who gave you this build for it (GPL-3.0 §6).
+and "relay" (galaxy-relay) projects: https://github.com/DevCatLink/cosmos-suite (GPL-3.0 §6).

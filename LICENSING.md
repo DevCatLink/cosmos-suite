@@ -13,7 +13,7 @@ licence below says otherwise.
 
 The parts of the suite these programs are built from (`apps/common`, `apps/galaxy-update`, `apps/select`,
 `apps/record`, `apps/index/client`, `apps/galaxy-link-proto`) may be used under the GPL v3 as part of them. The
-source for the programs in a release is this repository at the release's tag.
+source for the programs in the downloads is this repository at the commit named beside them.
 
 ## Work of others in this repository
 

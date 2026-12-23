@@ -4,8 +4,8 @@ Cosmos Play - source code
 Cosmos Play is free software, licensed under the GNU General Public License version 3 or
 later (see LICENSE.txt). It is built on moonlight-common-c (GPL-3.0).
 
-The complete corresponding source code of this build is in the Cosmos Suite repository, at the tag of the
-version this file came with. The setup puts the same
+The complete corresponding source code of this build is in the Cosmos Suite repository, at the commit named
+beside the download this file came with. The setup puts the same
 source beside this file as GalaxyPlay-source.tar.gz.
 
 It is in apps/play, apps/galaxy-update and apps/common:

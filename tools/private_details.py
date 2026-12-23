@@ -23,7 +23,9 @@ def scan(name, data, depth=0):
     """[(path, kind, what)]: kind is how-to, exe, archive or other."""
     low, hits = name.lower(), []
     kind = "exe" if low.endswith((".exe", ".dll", ".com")) else "how-to" if low.endswith((".md", ".txt")) else "other"
-    for view in _text(data):
+    # (packed bytes match short words by chance; what is inside an archive is looked at below)
+    packed = data[:4] == b"PK\3\4" or data[:2] == b"\x1f\x8b"
+    for view in () if packed else _text(data):
         hits += [(name, kind, what) for what, rx in _ALL if rx.search(view)]
     if depth < 4:
         inner = []

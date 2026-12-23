@@ -34,7 +34,7 @@ installed copies and paired phones keep working: see [docs/NAMES.md](docs/NAMES.
 
 ## Download and start
 
-The [releases](../../releases) have one ZIP per app and one with all apps, each for both kinds of PC:
+The [downloads branch](../../tree/downloads) has all apps in one ZIP for each kind of PC, and a setup for x64:
 
 - **x64**: PCs with an Intel or AMD processor that has AVX2 (about 2015 and newer)
 - **ARM64**: laptops with a Snapdragon processor (8cx, X Plus, X Elite and newer)
@@ -44,9 +44,9 @@ of an app's folder together. Each folder has a `HOW TO USE.md`.
 
 The programs aren't signed yet, so Windows may show a SmartScreen warning at the first start. Microsoft Defender has
 also removed some earlier builds under the name `Trojan:Win32/Bearfoos.A!ml`. The ending `!ml` means that machine
-learning guessed it. The removed files were identical to the ones built here, so it's probably a false alarm, but
-Microsoft hasn't confirmed that. Please leave Defender on. Each release has a `SHA256SUMS.txt` to check your download
-with, or you can build the programs yourself.
+learning guessed it. The removed files still matched our own builds exactly, so it's probably a false alarm, but
+Microsoft hasn't confirmed that. Please leave Defender on. Check your download with the `SHA256SUMS.txt`
+there, or you can build the programs yourself.
 
 ## Updates
 

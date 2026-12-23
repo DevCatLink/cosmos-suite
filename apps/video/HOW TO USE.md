@@ -1,4 +1,4 @@
-# Cosmos Studio 1.6.0
+# Cosmos Studio 1.6.1
 
 The video editor of the Cosmos Suite, this build is for laptops with an ARM processor (native ARM64; decode and
 export run on the graphics chip). Projects are `.galaxyvideo` files (old `.splice` projects still open).
@@ -229,6 +229,11 @@ Content packs (GL Transitions) and Updates.
 - Projects with uneven keyframe times open again, and if a project can't be opened, the app says what is wrong with it.
 - After an export the app tells you when an older video with the same name is still there, and when the graphics chip left out pictures.
 - Exports smaller than 4K may use more of the graphics chip at once.
+
+## What's new in 1.6.1
+
+- H.264 and H.265 exports are faster: the app reads the next pictures of your videos while it draws and encodes the ones before.
+- Small clips cost much less work, with or without effects, in the viewer and in exports.
 
 ## What's new in 1.6.0
 - **Unsaved changes survive a crash.** About a minute after you change something, Cosmos Studio keeps a copy next to its own settings. If the app or the PC stops before you saved, the next start offers to restore it. Your project file is only ever written when you save.

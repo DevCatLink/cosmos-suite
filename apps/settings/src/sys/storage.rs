@@ -261,7 +261,7 @@ pub fn clean(j: Junk, found: &Found) -> (u64, usize) {
         if std::fs::remove_file(p).is_ok() { freed += sz; } else { skipped += 1; }
     }
     // cache folders left empty (never the roots themselves; temp folders are left alone: apps expect them)
-    if j == Junk::Cosmos { for r in &roots { remove_empty(r, true); } }
+    if j == Junk::Galaxy { for r in &roots { remove_empty(r, true); } }
     (freed, skipped)
 }
 

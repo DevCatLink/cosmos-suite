@@ -55,6 +55,14 @@ const DISPLAY: windows::core::GUID = windows::core::GUID::from_u128(0x6fe69556_7
 /// Whether the screen is on, from the same kind of message.
 pub fn display_change(w: usize, l: isize) -> Option<bool> { setting(w, l, &DISPLAY).map(|v| v != 0) }
 
+/// Time since the last key press, touch or mouse movement.
+pub fn idle_ms() -> u32 {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut i = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    if !unsafe { GetLastInputInfo(&mut i) }.as_bool() { return u32::MAX; }
+    unsafe { windows::Win32::System::SystemInformation::GetTickCount() }.wrapping_sub(i.dwTime)
+}
+
 /// Ask for WM_POWERBROADCAST/PBT_POWERSETTINGCHANGE when the battery percentage, the power source
 /// energy saver or the display brightness changes, so the bar never polls them.
 pub fn register_notifications(hwnd: windows::Win32::Foundation::HWND) {

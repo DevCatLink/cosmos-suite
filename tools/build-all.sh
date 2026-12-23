@@ -2,6 +2,7 @@
 # Builds the Cosmos Suite for Windows on Linux.
 #
 #   tools/build-all.sh <x64|arm64> [app ...]      without app names: every app
+#                                                 (lockbar: see docs/BUILDING.md)
 #
 # Needs Rust 1.97 or newer with the rust-src component and llvm-mingw in /opt/llvm-mingw
 # (https://github.com/mstorsjo/llvm-mingw, UCRT build). Results: out/<x64|arm64>/Galaxy<App>/.
@@ -17,7 +18,7 @@ case "${1:-}" in
 esac
 platform=$1; shift
 tc=/opt/llvm-mingw
-all="files gallery music tasks photo motion video mail select record share taskbar desktop display index play settings write chat messenger lounge move lockbar galaxy-update"
+all="files gallery music tasks photo motion video mail select record share taskbar desktop display index play settings write chat messenger lounge move galaxy-update"
 apps=${*:-$all}
 export PATH="$tc/bin:$PATH" RUSTC_BOOTSTRAP=1 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target/$platform}"
 sysroot=$(rustc --print sysroot)
@@ -34,6 +35,10 @@ for app in $apps; do
   if ! (cd "$dir" && cargo build --release --locked --target "$target" "${features[@]}" --config "target.$target.rustflags=[$maps]") >"$log" 2>&1; then
     echo "$app: FAILED, see $log"; failed+=" $app"; continue
   fi
+  # the guard that starts Explorer when the taskbar is missing
+  if [ "$app" = taskbar ] && ! (cd "$root/apps/taskbar-guard" && cargo build --release --locked --target "$target" --config "target.$target.rustflags=[$maps]") >>"$log" 2>&1; then
+    echo "$app: FAILED, see $log"; failed+=" $app"; continue
+  fi
   built=$CARGO_TARGET_DIR/$target/release
   case $app in
     display) id=Display ;; galaxy-update) id=Update ;; lockbar) id=LockBar ;; *) id=${app^} ;;
@@ -42,6 +47,7 @@ for app in $apps; do
   case $app in
     video) cp "$built/splice-rs.exe" "$out/GalaxyVideo.exe" ;;
     chat) cp "$built/GalaxyChat.exe" "$built/GalaxyAI.exe" "$out/" ;;
+    taskbar) cp "$built/GalaxyTaskbar.exe" "$built/GalaxyShellGuard.exe" "$out/" ;;
     galaxy-update) cp "$built/GalaxyUpdate.exe" "$out/"; cp "$built/GalaxyUpdateCli.exe" "$out/GalaxyUpdate.com" ;;
     *) cp "$built/Galaxy$id.exe" "$out/" ;;
   esac

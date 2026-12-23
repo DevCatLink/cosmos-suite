@@ -63,6 +63,15 @@ fn fraction(fps: f64) -> (u32, u32) {
     ((fps * 1000.0).round() as u32, 1000)
 }
 
+/// Pictures every decoder reads ahead during an export. One in 4K takes 32 MB, so PCs with little memory get fewer.
+fn read_ahead(codec: Codec) -> usize {
+    #[cfg(feature = "selftest")]
+    if let Some(v) = std::env::var("GX_AHEAD").ok().and_then(|v| v.parse().ok()) { return v; }
+    // measured on the Snapdragon X: AV1 gains nothing from it
+    if codec == Codec::Av1 { return 0; }
+    if crate::tune::tier() == crate::tune::Tier::Small { 1 } else { 3 }
+}
+
 const RING: usize = 3;
 
 /// RGB → NV12 (BT.709, limited range) on the GPU so the encoder gets its native format straight
@@ -505,7 +514,9 @@ impl Export {
         let t_start = Instant::now();
         dec.deadline = None; // export needs exact frames
         comp.out_fps = Some(self.fps);
+        dec.ahead = read_ahead(self.settings.codec);
         let r = self.encode(ctx, comp, dec, lib, budget_ms, t_start, proj);
+        dec.ahead = 0;
         comp.out_fps = None;
         r
     }

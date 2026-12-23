@@ -616,7 +616,7 @@ fn main() {
                 use windows::Win32::Media::MediaFoundation::{MF_VERSION, MFSTARTUP_FULL, MFStartup};
                 let _ = MFStartup(MF_VERSION, MFSTARTUP_FULL);
             }
-            if let Some(w) = a.get(i + 3).filter(|x| ["bench", "exports", "drops", "av1", "numbers"].contains(&x.as_str())) { return bench::run(a[i + 1].clone().into(), a[i + 2].clone().into(), w); }
+            if let Some(w) = a.get(i + 3).filter(|x| ["bench", "exports", "drops", "av1", "numbers", "speed", "speed2", "draw"].contains(&x.as_str())) { return bench::run(a[i + 1].clone().into(), a[i + 2].clone().into(), w); }
             return selftest::run(a[i + 1].clone().into(), a[i + 2].clone().into());
         }
     }

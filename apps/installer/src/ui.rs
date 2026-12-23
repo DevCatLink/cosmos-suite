@@ -242,7 +242,7 @@ use egui::Widget;
 
 fn welcome(ui: &mut Ui, s: &mut Setup) {
     ui.label(bold("Cosmos Suite", 28.0));
-    ui.label(muted("Your Cosmos apps for this PC: built for x64, tuned for the Ryzen and the Radeon in it."));
+    ui.label(muted("Your Cosmos apps for this PC: built for x64."));
     ui.add_space(16.0);
     if let Some(r) = &s.existing {
         card(ui, |ui| {
@@ -272,7 +272,7 @@ fn welcome(ui: &mut Ui, s: &mut Setup) {
     });
     ui.add_space(12.0);
     card(ui, |ui| {
-        ui.add(egui::Label::new(muted("Installs for you only (no administrator needed). Nothing is sent anywhere; updates come from your own server, signed with your key.")).wrap());
+        ui.add(egui::Label::new(muted("Installs for you only (no administrator needed). Nothing is sent anywhere; updates only come from a server you set up yourself.")).wrap());
     });
 }
 
@@ -315,7 +315,7 @@ fn apps(ui: &mut Ui, s: &mut Setup) {
                         let mut on = s.extras[k];
                         ui.vertical(|ui| {
                             ui.label(RichText::new(x.label).size(14.0));
-                            ui.label(muted(format!("{:.0} MB · DirectML on the Radeon is usually faster; the speed test picks", e.ulen as f64 / 1_048_576.0)));
+                            ui.label(muted(format!("{:.0} MB · DirectML on the graphics chip is usually faster; the speed test picks", e.ulen as f64 / 1_048_576.0)));
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| { if switch(ui, on) { on = !on; } });
                         s.extras[k] = on;

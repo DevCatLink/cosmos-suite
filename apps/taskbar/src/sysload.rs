@@ -118,7 +118,8 @@ fn work() {
     crate::power::eco_thread();
     let mut cpu: Option<(u64, u64)> = None;
     let mut counters: Option<Counters> = None;
-    let mut npu: Option<Vec<String>> = None;
+    let mut gpus: Option<Adapters> = None;
+    let (mut gpus_again, mut heat_again) = (Retry::new(), Retry::new());
     let mut heat: Option<f32> = None;
     let mut told: Vec<String> = Vec::new();
     loop {
@@ -145,15 +146,17 @@ fn work() {
         if let Some(Some(w)) = battery { new.push((Kind::Power, w)); }
         // the dear ones only while they are looked at
         if on(Kind::Graphics) || on(Kind::Npu) || on(Kind::Temperature) {
-            let npu = npu.get_or_insert_with(npu_luids);
+            if gpus.as_ref().is_none_or(|g| g.npu.is_empty() && gpus_again.due()) { gpus = Some(adapters()); }
+            let gpus = gpus.get_or_insert_default();
             match &mut counters {
                 Some(c) => {
-                    let (g, n, t) = c.sample(npu);
+                    let (g, n, t) = c.sample(gpus);
                     new.extend(g.map(|v| (Kind::Graphics, v)));
-                    if !npu.is_empty() { new.push((Kind::Npu, n.unwrap_or(0.0))); }
+                    if !gpus.npu.is_empty() { new.push((Kind::Npu, n.unwrap_or(0.0))); }
                     // the sensors jump by 10 degrees within seconds: eased
                     heat = t.map(|v| heat.map_or(v, |h: f32| h + (v - h) * 0.4));
                     new.extend(heat.map(|v| (Kind::Temperature, v)));
+                    if t.is_none() && heat_again.due() { counters = Counters::new(); }
                 }
                 None => counters = Counters::new(),
             }
@@ -226,21 +229,44 @@ fn watts(rate: u32, discharging: bool) -> Option<f32> {
     (w.abs() < 500.0).then(|| if discharging { -w.abs() } else { w })
 }
 
-/// The AI chips' adapter ids as the counters write them ("0x00000000_0x0000d1b1").
-fn npu_luids() -> Vec<String> {
+/// Adapter ids as the counters write them ("0x00000000_0x0000d1b1"); they change with every start.
+#[derive(Default)]
+struct Adapters { npu: Vec<String>, software: Vec<String> }
+
+fn adapters() -> Adapters {
     use windows::Win32::Graphics::DXCore::*;
     const NPU: GUID = GUID::from_u128(0xd46140c4_add7_451b_9e56_06fe8c3b58ed); // DXCORE_HARDWARE_TYPE_ATTRIBUTE_NPU
-    let mut out = Vec::new();
-    unsafe {
-        let Ok(f) = DXCoreCreateAdapterFactory::<IDXCoreAdapterFactory>() else { return out };
-        let Ok(l) = f.CreateAdapterList::<IDXCoreAdapterList>(&[NPU]) else { return out };
-        for i in 0..l.GetAdapterCount() {
-            let Ok(a) = l.GetAdapter::<IDXCoreAdapter>(i) else { continue };
-            let mut id = windows::Win32::Foundation::LUID::default();
-            if a.GetProperty(InstanceLuid, std::mem::size_of_val(&id), &mut id as *mut _ as _).is_ok() { out.push(format!("0x{:08x}_0x{:08x}", id.HighPart, id.LowPart)); }
+    const GRAPHICS: GUID = GUID::from_u128(0x0c9ece4d_2f6e_4f01_8c96_e89e331b47b1); // DXCORE_ADAPTER_ATTRIBUTE_D3D12_GRAPHICS
+    let list = |kind: GUID, software: bool| -> Vec<String> {
+        let mut out = Vec::new();
+        unsafe {
+            let Ok(f) = DXCoreCreateAdapterFactory::<IDXCoreAdapterFactory>() else { return out };
+            let Ok(l) = f.CreateAdapterList::<IDXCoreAdapterList>(&[kind]) else { return out };
+            for i in 0..l.GetAdapterCount() {
+                let Ok(a) = l.GetAdapter::<IDXCoreAdapter>(i) else { continue };
+                let mut hardware = true;
+                let _ = a.GetProperty(IsHardware, 1, &mut hardware as *mut _ as _);
+                if software == hardware { continue; }
+                let mut id = windows::Win32::Foundation::LUID::default();
+                if a.GetProperty(InstanceLuid, std::mem::size_of_val(&id), &mut id as *mut _ as _).is_ok() { out.push(format!("0x{:08x}_0x{:08x}", id.HighPart, id.LowPart)); }
+            }
         }
+        out
+    };
+    Adapters { npu: list(NPU, false), software: list(GRAPHICS, true) }
+}
+
+/// Right after sign-in Windows doesn't have everything ready yet: ask again now and then, but not
+/// for ever where a PC simply has no AI chip or sensor.
+struct Retry { at: Instant, left: u8 }
+
+impl Retry {
+    fn new() -> Self { Retry { at: Instant::now(), left: 8 } }
+    fn due(&mut self) -> bool {
+        if self.left == 0 || self.at.elapsed() < Duration::from_secs(15) { return false; }
+        (self.at, self.left) = (Instant::now(), self.left - 1);
+        true
     }
-    out
 }
 
 struct Counters { q: PDH_HQUERY, engine: Option<PDH_HCOUNTER>, heat: Option<PDH_HCOUNTER>, buf: Vec<u64> }
@@ -261,11 +287,11 @@ impl Counters {
     }
 
     /// (graphics %, AI chip %, °C)
-    fn sample(&mut self, npu: &[String]) -> (Option<f32>, Option<f32>, Option<f32>) {
+    fn sample(&mut self, gpus: &Adapters) -> (Option<f32>, Option<f32>, Option<f32>) {
         unsafe { let _ = PdhCollectQueryData(self.q); }
         let mut engines = Vec::new();
         if let Some(c) = self.engine { each(c, &mut self.buf, |n, v| engines.push((n.to_string(), v as f32))); }
-        let (g, n) = busiest(&engines, npu);
+        let (g, n) = busiest(&engines, gpus);
         let mut heat = Vec::new();
         if let Some(c) = self.heat { each(c, &mut self.buf, |_, v| heat.push(v as f32)); }
         (g, n, hottest(&heat))
@@ -292,12 +318,14 @@ fn each(c: PDH_HCOUNTER, buf: &mut Vec<u64>, mut f: impl FnMut(&str, f64)) {
 
 /// The busiest engine of the graphics chips and of the AI chips, as Task Manager counts: each
 /// engine's share summed over all programs ("pid_12_luid_0x0_0xD1B1_phys_0_eng_3_engtype_3D").
-fn busiest(engines: &[(String, f32)], npu: &[String]) -> (Option<f32>, Option<f32>) {
+fn busiest(engines: &[(String, f32)], gpus: &Adapters) -> (Option<f32>, Option<f32>) {
     let mut sums: std::collections::HashMap<String, (bool, f32)> = Default::default();
     for (name, v) in engines {
         let Some(at) = name.find("luid_") else { continue };
         let engine = name[at + 5..].split("_engtype_").next().unwrap_or("").to_ascii_lowercase();
-        let is_npu = npu.iter().any(|l| engine.starts_with(l.as_str()));
+        let of = |l: &[String]| l.iter().any(|l| engine.starts_with(l.as_str()));
+        if of(&gpus.software) { continue; } // drawn by the processor, which is counted there
+        let is_npu = of(&gpus.npu);
         sums.entry(engine).or_insert((is_npu, 0.0)).1 += v;
     }
     let top = |n: bool| sums.values().filter(|s| s.0 == n).map(|s| s.1.min(100.0)).reduce(f32::max);
@@ -323,10 +351,12 @@ mod tests {
     fn graphics_and_ai_chip() {
         let e = |p: u32, l: &str, eng: u32, ty: &str, v: f32| (format!("pid_{p}_luid_0x00000000_{l}_phys_0_eng_{eng}_engtype_{ty}"), v);
         let list = [e(1, "0x0000D1B1", 0, "3D", 20.0), e(2, "0x0000D1B1", 0, "3D", 15.0), e(1, "0x0000D1B1", 5, "VideoDecode", 30.0), e(3, "0x0000AAAA", 0, "Compute", 60.0)];
-        let npu = ["0x00000000_0x0000aaaa".to_string()];
-        assert_eq!(busiest(&list, &npu), (Some(35.0), Some(60.0)));
-        assert_eq!(busiest(&list, &[]), (Some(60.0), None));
-        assert_eq!(busiest(&[], &npu), (None, None));
+        let g = |npu: &[&str], software: &[&str]| { let v = |l: &[&str]| l.iter().map(|s| s.to_string()).collect(); Adapters { npu: v(npu), software: v(software) } };
+        let npu = "0x00000000_0x0000aaaa";
+        assert_eq!(busiest(&list, &g(&[npu], &[])), (Some(35.0), Some(60.0)));
+        assert_eq!(busiest(&list, &g(&[], &[])), (Some(60.0), None));
+        assert_eq!(busiest(&list, &g(&[npu], &["0x00000000_0x0000d1b1"])), (None, Some(60.0)));
+        assert_eq!(busiest(&[], &g(&[npu], &[])), (None, None));
     }
 
     #[test]

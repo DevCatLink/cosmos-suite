@@ -1,5 +1,4 @@
-//! GalaxyStudioSetup.exe: installs Cosmos Suite on an x64 PC (the desktop PC: Ryzen 7 5700X3D,
-//! Radeon RX 7900 GRE, two 1440p screens) for the current user, without admin rights and without
+//! GalaxyStudioSetup.exe: installs Cosmos Suite on an x64 PC for the current user, without admin rights and without
 //! telemetry. The apps are inside this exe (xz-packed, see payload.rs).
 //!
 //! `GalaxyStudioSetup.exe`              install, or modify/repair the existing install

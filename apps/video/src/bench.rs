@@ -39,7 +39,7 @@ pub fn run(old: PathBuf, dir: PathBuf, what: &str) {
     unsafe { std::env::set_var("LOCALAPPDATA", dir.join("data")); }
     let mut log = Log(dir.join(if what == "bench" { "results.txt".into() } else { format!("{what}.txt") }), String::new());
     crate::power::keep_awake(&mut crate::power::Awake::No, crate::power::Awake::Screen);
-    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match what { "exports" => exports(&dir, &mut log), "drops" => drops(&old, &dir, &mut log), "av1" => av1(&dir, &mut log), "numbers" => numbers(&old, &dir, &mut log), _ => all(&old, &dir, &mut log) }));
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match what { "exports" => exports(&dir, &mut log), "drops" => drops(&old, &dir, &mut log), "av1" => av1(&dir, &mut log), "speed" => speed(&dir, &mut log), "speed2" => speed2(&dir, &mut log), "draw" => draw(&mut log, &dir), "numbers" => numbers(&old, &dir, &mut log), _ => all(&old, &dir, &mut log) }));
     log.say(if r.is_ok() { "finished".into() } else { "PANIC".into() });
 }
 
@@ -441,6 +441,7 @@ fn numbers(clips: &Path, dir: &Path, log: &mut Log) {
     films.sort();
     let (w, h) = (640u32, 360u32);
     for old in [true, false] {
+        if old && std::env::var_os("GX_ONLY_NOW").is_some() { continue; }
         // optimized media made by the other round must not be used again
         unsafe {
             if old { std::env::set_var("GX_OLD_RATE", "1") } else { std::env::remove_var("GX_OLD_RATE") }
@@ -466,6 +467,7 @@ fn numbers(clips: &Path, dir: &Path, log: &mut Log) {
                 if proxy && it.proxy.is_none() { continue; }
                 comp.use_proxy = proxy;
                 let mut dec = DecoderPool::new(&d, &c);
+                dec.ahead = if old { 0 } else { 3 }; // as an export does
                 let mut wrong = |order: Vec<usize>| {
                     let bad: Vec<(usize, u32)> = order.into_iter().filter_map(|i| {
                         comp.render(&p, &lib, &mut dec, i as f64 / fps, &rt, !proxy, false);
@@ -481,6 +483,187 @@ fn numbers(clips: &Path, dir: &Path, log: &mut Log) {
             log.say(format!("{}, {}: {:.3} fps, {n} pictures{said}", if old { "before" } else { "now" }, f.file_name().unwrap_or_default().to_string_lossy(), it.fps));
         }
     }
+}
+
+const EVERY: [FxKind; 19] = { use FxKind::*; [ColorCorrect, BlackWhite, Sepia, Blur, Sharpen, Vignette, Glow, Pixelate, Glitch, Grain, Invert, Mirror, ChromaKey, Shake, Flash, ZoomPulse, Letterbox, LightLeak, Vhs] };
+
+/// Does the short way of drawing give the same pictures as the long one? Stills only, so it runs anywhere.
+fn draw(log: &mut Log, dir: &Path) {
+    let (d, c) = crate::selftest::device();
+    let g = Rig { d, c, egui: egui::Context::default() };
+    let bmp = dir.join("small.bmp");
+    picture(&bmp, 1280, 720);
+    let (lib, ..) = g.import(&bmp);
+    let base = |zoom: f32, x: f32, rot: f32| { let mut c = clip(3, ClipKind::Video, 2, 4.0); c.zoom = zoom; c.pos = [x, 90.0]; c.rot = rot; c };
+    let mut cases: Vec<(String, Clip)> = vec![("plain".into(), base(0.4, 300.0, 0.0)), ("turned".into(), base(0.5, -200.0, 33.0)), ("over the edge".into(), base(0.8, 700.0, 10.0)), ("outside".into(), base(0.2, 3000.0, 0.0))];
+    let mut c = base(0.6, 50.0, 5.0); c.opacity = 0.4; c.crop = [0.1, 0.2, 0.3, 0.0]; c.flip = [true, false];
+    cases.push(("see-through, cropped, flipped".into(), c));
+    for k in FadeKind::ALL.iter().copied() { let mut c = base(0.5, 100.0, 12.0); c.fade_in = 2.0; c.fade_in_kind = k; c.fade_out = 1.5; c.fade_out_kind = k; c.opacity = 0.8; cases.push((format!("transition {k:?}"), c)); }
+    for k in EVERY { let mut c = base(0.45, -150.0, 20.0); c.fx.push(Effect::new(k)); cases.push((format!("effect {k:?}"), c)); }
+    let mut c = base(0.3, 0.0, 0.0); for k in [FxKind::Blur, FxKind::Sharpen, FxKind::Glow, FxKind::Pixelate, FxKind::Glitch, FxKind::Blur] { c.fx.push(Effect::new(k)); }
+    cases.push(("six effects".into(), c));
+    let mut comp = Compositor::new(&g.d, &g.c).unwrap();
+    let mut dec = DecoderPool::new(&g.d, &g.c);
+    let mut rt = RenderTarget::default();
+    rt.ensure(&g.d, 960, 540);
+    let mut worst = 0;
+    for (name, clip3) in cases {
+        let mut p = Project { fps: 30.0, width: 1920, height: 1080, auto_format: false, ..Default::default() };
+        let t = Track { name: "Video 2".into(), audio: false, ..p.tracks[0].clone() };
+        p.tracks.push(t);
+        let mut under = clip(1, ClipKind::Video, 0, 4.0);
+        under.zoom = 0.9;
+        p.clips = vec![under, clip3];
+        let (mut max, mut many, mut light) = (0u8, 0, 0u64);
+        for t in [0.0, 0.3, 1.1, 1.9, 2.2, 3.1, 3.9] {
+            let mut see = |old: bool| {
+                unsafe { if old { std::env::set_var("GX_OLD_DRAW", "1") } else { std::env::remove_var("GX_OLD_DRAW") } }
+                comp.render(&p, &lib, &mut dec, t, &rt, true, false);
+                crate::selftest::read(&g.d, &g.c, &rt)
+            };
+            let (a, b) = (see(true), see(false));
+            light += a.iter().map(|v| *v as u64).sum::<u64>() / a.len() as u64;
+            for (x, y) in a.iter().zip(&b) { let e = x.abs_diff(*y); max = max.max(e); many += (e > 1) as u32; }
+        }
+        worst = worst.max(max);
+        log.say(format!("{name}: largest difference {max} of 255, {many} values off by more than 1, brightness {}", light / 7));
+    }
+    log.say(format!("all: largest difference {worst}"));
+}
+
+/// Where does the time of a heavy 4K export go? Every part on its own, then exports with and without each change.
+/// Uses 4k60-hevc.mp4 of an earlier bench run in `dir`.
+fn speed(dir: &Path, log: &mut Log) {
+    use windows::Win32::Media::MediaFoundation::*;
+    let (d, c) = crate::selftest::device();
+    let g = Rig { d, c, egui: egui::Context::default() };
+    tune::force(Tier::Middle);
+    let set = |k: &str, v: Option<&str>| unsafe { match v { Some(v) => std::env::set_var(k, v), None => std::env::remove_var(k) } };
+    let film = dir.join("4k60-hevc.mp4");
+    let (lib, ..) = g.import(&film);
+    let pw = crate::power::read();
+    log.say(format!("film ready {}, plugged in {}, battery {:?}", lib.items[0].ready, pw.on_ac, pw.percent));
+
+    log.say("== only decoding, 4K pictures per second of all readers together".into());
+    let pool = DecoderPool::new(&g.d, &g.c);
+    let manager = pool.manager().cloned();
+    for (what, format) in [("as RGB", MFVideoFormat_ARGB32), ("as the decoder gives them", MFVideoFormat_NV12)] {
+        for low in [1u32, 0] {
+            for readers in [1usize, 2, 3] {
+                for threads in [false, true] {
+                    if readers == 1 && threads { continue; }
+                    let open = |i: usize| -> windows::core::Result<IMFSourceReader> { unsafe {
+                        let a = crate::media::probe::attrs(4)?;
+                        if let Some(m) = &manager { a.SetUnknown(&MF_SOURCE_READER_D3D_MANAGER, m)?; }
+                        a.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)?;
+                        a.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)?;
+                        a.SetUINT32(&MF_LOW_LATENCY, low)?;
+                        let r = crate::media::probe::open_reader(&film, Some(&a))?;
+                        r.SetStreamSelection(crate::media::probe::ALL_STREAMS, false)?;
+                        r.SetStreamSelection(crate::media::probe::VIDEO_STREAM, true)?;
+                        let t = MFCreateMediaType()?;
+                        t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
+                        t.SetGUID(&MF_MT_SUBTYPE, &format)?;
+                        r.SetCurrentMediaType(crate::media::probe::VIDEO_STREAM, None, &t)?;
+                        r.SetCurrentPosition(&windows::core::GUID::zeroed(), &windows::Win32::System::Com::StructuredStorage::PROPVARIANT::from(i as i64 * 20_000_000))?;
+                        Ok(r)
+                    } };
+                    let rs: windows::core::Result<Vec<_>> = (0..readers).map(open).collect();
+                    let rs = match rs { Ok(r) => r, Err(e) => { log.say(format!("{what}: {e}")); continue; } };
+                    let n = 300;
+                    let read = |r: &IMFSourceReader| { let (mut f, mut s) = (0u32, None); let _ = unsafe { r.ReadSample(crate::media::probe::VIDEO_STREAM, 0, None, Some(&mut f), None, Some(&mut s)) }; s.is_some() };
+                    for r in &rs { read(r); }
+                    let t = Instant::now();
+                    let mut got = 0;
+                    if threads {
+                        struct S(IMFSourceReader);
+                        unsafe impl Send for S {}
+                        impl S { fn get(&self) -> &IMFSourceReader { &self.0 } }
+                        got = std::thread::scope(|s| {
+                            let hs: Vec<_> = rs.iter().map(|r| { let r = S(r.clone()); s.spawn(move || (0..n).filter(|_| read(r.get())).count()) }).collect();
+                            hs.into_iter().map(|h| h.join().unwrap_or(0)).sum()
+                        });
+                    } else {
+                        for _ in 0..n { for r in &rs { got += read(r) as usize; } }
+                    }
+                    g.finish();
+                    log.say(format!("{what}, low latency {low}, {readers} readers, {}: {:.0}", if threads { "each on its thread" } else { "in turn" }, got as f64 / t.elapsed().as_secs_f64()));
+                }
+            }
+        }
+    }
+
+    log.say("== only drawing, 4K pictures per second (three clips with effects, stills)".into());
+    let bmp = dir.join("picture.bmp");
+    if !bmp.exists() { picture(&bmp, 3840, 2160); }
+    let (still, ..) = g.import(&bmp);
+    let mut comp = match Compositor::new(&g.d, &g.c) { Ok(x) => x, Err(e) => { log.say(e); return } };
+    let mut dec = DecoderPool::new(&g.d, &g.c);
+    let mut rt = RenderTarget::default();
+    rt.ensure(&g.d, 3840, 2160);
+    for (kind, make) in [("one clip", simple as fn(u32, u32, f64, f64) -> Project), ("three clips with effects", busy)] {
+        let mut p = make(3840, 2160, 60.0, 9.0);
+        for c in p.clips.iter_mut().filter(|c| c.kind == ClipKind::Video) { c.kind = ClipKind::Video; }
+        for old in [true, false] {
+            set("GX_OLD_DRAW", old.then_some("1"));
+            let t = Instant::now();
+            for i in 0..240 { comp.render(&p, &still, &mut dec, i as f64 / 60.0, &rt, true, false); if i % 4 == 3 { g.finish(); } }
+            g.finish();
+            log.say(format!("{kind}, {}: {:.0}", if old { "before" } else { "now" }, 240.0 / t.elapsed().as_secs_f64()));
+        }
+    }
+
+    log.say("== exports, seconds for: pictures, conversion, sound, handing to the encoder".into());
+    let to = |codec, name: &str| Settings { path: dir.join(format!("speed-{name}.mp4")), codec, width: 3840, height: 2160, fps: 60.0, bitrate_kbps: 43200, audio_kbps: 192, hardware: true };
+    for (n, codec) in [("hevc", Codec::Hevc), ("h264", Codec::H264), ("av1", Codec::Av1)] {
+        log.say(format!("{n}, a still picture (the encoder's own limit): {}", said(export(&g, &{ let mut p = simple(3840, 2160, 60.0, 6.0); p.clips.truncate(1); p.clips[0].kind = ClipKind::Video; p }, &still, to(codec, n)))));
+    }
+    // in turn, twice, so heat and other programs hit all of them alike
+    for round in 1..=2 {
+        for (what, old, ahead, buffer) in [("before", true, "0", false), ("drawing", false, "0", false), ("read ahead", true, "3", false), ("both", false, "3", false), ("both, 6 ahead", false, "6", false), ("both, buffering decoder", false, "3", true)] {
+            set("GX_OLD_DRAW", old.then_some("1"));
+            set("GX_AHEAD", Some(ahead));
+            set("GX_BUFFER", Some(if buffer { "1" } else { "0" }));
+            for (n, codec) in [("hevc", Codec::Hevc), ("av1", Codec::Av1)] {
+                if codec == Codec::Av1 && round == 2 { continue; }
+                log.say(format!("{round}: {what}, {n}, three clips: {}", said(export(&g, &busy(3840, 2160, 60.0, 6.0), &lib, to(codec, n)))));
+            }
+            if round == 1 { log.say(format!("{round}: {what}, hevc, one clip: {}", said(export(&g, &simple(3840, 2160, 60.0, 6.0), &lib, to(Codec::Hevc, "one"))))); }
+        }
+    }
+    for k in ["GX_OLD_DRAW", "GX_AHEAD", "GX_BUFFER"] { set(k, None); }
+}
+
+/// Exports with each way of reading, short enough to run it with two builds in turn.
+fn speed2(dir: &Path, log: &mut Log) {
+    let (d, c) = crate::selftest::device();
+    let g = Rig { d, c, egui: egui::Context::default() };
+    tune::force(Tier::Middle);
+    let set = |k: &str, v: Option<&str>| unsafe { match v { Some(v) => std::env::set_var(k, v), None => std::env::remove_var(k) } };
+    let (lib, ..) = g.import(&dir.join("4k60-hevc.mp4"));
+    let pw = crate::power::read();
+    log.say(format!("film ready {}, plugged in {}, battery {:?}", lib.items[0].ready, pw.on_ac, pw.percent));
+    type Way = (&'static str, &'static str, &'static str, bool);
+    const OLD: Way = ("as 1.6.0", "0", "0", true);
+    const NEW: Way = ("3 ahead", "3", "1", false);
+    const NONE: Way = ("none ahead, buffering", "0", "1", false);
+    let runs: [(&str, Codec, &[Way], &[Way]); 3] = [
+        ("hevc", Codec::Hevc, &[OLD, NONE, NEW], &[OLD, NEW]),
+        ("av1", Codec::Av1, &[OLD, ("none ahead", "0", "0", false), NONE, ("1 ahead", "1", "1", false), NEW], &[OLD, NEW]),
+        ("h264", Codec::H264, &[OLD, NEW], &[OLD, NEW]),
+    ];
+    for (n, codec, three, one) in runs {
+        for (kind, ways, make) in [("three clips", three, busy as fn(u32, u32, f64, f64) -> Project), ("one clip", one, simple)] {
+            for (what, ahead, buffer, old) in ways {
+                set("GX_OLD_DRAW", old.then_some("1"));
+                set("GX_AHEAD", Some(ahead));
+                set("GX_BUFFER", Some(buffer));
+                let s = Settings { path: dir.join("speed2.mp4"), codec, width: 3840, height: 2160, fps: 60.0, bitrate_kbps: 43200, audio_kbps: 192, hardware: true };
+                log.say(format!("{n}, {kind}, {what}: {}", said(export(&g, &make(3840, 2160, 60.0, 6.0), &lib, s))));
+            }
+        }
+    }
+    for k in ["GX_OLD_DRAW", "GX_AHEAD", "GX_BUFFER"] { set(k, None); }
 }
 
 /// How many pictures does a player get to see? Windows' own reader decodes the whole file.

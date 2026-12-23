@@ -672,10 +672,10 @@ fn load_card(ui: &mut egui::Ui, l: &crate::sysload::Item, look: &CardLook, card:
     let row = Rect::from_min_size(pos2(x0, y), vec2(card.width() - 32.0, 36.0));
     if let Some(n) = look.mode {
         let mut c = ui.new_child(egui::UiBuilder::new().max_rect(row));
-        if !interactive { c.disable(); }
         // (an unknown mode of the maker's: nothing is marked as chosen)
         let cur = n.mode.and_then(|m| crate::perfmode::Mode::ALL.iter().position(|x| *x == m)).unwrap_or(usize::MAX);
-        if cur != usize::MAX && let Some(i) = super::control::choices(&mut c, "now-mode", cur, &n.short_names()) { out = Some(format!("mode:{i}")); }
+        if cur != usize::MAX && let Some(i) = super::control::choices(&mut c, "now-mode", cur, &n.short_names())
+            && interactive { out = Some(format!("mode:{i}")); }
     } else {
         pt.text(row.center(), Align2::CENTER_CENTER, "Energy saver is on or this PC has no power modes", FontId::proportional(12.0), p.muted);
     }
@@ -1121,6 +1121,85 @@ fn card_bg(painter: &egui::Painter, shape: Rect, rad: f32, cover: Option<Texture
     painter.add(egui::epaint::RectShape::filled(Rect::from_min_max(pos2(shape.left(), inner.bottom()), shape.max), egui::CornerRadius { nw: 0, ne: 0, sw: rad as u8, se: rad as u8 }, bot));
 }
 
+/// What the card showed in the last frame.
+#[derive(Clone)]
+struct Shown { acts: Vec<Activity>, sel: usize, look: CardLook, pass: u64 }
+
+/// An item of the stack was chosen: its bubble rises from its row and becomes the card.
+#[derive(Clone)]
+struct Rise { key: String, row: usize, from: f32, since: f64, old: std::sync::Arc<Shown> }
+const RISE_S: f64 = 0.42;
+
+fn item_key(a: &Activity) -> String { format!("{:?}{}", a.source, a.media.as_ref().map_or(&a.id, |m| &m.key)) }
+
+/// Which item of the old stack is the card now, and its row's upper edge above the card's lower one.
+fn risen_from(keys: &[String], sel: usize, key: &str) -> Option<(usize, f32)> {
+    if keys.get(sel).is_none_or(|k| k == key) { return None; }
+    let mut rows = keys.iter().enumerate().filter(|(i, _)| *i != sel);
+    let (at, row) = rows.clone().enumerate().find(|(_, r)| r.1 == key).map(|(at, r)| (at, r.0))?;
+    Some((row, 8.0 + (rows.by_ref().count() - at) as f32 * ROW))
+}
+
+/// The change to an item of the stack, if one is running.
+fn rising(ctx: &egui::Context, acts: &[Activity], sel: usize, look: &CardLook, quiet: bool) -> Option<(Rise, f32)> {
+    let (last_id, rise_id) = (Id::unique("card-shown"), Id::unique("card-rise"));
+    let (now, pass, key) = (ctx.input(|i| i.time), ctx.cumulative_pass_nr(), item_key(&acts[sel]));
+    if let Some(old) = ctx.data(|d| d.get_temp::<std::sync::Arc<Shown>>(last_id)).filter(|o| !quiet && pass <= o.pass + 1)
+        && let Some((row, from)) = risen_from(&old.acts.iter().map(item_key).collect::<Vec<_>>(), old.sel, &key) {
+        ctx.data_mut(|d| d.insert_temp(rise_id, Rise { key: key.clone(), row, from, since: now, old }));
+    }
+    ctx.data_mut(|d| d.insert_temp(last_id, std::sync::Arc::new(Shown { acts: acts.to_vec(), sel, look: look.clone(), pass })));
+    let r = ctx.data(|d| d.get_temp::<Rise>(rise_id))?;
+    let t = ((now - r.since) / RISE_S) as f32;
+    if quiet || t >= 1.0 || r.key != key { ctx.data_mut(|d| d.remove::<Rise>(rise_id)); return None; }
+    ctx.request_repaint();
+    Some((r, crate::surface::motion::decelerate(t)))
+}
+
+/// One frame of it: the bubble's lower edge stays, its upper edge rises and takes the new content
+/// along, over the old card.
+fn rise(ui: &mut egui::Ui, acts: &[Activity], sel: usize, shape: Rect, rad: f32, look: &CardLook, r: &Rise, e: f32) {
+    let row = Rect::from_min_size(pos2(shape.left() + 10.0, shape.bottom() - r.from), vec2(shape.width() - 20.0, 44.0));
+    let g = lerp_rect(row, shape, e);
+    let grad = egui::lerp(14.0..=rad, e);
+    let above = Rect::from_min_max(shape.min, pos2(shape.right(), g.top().max(shape.top())));
+    let window = ui.clip_rect();
+    let mut part = |clip: Rect, a: f32| {
+        let mut c = ui.new_child(egui::UiBuilder::new().max_rect(shape));
+        c.set_clip_rect(clip.intersect(window));
+        c.multiply_opacity(a);
+        c
+    };
+    // what was there, as far as the bubble hasn't covered it
+    let mut u = part(above, 1.0);
+    if r.old.acts[r.old.sel].media.is_some() { card_bg(u.painter(), shape, rad, r.old.look.bg); }
+    u.multiply_opacity(1.0 - 0.6 * e);
+    let old = &r.old;
+    // (its height is its own while the card's changes: it hangs at the upper edge)
+    card_item(&mut u, &old.acts, old.sel, shape, &CardLook { new: false, snap: true, ..old.look.clone() }, false);
+    // the bubble
+    let u = part(window, 1.0);
+    if acts[sel].media.is_some() { card_bg(&faded(u.painter(), (e * 2.5).min(1.0)), g, grad, look.bg); }
+    u.painter().rect_filled(g, grad, Color32::from_white_alpha((20.0 * (1.0 - e)) as u8));
+    // its row's text goes, the card's content comes
+    let gone = 1.0 - e / 0.45;
+    if gone > 0.0 { stack_row(&part(g, gone), Rect::from_min_size(g.min, vec2(g.width(), 44.0)), &old.acts[r.row], old.acts[old.sel].media.is_some()); }
+    let come = ((e - 0.3) / 0.6).clamp(0.0, 1.0);
+    if come > 0.0 { card_item(&mut part(g, come), acts, sel, shape.translate(vec2(0.0, g.top() - shape.top())), &CardLook { new: true, snap: true, ..look.clone() }, false); }
+}
+
+/// An item in the stack: icon, title, text.
+fn stack_row(ui: &egui::Ui, row: Rect, o: &Activity, on_media: bool) {
+    let p = pal();
+    let pt = ui.painter();
+    pt.circle_filled(pos2(row.left() + 22.0, row.center().y), 12.0, accent(o));
+    pt.text(pos2(row.left() + 22.0, row.center().y), Align2::CENTER_CENTER, &o.icon, FontId::proportional(11.0), on_accent(o));
+    let lx = row.left() + 44.0;
+    let cp = pt.with_clip_rect(Rect::from_min_max(pos2(lx, row.top()), pos2(row.right() - 16.0, row.bottom())).intersect(pt.clip_rect()));
+    let (title, text) = if on_media { (Color32::WHITE, Color32::from_white_alpha(180)) } else { (p.text, p.muted) };
+    super::title_artist(&cp, ui.ctx(), pos2(lx, row.center().y), row.right() - 16.0 - lx, &o.title, &o.text, 13.0, title, text);
+}
+
 /// The expanded card (window = card + the pill area + shadow margins).
 pub fn card(ui: &mut egui::Ui, acts: &[Activity], sel: usize, m: Morph, look: &CardLook) -> Option<CardAct> {
     let Some(a) = acts.get(sel) else { return None };
@@ -1141,6 +1220,10 @@ pub fn card(ui: &mut egui::Ui, acts: &[Activity], sel: usize, m: Morph, look: &C
     // the blurred, darkened cover over it
     let media = a.media.as_ref();
     super::glass(&painter, shape, rad, super::Level::Panel);
+    if let Some((r, e)) = rising(&ctx, acts, sel, look, !interactive || look.reduced) {
+        rise(ui, acts, sel, shape, rad, look, &r, e);
+        return out;
+    }
     // (outer None: not music, only the glass)
     let bg = media.map(|_| look.bg);
     let l = blend(&ctx, Id::unique("card-bg"), bg, bg == Some(None) && !look.new, look.snap, blend_s(look.reduced));
@@ -1298,11 +1381,7 @@ fn card_item(ui: &mut egui::Ui, acts: &[Activity], sel: usize, card: Rect, look:
         let row = Rect::from_min_size(pos2(card.left() + 10.0, y), vec2(card.width() - 20.0, 44.0));
         let r = ui.interact(row, Id::unique(("now-row", i)), if interactive { Sense::click() } else { Sense::hover() });
         if r.hovered() { pt.rect_filled(row, 14.0, Color32::from_white_alpha(20)); }
-        pt.circle_filled(pos2(row.left() + 22.0, row.center().y), 12.0, accent(o));
-        pt.text(pos2(row.left() + 22.0, row.center().y), Align2::CENTER_CENTER, &o.icon, FontId::proportional(11.0), on_accent(o));
-        let lx = row.left() + 44.0;
-        let cp = pt.with_clip_rect(Rect::from_min_max(pos2(lx, row.top()), pos2(row.right() - 16.0, row.bottom())));
-        super::title_artist(&cp, ui.ctx(), pos2(lx, row.center().y), row.right() - 16.0 - lx, &o.title, &o.text, 13.0, if media.is_some() { white } else { p.text }, if media.is_some() { dim } else { p.muted });
+        stack_row(ui, row, o, media.is_some());
         if r.clicked() { out = Some(CardAct::Select(i)); }
         y += ROW;
     }
@@ -1325,6 +1404,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_bubble_rises_from_its_own_row() {
+        let k: Vec<String> = ["a", "b", "c"].map(String::from).to_vec();
+        // three items: two rows of 48 and 8 below; "c" is the lower one
+        assert_eq!(super::risen_from(&k, 0, "b"), Some((1, 104.0)));
+        assert_eq!(super::risen_from(&k, 0, "c"), Some((2, 56.0)));
+        assert_eq!(super::risen_from(&k, 1, "a"), Some((0, 104.0)));
+        // the same item, or one that wasn't in the stack
+        assert_eq!((super::risen_from(&k, 1, "b"), super::risen_from(&k, 1, "x")), (None, None));
     }
 
     #[test]

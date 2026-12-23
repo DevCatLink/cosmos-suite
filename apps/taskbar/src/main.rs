@@ -11,7 +11,7 @@
 #![windows_subsystem = "windows"]
 
 /// The version shown and reported to Cosmos Update (four parts for hotfixes; Cargo needs semver).
-pub const VERSION: &str = "0.3.27";
+pub const VERSION: &str = "0.3.28";
 
 mod app;
 mod appbar;
@@ -272,7 +272,10 @@ fn main() {
         register_class(w!("Shell_TrayWnd"));
         tray = create(w!("Shell_TrayWnd"), w!(""), WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, WS_POPUP, KIND_TRAY);
         // sandboxed apps may add tray icons too
-        if let Some(t) = tray { unsafe { let _ = ChangeWindowMessageFilterEx(t, WM_COPYDATA, MSGFLT_ALLOW, None); } }
+        if let Some(t) = tray {
+            unsafe { let _ = ChangeWindowMessageFilterEx(t, WM_COPYDATA, MSGFLT_ALLOW, None); }
+            shellmode::show_tray_host(t);
+        }
     }
     let tool = WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
     let windows = (|| Some(app::Windows {

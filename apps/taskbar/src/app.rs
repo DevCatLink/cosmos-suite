@@ -526,6 +526,7 @@ impl App {
         app.apply_windows_taskbar();
         app.place();
         app.rebuild();
+        crate::shellmode::check_shell_value();
         set_timer(app.bar.hwnd, T_CLOCK, Clock::ms_to_next_minute());
         if app.perf.is_some() { set_timer(app.bar.hwnd, T_PERF, 1000); }
         steps.push(("rest", started.elapsed().as_millis()));
@@ -898,7 +899,8 @@ impl App {
         let t = (t0.elapsed().as_secs_f32() / 0.16).min(1.0);
         let e = 1.0 - (1.0 - t).powi(3); // ease-out
         self.slide = from + (to - from) * e;
-        if t >= 1.0 { self.slide_anim = None; }
+        // (drawn once more in its place: the performance item measures only while the bar is there)
+        if t >= 1.0 { self.slide_anim = None; self.bar.request(); }
         let mon = appbar::primary_monitor();
         let win = self.geo.win;
         let off = ((1.0 - self.slide) * (mon.bottom - win.top) as f32).round() as i32;
@@ -1931,6 +1933,15 @@ impl App {
         let seen = on_pill && !self.fullscreen && self.slide > 0.5 && !self.locked && !self.screen_off && !self.now_open;
         crate::sysload::bar(if seen { crate::sysload::mask(&self.perf_pins()) } else { 0 });
         if !self.now_open { crate::sysload::card(false); }
+    }
+
+    /// The PC can be seen again. Whatever says so counts: after modern standby Windows' message that
+    /// the screen is on can be missing or come before "off" (0.3.27: the numbers stood still).
+    fn seen_again(&mut self) {
+        if !self.locked && !self.screen_off { return; }
+        (self.locked, self.screen_off) = (false, false);
+        self.bar.request();
+        if self.now_open { self.menu.request(); }
     }
 
     fn now_shows_load(&self) -> bool { self.cfg.now_perf && self.activities().get(self.now_sel).is_some_and(|a| a.load.is_some()) }
@@ -3360,6 +3371,7 @@ impl App {
         if h == self.bar.hwnd && self.bar.on_message(msg, w, l) {
             // the mouse at the bottom edge is what brings Explorer's taskbar up: look right then
             if msg == WM_MOUSEMOVE && safety::tray_came_back().is_some() { hooks::post(hooks::REHIDE); }
+            if msg == WM_MOUSEMOVE { self.seen_again(); }
             if msg == WM_MOUSEMOVE && self.cfg.autohide { kill_timer(h, T_AUTOHIDE); self.slide_to(1.0); }
             if msg == WM_MOUSELEAVE {
                 set_timer(h, T_HIDE_PEEK, 300);
@@ -3493,6 +3505,7 @@ impl App {
             }
             WM_POWERBROADCAST => {
                 if let Some(on) = power::display_change(w.0, l.0) {
+                    if self.cfg.now_perf && self.screen_off == on { crate::modules::log(if on { "performance: screen on" } else { "performance: screen off, pausing" }); }
                     self.screen_off = !on;
                     if on { self.bar.request(); if self.now_open { self.menu.request(); } } else { crate::sysload::card(false); self.want_load(false); }
                 }
@@ -3537,7 +3550,7 @@ impl App {
                 const WTS_SESSION_LOCK: usize = 7;
                 const WTS_SESSION_UNLOCK: usize = 8;
                 if w.0 == WTS_SESSION_LOCK { self.locked = true; crate::sysload::card(false); self.want_load(false); }
-                if w.0 == WTS_SESSION_UNLOCK { self.locked = false; self.back_from_pause(); }
+                if w.0 == WTS_SESSION_UNLOCK { self.seen_again(); self.back_from_pause(); }
             }
             WM_TIMECHANGE => { self.clock = Clock::now(); self.bar.request(); }
             WM_SETTINGCHANGE => {
@@ -3717,12 +3730,15 @@ impl App {
         match id {
             T_CLOCK => {
                 if let Some(t) = self.tray_hwnd { crate::shellmode::keep_tray_first(t); }
+                crate::shellmode::check_shell_value();
                 self.update_glass();
                 // Wi-Fi bars without location access come from the connection profile, which has
                 // no change event for the signal: refresh once a minute (cheap, no scan)
                 let n = self.network.read();
                 if n != self.net { self.net = n; }
                 self.clock = Clock::now();
+                // someone used the PC within the last minute: it is neither locked nor dark
+                if (self.locked || self.screen_off) && power::idle_ms() < 60_000 { crate::modules::log("performance: in use again without a message, measuring goes on"); self.seen_again(); }
                 self.bar.request();
                 set_timer(bar, T_CLOCK, Clock::ms_to_next_minute());
             }

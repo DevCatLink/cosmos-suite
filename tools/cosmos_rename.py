@@ -17,7 +17,8 @@ SKIP_FILES = {"cosmos_rename.py", "Cargo.lock"}
 SAMSUNG = r"Book\d*|Buds\d*|Tab|Watch\d*|Z|S\d*|Flip\d*|Fold\d*|A\d+|Note|Store|Wearable|phones?|tablets?|laptops?"
 KEEP_LINE = re.compile(r"RUN_VALUE\b.*=|REG_NAME\b.*=|\bRULE\b.*=|FIREWALL_RULE\b.*=|COSMOS-KEEP|OLD_NAME")
 KEEP = re.compile(
-    r"(?<=[\\/])Galaxy (?!Studio\b(?=[^\\/\"']*\())"      # in a path
+    r"(?<=::)Galaxy "                              # a name in the code: Junk::Galaxy
+    r"|(?<=[\\/])Galaxy (?!Studio\b(?=[^\\/\"']*\())"      # in a path
     r"|join\(\"Galaxy |with_file_name\(\"Galaxy |Some\(\(\"Galaxy "
     r"|Galaxy Studio(?= Key)|Galaxy Studio(?=[\\/])|Galaxy Suite(?=[\\/])|Galaxy Share(?=/)"
     r"|registeredAppUser=Galaxy|Galaxy orange"

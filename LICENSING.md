@@ -8,7 +8,7 @@ licence below says otherwise.
 | Part | Why | Texts |
 |---|---|---|
 | Cosmos Share (`apps/share`) | Its Quick Share part comes from rquickshare | `apps/share/dist` |
-| Cosmos Taskbar (`apps/taskbar`) with everything compiled into it | Contains Cosmos Share | `apps/share/dist` |
+| Cosmos Taskbar (`apps/taskbar`, `apps/taskbar-guard`) with everything compiled into it | Contains Cosmos Share | `apps/share/dist` |
 | Cosmos Play (`apps/play`) | Built on moonlight-common-c | `apps/play/LICENSE.txt`, `apps/play/dist` |
 
 The parts of the suite these programs are built from (`apps/common`, `apps/galaxy-update`, `apps/select`,

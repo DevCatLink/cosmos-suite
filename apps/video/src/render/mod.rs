@@ -5,6 +5,7 @@
 mod interp;
 pub mod titles;
 
+use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct3D::D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP;
 use windows::Win32::Graphics::Direct3D11::*;
 
@@ -69,6 +70,9 @@ pub struct Compositor {
     gl_ps: std::collections::HashMap<String, Option<(ID3D11PixelShader, crate::gl::Meta)>>,
     gl_gen: u32,
     pub layers_drawn: usize,
+    /// The part of the target the current clip can touch (None: all of it). A small clip then costs little, whatever
+    /// its effects are.
+    area: Option<RECT>,
     /// Project frame rate of the frame being rendered (keyframe evaluation).
     fps: f64,
 }
@@ -123,7 +127,7 @@ impl Compositor {
                 BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32, CPUAccessFlags: D3D11_CPU_ACCESS_WRITE.0 as u32, ..Default::default() };
             let mut gl_cb = None;
             e(device.CreateBuffer(&gd, None, Some(&mut gl_cb)))?;
-            let rd = D3D11_RASTERIZER_DESC { FillMode: D3D11_FILL_SOLID, CullMode: D3D11_CULL_NONE, DepthClipEnable: true.into(), ..Default::default() };
+            let rd = D3D11_RASTERIZER_DESC { FillMode: D3D11_FILL_SOLID, CullMode: D3D11_CULL_NONE, DepthClipEnable: true.into(), ScissorEnable: true.into(), ..Default::default() };
             let mut rast = None;
             e(device.CreateRasterizerState(&rd, Some(&mut rast)))?;
             Ok(Compositor {
@@ -132,7 +136,7 @@ impl Compositor {
                 vs_full: vs_full.unwrap(), vs_quad: vs_quad.unwrap(), ps_src: ps_src.unwrap(), ps_comp: ps_comp.unwrap(), ps_fx: ps_fx.unwrap(),
                 cb: cb.unwrap(), smp: smp.unwrap(), blend_off: blend_off.unwrap(), blend_premul: blend_premul.unwrap(), rast: rast.unwrap(),
                 tmp: Default::default(),
-                titles: titles::TitleCache::new(), layers_drawn: 0, fps: 30.0,
+                titles: titles::TitleCache::new(), layers_drawn: 0, area: None, fps: 30.0,
                 vs_gl: vs_gl.unwrap(), gl_cb: gl_cb.unwrap(), gl_ps: Default::default(), gl_gen: 0,
             })
         }
@@ -154,6 +158,7 @@ impl Compositor {
             self.ctx.OMSetRenderTargets(Some(&[Some(rtv.clone())]), None);
             let vp = D3D11_VIEWPORT { TopLeftX: 0.0, TopLeftY: 0.0, Width: w as f32, Height: h as f32, MinDepth: 0.0, MaxDepth: 1.0 };
             self.ctx.RSSetViewports(Some(&[vp]));
+            self.ctx.RSSetScissorRects(Some(&[self.area.unwrap_or(RECT { left: 0, top: 0, right: w as i32, bottom: h as i32 })]));
         }
     }
 
@@ -221,19 +226,20 @@ impl Compositor {
 
                 // GL transition: blend "from" → "to" with the transition shader, then composite fully
                 if let Some(name) = gl.filter(|_| tp < 1.0) {
-                    let Some(this) = self.layer(proj, lib, dec, c, t, (0, 1), &g, export, scrub, None, 1.0) else { continue };
+                    let Some(this) = self.layer(proj, lib, dec, c, t, (0, 1), &g, export, scrub, None, 1.0, None) else { continue };
                     let clear2 = |s: &Self| if let Some(r) = &s.tmp[2].rtv { unsafe { s.ctx.ClearRenderTargetView(r, &[0.0; 4]) } };
                     let (from, to, progress) = if !t_out {
                         // previous clip on this track that ends where this one starts keeps rolling underneath
                         let prev = proj.clips.iter().filter(|p| p.track == c.track && p.id != c.id && p.enabled && p.kind != ClipKind::Audio)
                             .filter(|p| (p.end() - c.start).abs() < 1.5 / fps).max_by(|a, b| a.end().partial_cmp(&b.end()).unwrap());
-                        let from = match prev { Some(p) => self.layer(proj, lib, dec, p, t, (2, 3), &g, export, scrub, None, 1.0), None => None };
+                        let from = match prev { Some(p) => self.layer(proj, lib, dec, p, t, (2, 3), &g, export, scrub, None, 1.0, None), None => None };
                         let from = from.unwrap_or_else(|| { clear2(self); 2 });
                         (from, this, tp)
                     } else {
                         clear2(self);
                         (this, 2, 1.0 - tp)
                     };
+                    self.area = None;
                     let done = self.gl_pass(&name, from, to, 4, progress, w as f32 / h as f32);
                     let src = if done { 4 } else { to };
                     let mut cb = Cb::default();
@@ -246,14 +252,27 @@ impl Compositor {
 
                 let reveal = if tk == FadeKind::Typewriter { tp } else { 1.0 };
                 let blur = (tk == FadeKind::Blur && tp < 1.0).then_some(tp);
-                let Some(cur) = self.layer(proj, lib, dec, c, t, (0, 1), &g, export, scrub, blur, reveal) else { continue };
+                let opacity = c.xf_at(t, fps).opacity.clamp(0.0, 1.0);
+                // the clip stays where it is: no transition, or one that only fades
+                let still = tp >= 1.0 || matches!(tk, FadeKind::Dissolve | FadeKind::Typewriter);
+                #[cfg(feature = "selftest")]
+                let still = still && std::env::var_os("GX_OLD_DRAW").is_none();
+                if still && !c.fx.iter().any(|e| e.enabled) {
+                    // nothing to do with its picture: draw it where it belongs
+                    let fade = if tk == FadeKind::Dissolve { tp.clamp(0.0, 1.0) } else { 1.0 };
+                    if self.layer(proj, lib, dec, c, t, (0, 1), &g, export, scrub, None, reveal, Some((&out_rtv, opacity * fade))).is_some() { self.layers_drawn += 1; }
+                    continue;
+                }
+                let Some(cur) = self.layer(proj, lib, dec, c, t, (0, 1), &g, export, scrub, blur, reveal, None) else { continue };
+                if !still { self.area = None; }
                 let tid = if tk == FadeKind::Typewriter { -1.0 } else { tk.shader_id() };
                 let mut cb = Cb::default();
-                cb.c[4] = [tp.clamp(0.0, 1.0), c.xf_at(t, fps).opacity.clamp(0.0, 1.0), tid, if t_out { 1.0 } else { 0.0 }];
+                cb.c[4] = [tp.clamp(0.0, 1.0), opacity, tid, if t_out { 1.0 } else { 0.0 }];
                 cb.c[5] = [w as f32 / h as f32, 0.0, 0.0, 0.0];
                 if let Some(src) = self.tmp[cur].srv.clone() {
                     self.full_pass(&out_rtv, w, h, &src, &self.ps_comp, &cb, true);
                 }
+                self.area = None;
                 self.layers_drawn += 1;
             }
         }
@@ -275,7 +294,6 @@ impl Compositor {
             self.ctx.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
             self.ctx.IASetInputLayout(None);
             self.ctx.RSSetState(&self.rast);
-            self.ctx.RSSetScissorRects(None);
             self.ctx.PSSetSamplers(0, Some(&[Some(self.smp.clone())]));
             self.ctx.VSSetConstantBuffers(0, Some(&[Some(self.cb.clone())]));
             self.ctx.PSSetConstantBuffers(0, Some(&[Some(self.cb.clone())]));
@@ -329,15 +347,17 @@ impl Compositor {
     /// `pair`. Returns the index of the scratch target holding the result.
     #[allow(clippy::too_many_arguments)]
     fn layer(&mut self, proj: &Project, lib: &Library, dec: &mut DecoderPool, c: &Clip, t: f64, pair: (usize, usize), g: &Geom,
-             export: bool, scrub: bool, blur: Option<f32>, reveal: f32) -> Option<usize> {
+             export: bool, scrub: bool, blur: Option<f32>, reveal: f32, onto: Option<(&ID3D11RenderTargetView, f32)>) -> Option<usize> {
         let (w, h, scale, off) = (g.w, g.h, g.scale, g.off);
-        let a_rtv = self.tmp[pair.0].rtv.clone()?;
-        unsafe { self.ctx.ClearRenderTargetView(&a_rtv, &[0.0; 4]) };
+        self.area = None;
+        let (a_rtv, opacity) = match onto { Some((o, x)) => (o.clone(), x), None => (self.tmp[pair.0].rtv.clone()?, 1.0) };
+        if onto.is_none() { unsafe { self.ctx.ClearRenderTargetView(&a_rtv, &[0.0; 4]) }; }
         let lf = c.local_frame(t, proj.fps.max(1.0));
         let xf = c.xf(lf); // keyframed values at this frame (plain values when not animated)
         let ang = -xf.rot.to_radians();
         let ctr = xf.center();
         let flip = ((c.flip[0] as u32) | ((c.flip[1] as u32) << 1)) as f32;
+        let place;
         if c.kind == ClipKind::Title {
             // the text is rasterized once (frame-sized, centred) and placed with the same quad
             // transform as video, so animating a title costs no re-layout per frame
@@ -348,7 +368,9 @@ impl Compositor {
             cb.c[1] = [ang.cos(), ang.sin(), w as f32, h as f32];
             cb.c[2] = xf.crop;
             cb.c[3] = [1.0, 1.0, 0.0, flip];
-            self.quad(&a_rtv, w, h, srv, &cb);
+            cb.c[4] = [0.0, opacity, 0.0, 0.0];
+            place = cb.c;
+            self.quad(&a_rtv, w, h, srv, &cb, onto.is_some());
         } else {
             let mi = c.media?;
             let m = lib.items.get(mi)?;
@@ -376,24 +398,41 @@ impl Compositor {
             cb.c[1] = [ang.cos(), ang.sin(), w as f32, h as f32];
             cb.c[2] = xf.crop;
             cb.c[3] = [uv[0], uv[1], m.rotation as f32, flip];
-            cb.c[4] = [if m.kind == MediaKind::Image { 0.0 } else { 1.0 }, 0.0, 0.0, 0.0];
-            self.quad(&a_rtv, w, h, srv, &cb);
+            let opaque = m.kind != MediaKind::Image;
+            cb.c[4] = [if opaque { 1.0 } else { 0.0 }, opacity, 0.0, 0.0];
+            place = cb.c;
+            self.quad(&a_rtv, w, h, srv, &cb, onto.is_some() && !(opaque && opacity >= 1.0));
         }
+        if onto.is_some() { return Some(pair.0); }
+        self.area = self.touched(c, lf, &place, w, h, blur);
+        // effects look at the pixels next to them, so what lies around the area must be empty in both
+        if self.area.is_some() && c.fx.iter().any(|e| e.enabled) && let Some(b) = &self.tmp[pair.1].rtv { unsafe { self.ctx.ClearRenderTargetView(b, &[0.0; 4]) }; }
         let cur = self.fx_chain(c, lf, t, pair, pair.0, w, h, blur);
         Some(cur)
     }
 
     /// Draw `srv` as a transformed quad (vs_quad: c0 centre/size, c1 rotation/target, c2 crop, c3 uv/rot/flip).
-    fn quad(&self, rtv: &ID3D11RenderTargetView, w: u32, h: u32, srv: ID3D11ShaderResourceView, cb: &Cb) {
+    fn quad(&self, rtv: &ID3D11RenderTargetView, w: u32, h: u32, srv: ID3D11ShaderResourceView, cb: &Cb, blend: bool) {
         self.bind_target(rtv, w, h);
         self.set_cb(cb);
         unsafe {
             self.ctx.VSSetShader(&self.vs_quad, None);
             self.ctx.PSSetShader(&self.ps_src, None);
             self.ctx.PSSetShaderResources(0, Some(&[Some(srv)]));
-            self.ctx.OMSetBlendState(&self.blend_off, None, 0xffff_ffff);
+            self.ctx.OMSetBlendState(if blend { &self.blend_premul } else { &self.blend_off }, None, 0xffff_ffff);
             self.ctx.Draw(4, 0);
         }
+    }
+
+    /// The pixels a clip can touch, effects included: around its quad (`p`: the constants of vs_quad). None: all.
+    fn touched(&self, c: &Clip, lf: f64, p: &[[f32; 4]; 6], w: u32, h: u32, blur: Option<f32>) -> Option<RECT> {
+        #[cfg(feature = "selftest")]
+        if std::env::var_os("GX_OLD_DRAW").is_some() { return None; }
+        if blur.is_some() { return None; }
+        let k = h as f32 / 1080.0;
+        let mut more = 2.0;
+        for (i, e) in c.fx.iter().enumerate().filter(|(_, e)| e.enabled) { more += reach(e.kind, c.fx_params(i, lf)[0].abs() * k)?; }
+        around(p, more, w, h)
     }
 
     /// Effect chain of `c` at clip-local frame `lf` (ping-pong inside `pair`, starting from
@@ -495,6 +534,31 @@ impl Compositor {
 }
 
 use std::mem::size_of;
+
+/// How far outside a clip's own picture an effect can paint, in pixels. None: anywhere in the frame.
+/// `size`: its first setting in pixels, where that is a length.
+fn reach(k: FxKind, size: f32) -> Option<f32> {
+    use FxKind::*;
+    match k {
+        // these leave empty pixels empty
+        ColorCorrect | BlackWhite | Sepia | Sharpen | Vignette | Glow | Grain | Invert | ChromaKey => Some(0.0),
+        Blur | Pixelate | Glitch => Some(size.max(1.0) + 1.0),
+        Mirror | Shake | Flash | ZoomPulse | Letterbox | LightLeak | Vhs => None,
+    }
+}
+
+/// The rectangle around a quad (constants of vs_quad: centre, size, turn, target, crop) and `more` pixels, inside the target.
+fn around(p: &[[f32; 4]; 6], more: f32, w: u32, h: u32) -> Option<RECT> {
+    let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+    for (x, y) in [(p[2][0], p[2][1]), (1.0 - p[2][2], p[2][1]), (p[2][0], 1.0 - p[2][3]), (1.0 - p[2][2], 1.0 - p[2][3])] {
+        let (x, y) = ((x - 0.5) * p[0][2], (y - 0.5) * p[0][3]);
+        let at = [p[0][0] + x * p[1][0] - y * p[1][1], p[0][1] + x * p[1][1] + y * p[1][0]];
+        for i in 0..2 { lo[i] = lo[i].min(at[i]); hi[i] = hi[i].max(at[i]); }
+    }
+    if !lo.iter().chain(&hi).all(|v| v.is_finite()) { return None; }
+    let edge = |v: f32, end: u32| v.clamp(0.0, end as f32) as i32;
+    Some(RECT { left: edge((lo[0] - more).floor(), w), top: edge((lo[1] - more).floor(), h), right: edge((hi[0] + more).ceil(), w), bottom: edge((hi[1] + more).ceil(), h) })
+}
 
 /// True if `c` at time `t` (with its values `x` at that frame) paints every pixel of the frame
 /// fully opaque (so lower layers are hidden).

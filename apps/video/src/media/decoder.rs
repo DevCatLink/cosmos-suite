@@ -6,12 +6,14 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::mpsc::{Receiver, sync_channel};
+use std::thread::JoinHandle;
 use std::time::Instant;
 
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Media::MediaFoundation::*;
-use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize, StructuredStorage::PROPVARIANT};
 use windows::core::{GUID, Interface};
 
 use crate::tune::{self, Tier};
@@ -52,7 +54,63 @@ pub struct Around<'a> {
 
 pub struct Frame<'a> { pub srv: &'a ID3D11ShaderResourceView, pub uv: [f32; 2] }
 
+type Answer = windows::core::Result<(u32, i64, Option<IMFSample>)>;
+
+fn read_one(reader: &IMFSourceReader) -> Answer {
+    let (mut flags, mut ts, mut sample) = (0u32, 0i64, None);
+    unsafe { reader.ReadSample(VIDEO_STREAM, 0, None, Some(&mut flags), Some(&mut ts), Some(&mut sample)) }?;
+    Ok((flags, ts, sample))
+}
+
+/// Media Foundation's readers and samples may be used from any thread, by one at a time.
+struct Sent<T>(T);
+unsafe impl<T> Send for Sent<T> {}
+impl<T> Sent<T> { fn take(self) -> T { self.0 } }
+
+/// A thread that reads the next few pictures. While it runs, nobody else touches the reader.
+struct Ahead {
+    rx: Option<Receiver<Sent<Answer>>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Ahead {
+    fn start(reader: &IMFSourceReader, depth: usize) -> Option<Ahead> {
+        let (tx, rx) = sync_channel(depth);
+        let reader = Sent(reader.clone());
+        let run = move || {
+            let reader = reader.take();
+            unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
+            loop {
+                let r = read_one(&reader);
+                let last = r.as_ref().map_or(true, |r| r.0 & (MF_SOURCE_READERF_ENDOFSTREAM.0 | MF_SOURCE_READERF_ERROR.0) as u32 != 0);
+                if tx.send(Sent(r)).is_err() || last { break; }
+            }
+            drop(reader);
+            unsafe { CoUninitialize(); }
+        };
+        let thread = std::thread::Builder::new().name("read ahead".into()).spawn(run).ok()?;
+        Some(Ahead { rx: Some(rx), thread: Some(thread) })
+    }
+
+    fn next(&self) -> Answer {
+        // the thread ends after the last picture
+        self.rx.as_ref().and_then(|rx| rx.recv().ok()).map_or(Ok((MF_SOURCE_READERF_ENDOFSTREAM.0 as u32, 0, None)), Sent::take)
+    }
+}
+
+impl Drop for Ahead {
+    fn drop(&mut self) {
+        self.rx = None; // its next send fails
+        if let Some(t) = self.thread.take() { let _ = t.join(); }
+    }
+}
+
 struct VideoDecoder {
+    /// Before `reader`, so it has ended when the reader goes.
+    ahead: Option<Ahead>,
+    /// How many pictures may be read ahead (0: none) and how many were read in order since the last jump.
+    depth: usize,
+    in_order: u32,
     reader: IMFSourceReader,
     tex: Option<ID3D11Texture2D>,
     srv: Option<ID3D11ShaderResourceView>,
@@ -90,7 +148,22 @@ impl VideoDecoder {
         DecoderPool::cap_for(w, h)
     }
 
+    /// The reader's next answer: flags, time and picture. With `depth` a thread reads that far ahead once pictures
+    /// are asked for in order, so the decoder works while the picture before is drawn and encoded.
+    fn read(&mut self) -> Answer {
+        let was = crate::hang::at(crate::hang::At::ReadVideo);
+        if self.depth > 0 && self.ahead.is_none() && self.in_order >= 2 { self.ahead = Ahead::start(&self.reader, self.depth); }
+        let r = match &self.ahead {
+            Some(a) => a.next(),
+            None => { self.in_order += 1; read_one(&self.reader) }
+        };
+        crate::hang::back(was);
+        r
+    }
+
     fn jump(&mut self, t: f64) {
+        self.ahead = None; // waits for its thread, the reader is ours again
+        self.in_order = 0;
         self.next = None;
         self.jumped = true;
         unsafe {
@@ -136,6 +209,8 @@ pub struct DecoderPool {
     pub hold: bool,
     /// Keep recently decoded frames for stepping back (off while playing and exporting).
     pub cache_on: bool,
+    /// Pictures to read ahead per decoder (exports; 0 elsewhere).
+    pub ahead: usize,
 }
 
 impl DecoderPool {
@@ -148,7 +223,7 @@ impl DecoderPool {
                 && let Some(m) = m
                     && m.ResetDevice(device, token).is_ok() { manager = Some(m); }
         }
-        DecoderPool { device: device.clone(), ctx: ctx.clone(), hardware: manager.is_some(), manager, decoders: HashMap::new(), incomplete: false, deadline: None, hold: false, cache_on: false }
+        DecoderPool { device: device.clone(), ctx: ctx.clone(), hardware: manager.is_some(), manager, decoders: HashMap::new(), incomplete: false, deadline: None, hold: false, cache_on: false, ahead: 0 }
     }
 
     fn open(&self, path: &Path, fps: f64) -> Option<VideoDecoder> {
@@ -162,8 +237,11 @@ impl DecoderPool {
             } else {
                 a.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1).ok()?;
             }
-            // fewer frames buffered inside the decoder = faster seeks while scrubbing
-            let _ = a.SetUINT32(&MF_LOW_LATENCY, 1);
+            // fewer frames buffered inside the decoder = faster seeks while scrubbing; an export is faster with them
+            let low = (self.ahead == 0) as u32;
+            #[cfg(feature = "selftest")]
+            let low = match std::env::var("GX_BUFFER").as_deref() { Ok("1") => 0, Ok("0") => 1, _ => low };
+            let _ = a.SetUINT32(&MF_LOW_LATENCY, low);
             let reader = probe::open_reader(path, Some(&a)).ok()?;
             reader.SetStreamSelection(ALL_STREAMS, false).ok()?;
             reader.SetStreamSelection(VIDEO_STREAM, true).ok()?;
@@ -188,7 +266,7 @@ impl DecoderPool {
             let fs = cur.GetUINT64(&MF_MT_FRAME_SIZE).ok()?;
             let _ = hw;
             Some(VideoDecoder {
-                reader, tex: None, srv: None, tex_desc: (0, 0, DXGI_FORMAT_UNKNOWN),
+                ahead: None, depth: 0, in_order: 0, reader, tex: None, srv: None, tex_desc: (0, 0, DXGI_FORMAT_UNKNOWN),
                 frame_w: (fs >> 32) as u32, frame_h: fs as u32,
                 cur: (-1.0, -1.0), next: None, jumped: true, tex_t: (-1.0, -1.0), cache: Vec::new(), eof: false, last_used: Instant::now(), frame_dur: 1.0 / fps.max(1.0), wrong_rate: probe::wrong_rate(&native, fps.max(1.0)), approx: false, chasing: false, pair: None, broken: None, path: path.to_path_buf(),
             })
@@ -217,7 +295,9 @@ impl DecoderPool {
         let (device, ctx, deadline, hold) = (self.device.clone(), self.ctx.clone(), self.deadline, self.hold);
         let cache = self.cache_on && !fast;
         let mut incomplete = false;
+        let depth = self.ahead;
         let (_, d) = self.decoders.get_mut(&slot)?;
+        d.depth = depth;
         d.last_used = Instant::now();
         let t = t.max(0.0);
         let have = d.srv.is_some() && t >= d.tex_t.0 - 1e-4 && t < d.tex_t.1 - 1e-4;
@@ -275,13 +355,7 @@ impl DecoderPool {
                 return false;
             }
             let (sample, (st, end)) = if let Some(n) = d.next.take() { n } else {
-                let mut flags = 0u32;
-                let mut ts = 0i64;
-                let mut sample = None;
-                let was = crate::hang::at(crate::hang::At::ReadVideo);
-                let r = unsafe { d.reader.ReadSample(VIDEO_STREAM, 0, None, Some(&mut flags), Some(&mut ts), Some(&mut sample)) };
-                crate::hang::back(was);
-                if r.is_err() { d.eof = true; return true; }
+                let Ok((flags, ts, sample)) = d.read() else { d.eof = true; return true };
                 if d.gave_up(flags, sample.is_none(), &mut empty) { return true; }
                 if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 { d.eof = true; return true; }
                 let Some(sample) = sample else { continue };
@@ -404,14 +478,11 @@ impl DecoderPool {
         let mut empty = 0;
         loop {
             let (sample, span) = if let Some(n) = d.next.take() { n } else {
-                let (mut flags, mut ts, mut sample) = (0u32, 0i64, None);
-                let was = crate::hang::at(crate::hang::At::ReadVideo);
-                let r = unsafe { d.reader.ReadSample(VIDEO_STREAM, 0, None, Some(&mut flags), Some(&mut ts), Some(&mut sample)) };
-                crate::hang::back(was);
-                if r.is_err() || flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
+                let read = d.read().ok().filter(|r| r.0 & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 == 0);
+                let Some((flags, ts, sample)) = read else {
                     d.cur = (-1.0, -1.0); // position unknown: the next jump seeks
                     return None;
-                }
+                };
                 if d.gave_up(flags, sample.is_none(), &mut empty) { return None; }
                 let Some(sample) = sample else { continue };
                 let span = d.span(ts, &sample);

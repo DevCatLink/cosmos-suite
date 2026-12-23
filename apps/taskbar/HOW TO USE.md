@@ -2,7 +2,7 @@
 
 Cosmos Taskbar is a fast replacement for the Windows 11 taskbar. It looks like the rest of Cosmos Suite: One UI 9 frosted glass and calm dark greys, with system blue (#3E91FF) only for what's on or selected.
 
-Version 0.3.27.
+Version 0.3.28.
 
 It runs as a normal app for your user account. It doesn't need admin rights, it doesn't install a service and it doesn't change Explorer.
 
@@ -101,6 +101,14 @@ Everything else is under **More settings**:
 - hiding the Windows taskbar
 - the Fn keys test
 - the experimental Cosmos Shell
+
+## What's new in 0.3.28
+
+- **Fixed: the performance numbers stood still after standby.** They go on when you unlock, move the mouse over the bar, or at the latest within a minute of using the PC. A bar that hides itself starts measuring again when it comes back.
+- **Fixed: Temperature and AI chip could be missing in the Performance card** when it was opened right after signing in.
+- **Samsung's own programs under Cosmos Shell:** Samsung's background program waits at sign-in until it sees a visible Windows taskbar, and did nothing under Cosmos Shell. The Shell now has a fully transparent one for it, outside the screen. Samsung's performance modes should follow the performance tile with that; not confirmed on a real laptop yet.
+- **A way back if the taskbar's file is ever missing:** Cosmos Shell now starts through a small guard program, `GalaxyShellGuard.exe`, in the same folder. If a security program removes GalaxyTaskbar.exe, or it can't start, Windows' own desktop starts instead of an empty screen.
+- **The Now Bar's card:** tap another item in the lower part and its bubble rises from there and becomes the card, with its lower edge staying in place.
 
 ## What's new in 0.3.27
 
@@ -512,6 +520,8 @@ In this mode Explorer doesn't run as the Windows shell; Cosmos Taskbar takes its
 - **For good:** double-click **Restore Windows shell** on the desktop or find it in Cosmos Start, or use Settings → **Restore Explorer as shell**.
 - **If the screen stays empty:** press Ctrl+Alt+Del → Task Manager → Run new task → `explorer.exe`. To undo it for good from there, run `GalaxyTaskbar.exe --restore-explorer` with its full path.
 - **By itself:** if Cosmos Shell crashes or hangs twice within 2 minutes, Explorer starts.
+- **If GalaxyTaskbar.exe is missing:** GalaxyShellGuard.exe starts Explorer and says so. Install Cosmos Taskbar again to get Cosmos Shell back.
+- **If the screen stays empty all the same:** press **Ctrl+Shift+Esc** (or Ctrl+Alt+Del > Task Manager), choose **Run new task**, type `explorer` and press Enter. To make it last, run this the same way, then sign out and in: `reg delete "HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon" /v Shell /f`
 
 **What you'd notice without Explorer:**
 

@@ -28,11 +28,11 @@ VSOut vs_quad(uint id : SV_VertexID) {
     o.uv = s * c3.xy; return o;
 }
 
-// c4.x = force opaque (video), else pass through (titles / stills with alpha)
+// c4.x = force opaque (video), else pass through (titles / stills with alpha); c4.y = opacity
 float4 ps_src(VSOut i) : SV_Target {
     float4 s = tex0.Sample(smp, i.uv);
     if (c4.x > 0.5) s.a = 1;
-    return s;
+    return s * c4.y;
 }
 
 // Layer onto the program with an optional transition.

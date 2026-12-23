@@ -1,13 +1,15 @@
 //! EXPERIMENTAL, off by default: "Cosmos Shell replaces Explorer".
 //!
 //! Turning it on writes the per-user shell value
-//!   HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon\Shell = "<exe>" --shell
+//!   HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon\Shell = "<guard>" --shell
+//! where <guard> is GalaxyShellGuard.exe next to our exe. It starts ours and, when that is missing
+//! (removed by a security program, say), Explorer. Without the guard the value names our own exe.
 //! (HKCU only, the previous state saved in %LOCALAPPDATA%\GalaxyStudio\Taskbar\undo.json) and puts
 //! "Restore Windows shell.lnk" on the desktop and in the Start menu. It takes effect at the next
 //! sign-in. Undo: Settings → "Restore Explorer as shell", the bar menu, `--restore-explorer`, or
 //! that shortcut; all of them delete the value again.
 //!
-//! At sign-in Winlogon starts `GalaxyTaskbar.exe --shell`. That process is only a watchdog: it
+//! At sign-in the guard (or Winlogon) starts `GalaxyTaskbar.exe --shell`. That process is only a watchdog: it
 //! starts Windows' host for Store apps (ShellAppRuntime.exe) and the real shell (`--shell-child`) and, if the shell crashes twice within 2 minutes,
 //! starts explorer.exe instead. The shell child, when no Explorer shell is running, registers
 //! as the shell (shell + taskman window, tray host `Shell_TrayWnd`, TaskbarCreated broadcast),
@@ -95,6 +97,35 @@ fn exe() -> String { std::env::current_exe().map(|p| p.to_string_lossy().trim_st
 /// Is the experimental mode switched on for the next sign-in?
 pub fn enabled() -> bool { read_shell().is_some_and(|s| s.contains("--shell")) }
 
+const GUARD: &str = "GalaxyShellGuard.exe";
+
+/// What Winlogon has to start: the guard if it's there, else ourselves.
+fn shell_value() -> String {
+    let me = exe();
+    let guard = std::path::Path::new(&me).with_file_name(GUARD);
+    if guard.is_file() { format!("\"{}\" --shell", guard.display()) } else { format!("\"{me}\" --shell") }
+}
+
+/// Is `now` one of our two forms, for the same folder, but not the one it should be?
+fn needs_repair(now: &str, want: &str) -> bool {
+    fn dir(v: &str) -> Option<String> {
+        let exe = v.strip_prefix('"')?.strip_suffix("\" --shell")?.to_lowercase();
+        let (dir, name) = exe.rsplit_once('\\')?;
+        (name == "galaxytaskbar.exe" || name == "galaxyshellguard.exe").then(|| dir.to_string())
+    }
+    !now.eq_ignore_ascii_case(want) && dir(now).is_some() && dir(now) == dir(want)
+}
+
+/// While Cosmos Shell is on, keep its value pointing at a file that exists: at the guard once it is
+/// installed, at us again if the guard is gone. Never switches the shell on or off.
+pub fn check_shell_value() {
+    let Some(now) = read_shell() else { return };
+    let want = shell_value();
+    if needs_repair(&now, &want) && write_shell(&want) {
+        crate::modules::log(if want.contains(GUARD) { "shell: the guard starts Cosmos Shell from the next sign-in" } else { "shell: the guard is missing; Windows starts Cosmos Shell directly from the next sign-in" });
+    }
+}
+
 pub fn enable() -> Result<(), String> {
     if !undo_path().exists() {
         let prev = read_shell();
@@ -102,7 +133,7 @@ pub fn enable() -> Result<(), String> {
         let _ = std::fs::create_dir_all(undo_path().parent().unwrap());
         std::fs::write(undo_path(), serde_json::to_vec_pretty(&u).unwrap()).map_err(|e| format!("couldn't save undo.json: {e}"))?;
     }
-    if !write_shell(&format!("\"{}\" --shell", exe())) { return Err("couldn't write the per-user shell value".into()); }
+    if !write_shell(&shell_value()) { return Err("couldn't write the per-user shell value".into()); }
     dark_background();
     for dir in shortcut_dirs() { let _ = make_restore_shortcut(&dir); }
     Ok(())
@@ -173,7 +204,7 @@ pub fn restore_explorer_cli() {
 /// "Restore Windows shell" shortcuts on the desktop and in Start).
 pub fn enable_shell_cli() {
     match enable() {
-        Ok(()) => cli_result(&format!("Cosmos Shell will replace Explorer from your next sign-in.\nShell value: HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\Shell = \"{}\" --shell\nUndo: GalaxyTaskbar.exe --restore-explorer, or the \"Restore Windows shell\" shortcut on the desktop.", exe()), false),
+        Ok(()) => cli_result(&format!("Cosmos Shell will replace Explorer from your next sign-in.\nShell value: HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\Shell = {}\nUndo: GalaxyTaskbar.exe --restore-explorer, or the \"Restore Windows shell\" shortcut on the desktop.", shell_value()), false),
         Err(e) => cli_result(&format!("Couldn't switch the shell: {e}"), true),
     }
 }
@@ -346,6 +377,19 @@ pub fn try_become_shell(shell_window: HWND, taskman: HWND) -> bool {
     true
 }
 
+/// Some programs wait at sign-in until the taskbar is *visible*: Samsung's background program (its
+/// performance modes, SamsungSystemSupportEngine) asks every second and does nothing until then. So
+/// our stand-in is visible to them, but not to the eye: fully transparent, clicks go through, and
+/// outside all screens, where it can't get in the way of a full-screen app either.
+pub fn show_tray_host(h: HWND) {
+    unsafe {
+        SetWindowLongPtrW(h, GWL_EXSTYLE, GetWindowLongPtrW(h, GWL_EXSTYLE) | (WS_EX_LAYERED | WS_EX_TRANSPARENT).0 as isize);
+        if let Err(e) = SetLayeredWindowAttributes(h, COLORREF(0), 0, LWA_ALPHA) { return crate::modules::log(&format!("shell: tray host stays hidden ({e})")); }
+        let (x, y) = (GetSystemMetrics(SM_XVIRTUALSCREEN) - 200, GetSystemMetrics(SM_YVIRTUALSCREEN) - 200);
+        let _ = SetWindowPos(h, None, x, y, 10, 10, SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+}
+
 /// Apps look for the first "Shell_TrayWnd": keep ours ahead of any other.
 pub fn keep_tray_first(h: HWND) {
     unsafe {
@@ -443,5 +487,21 @@ pub fn run_dialog(owner: HWND) {
             let f: unsafe extern "system" fn(HWND, HICON, PCWSTR, PCWSTR, PCWSTR, u32) = std::mem::transmute(f);
             f(owner, HICON::default(), PCWSTR::null(), PCWSTR::null(), PCWSTR::null(), 0);
         }
+    }
+}
+
+#[cfg(test)]
+mod guard_tests {
+    use super::needs_repair;
+    #[test]
+    fn only_our_own_value_in_our_own_folder_is_repaired() {
+        let (bar, guard) = (r#""C:\Galaxy Suite\GalaxyTaskbar\GalaxyTaskbar.exe" --shell"#, r#""C:\Galaxy Suite\GalaxyTaskbar\GalaxyShellGuard.exe" --shell"#);
+        assert!(needs_repair(bar, guard));
+        assert!(needs_repair(guard, bar));
+        assert!(!needs_repair(guard, guard));
+        assert!(!needs_repair(&bar.to_lowercase(), bar));
+        assert!(!needs_repair("explorer.exe", guard));
+        assert!(!needs_repair(r#""D:\Test\GalaxyTaskbar.exe" --shell"#, guard));
+        assert!(!needs_repair(r#""C:\Galaxy Suite\GalaxyTaskbar\Other.exe" --shell"#, guard));
     }
 }

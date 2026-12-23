@@ -67,8 +67,17 @@ pub fn old_names(app: &str) -> Vec<String> {
 /// Programs of an app that keep running when its window is closed, in the app's folder. The first one
 /// is started with `--background` and ended with `--quit`; the others are its own child processes.
 pub fn helpers(app: &str) -> &'static [&'static str] {
-    if app == "Chat" { &["GalaxyAI.exe", "GalaxyAIEngine.exe"] } else { &[] }
+    if app == "Chat" { &["GalaxyAI.exe", "GalaxyAIEngine.exe", "GalaxyAIEngineNPU.exe"] } else { &[] }
 }
+
+/// Programs of an app that Windows itself starts, in the app's folder. While Cosmos Shell is on,
+/// Windows signs in with GalaxyShellGuard.exe and nothing else: without the file the screen stays
+/// empty. So it is replaced in one step, never started or ended here, and stays when the app goes
+/// back to an older version (any GalaxyTaskbar.exe works with it).
+pub fn guards(app: &str) -> &'static [&'static str] {
+    if app == "Taskbar" { &["GalaxyShellGuard.exe"] } else { &[] }
+}
+pub(crate) fn is_guard(app: &str, file: &str) -> bool { guards(app).iter().any(|g| g.eq_ignore_ascii_case(file)) }
 pub fn folder_name(app: &str) -> String { format!("Galaxy{app}") }
 
 /// `…\Galaxy Studio\`: the folder that holds GalaxyUpdate's own folder and every other app's.

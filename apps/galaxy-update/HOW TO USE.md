@@ -1,4 +1,4 @@
-# Cosmos Update 1.3.8
+# Cosmos Update 1.3.9
 
 Shows you **at a glance which apps need updates** and installs them: all Cosmos Suite apps from
 **your own server** (updates.example.com), and, in a second section, other apps on the laptop
@@ -192,6 +192,8 @@ In Terminal, in this folder, type `GalaxyUpdate …` (PowerShell: `.\GalaxyUpdat
   logs and other folders stay on the laptop; it lists what it left out. With `--complete` it stops instead
   if the folder holds anything else. Two apps have subfolders that ship: Cosmos Write (`german`,
   `licences`) and Cosmos Taskbar (`identity`).
+  Cosmos Taskbar also ships `GalaxyShellGuard.exe`, which Windows starts at sign-in while Cosmos Shell is
+  on. From 0.3.28 on a taskbar isn't published without it. Going back to an older taskbar keeps it.
   Before anything is uploaded it looks for private details (login name, home address, key file name,
   Windows user name, access code, private keys), also inside programs and archives, and stops if it
   finds one. Your own extra words, such as names: one per line in

@@ -366,7 +366,7 @@ fn subfolders_that_ship_arrive_in_place() {
     let p = Paths::at(d.join("data"));
     let t = Transport::Local(d.join("galaxy-studio"));
     let write_files = ["GalaxyWrite.exe", "german/de.aff", "german/de.dic", "german/de_rules.bin", "german/de_tokenizer.bin", "licences/GPL-3.0.txt", "licences/README.txt"];
-    let bar_files = ["GalaxyTaskbar.exe", "identity/AppxManifest.xml", "identity/Assets/Square150x150Logo.png", "identity/Assets/Square44x44Logo.png", "identity/Assets/StoreLogo.png", "identity/install-identity.ps1"];
+    let bar_files = ["GalaxyShellGuard.exe", "GalaxyTaskbar.exe", "identity/AppxManifest.xml", "identity/Assets/Square150x150Logo.png", "identity/Assets/Square44x44Logo.png", "identity/Assets/StoreLogo.png", "identity/install-identity.ps1"];
     for (app, files) in [("Write", &write_files[..]), ("Taskbar", &bar_files[..])] {
         let src = d.join(format!("new-{app}"));
         for f in files { write(&src.join(f), format!("new {f}").as_bytes()); }
@@ -704,9 +704,92 @@ fn a_recorded_backup_copy_is_corrected() {
 #[test]
 fn galaxy_ai_brings_its_helper_programs() {
     assert_eq!(galaxy_update::suite::display_name("Chat"), "Cosmos AI");
-    for f in ["GalaxyChat.exe", "GalaxyAI.exe", "GalaxyAIEngine.exe", "LICENSES.txt", "WebView2Loader.dll", "HOW TO USE.md"] {
+    for f in ["GalaxyChat.exe", "GalaxyAI.exe", "GalaxyAIEngine.exe", "GalaxyAIEngineNPU.exe", "LICENSES.txt", "WebView2Loader.dll", "HOW TO USE.md"] {
         assert!(publish::is_release_file(f, "Chat"), "{f}");
     }
     for f in ["GalaxyAI.exe.old", "GalaxyAI.new.exe", "chattest.exe"] { assert!(!publish::is_release_file(f, "Chat"), "{f}"); }
     assert!(!publish::is_release_file("GalaxyAI.exe", "Photo"));
+}
+
+/// Windows signs in with GalaxyShellGuard.exe while Cosmos Shell is on: it comes with the taskbar and
+/// must never be missing afterwards, also after going back to a version that didn't have it.
+#[test]
+fn the_shell_guard_comes_with_the_taskbar_and_stays() {
+    let d = tmp("guard");
+    let p = Paths::at(d.join("data"));
+    let t = Transport::Local(d.join("www"));
+    let (src, inst) = (d.join("build"), d.join("suite/GalaxyTaskbar"));
+    let (exe, guard) = (inst.join("GalaxyTaskbar.exe"), inst.join("GalaxyShellGuard.exe"));
+    let read = |f: &Path| std::fs::read_to_string(f).unwrap();
+    assert!(!publish::is_release_file("GalaxyShellGuard.exe", "Files") && !publish::is_release_file("GalaxyShellGuard.new.exe", "Taskbar"));
+    write(&exe, b"taskbar 27");
+    lifecycle::record_installed(&p, "Taskbar", "0.3.27", &exe);
+    let update = |v: &str, bar: &[u8], g: &[u8]| {
+        write(&src.join("GalaxyTaskbar.exe"), bar);
+        write(&src.join("GalaxyShellGuard.exe"), g);
+        let rel = publish::publish(&p, &t, &publish::Options { complete: true, ..opts(&src, "Taskbar", v) }, &mut |_| {}).unwrap();
+        assert!(rel.files.iter().any(|f| f.path == "GalaxyShellGuard.exe"));
+        stage::download_with(&p, &t, "stable", &rel, &mut |_, _| {}).unwrap();
+        lifecycle::apply(&p, "Taskbar", &inst, None, None, &mut |_| {}).unwrap();
+    };
+
+    // without the guard it isn't published any more
+    write(&src.join("GalaxyTaskbar.exe"), b"taskbar 28");
+    assert!(publish::publish(&p, &t, &opts(&src, "Taskbar", "0.3.28"), &mut |_| {}).unwrap_err().to_string().contains("GalaxyShellGuard.exe isn't in"));
+
+    // it arrives with 0.3.28 and stays when that is taken back
+    update("0.3.28", b"taskbar 28", b"guard 1");
+    assert_eq!((read(&exe), read(&guard)), ("taskbar 28".into(), "guard 1".into()));
+    lifecycle::rollback(&p, "Taskbar", None, None, &mut |_| {}).unwrap();
+    assert_eq!((read(&exe), read(&guard)), ("taskbar 27".into(), "guard 1".into()));
+
+    // a new guard replaces it in one step, and nothing is left lying around
+    update("0.3.29", b"taskbar 29", b"guard 2");
+    assert_eq!((read(&exe), read(&guard)), ("taskbar 29".into(), "guard 2".into()));
+    assert!(!inst.join("GalaxyShellGuard.exe.part").exists() && !inst.join("GalaxyShellGuard.exe.old").exists());
+    lifecycle::rollback(&p, "Taskbar", None, None, &mut |_| {}).unwrap();
+    assert_eq!((read(&exe), read(&guard)), ("taskbar 27".into(), "guard 2".into()));
+
+    // an update that fails (the exe can't be replaced) leaves a working pair too
+    std::fs::remove_file(&exe).unwrap();
+    write(&exe.join("x"), b"");
+    write(&src.join("GalaxyTaskbar.exe"), b"taskbar 30");
+    let rel = publish::publish(&p, &t, &opts(&src, "Taskbar", "0.3.30"), &mut |_| {}).unwrap();
+    stage::download_with(&p, &t, "stable", &rel, &mut |_, _| {}).unwrap();
+    write(&inst.join("GalaxyTaskbar.exe.old/x"), b"");
+    assert!(lifecycle::apply(&p, "Taskbar", &inst, None, None, &mut |_| {}).is_err());
+    assert_eq!(read(&guard), "guard 2");
+}
+
+/// Going back with a record written by Cosmos Update 1.3.8 or older, which listed the guard as an added file.
+#[test]
+fn an_older_record_doesnt_take_the_shell_guard_away() {
+    let d = tmp("guard-old-record");
+    let p = Paths::at(d.join("data"));
+    let inst = d.join("suite/GalaxyTaskbar");
+    write(&inst.join("GalaxyTaskbar.exe"), b"new");
+    write(&inst.join("GalaxyTaskbar.exe.old"), b"old");
+    write(&inst.join("GalaxyShellGuard.exe"), b"guard");
+    let rec = lifecycle::LastApply { app: "Taskbar".into(), version: "0.3.28".into(), from_version: "0.3.27".into(), install_dir: inst.clone(), exe: inst.join("GalaxyTaskbar.exe"),
+        files: vec!["GalaxyTaskbar.exe".into()], created: vec!["GalaxyShellGuard.exe".into()], at: 1, rolled_back: false };
+    galaxy_update::paths::write_json(&p.app("Taskbar").join("last_apply.json"), &rec).unwrap();
+    lifecycle::rollback(&p, "Taskbar", None, None, &mut |_| {}).unwrap();
+    assert_eq!(std::fs::read(inst.join("GalaxyTaskbar.exe")).unwrap(), b"old");
+    assert_eq!(std::fs::read(inst.join("GalaxyShellGuard.exe")).unwrap(), b"guard");
+}
+
+/// The hand-copied way: GalaxyTaskbar.new.exe with GalaxyShellGuard.new.exe next to it.
+#[test]
+fn a_copied_guard_is_installed_with_the_taskbar() {
+    let d = tmp("guard-copied");
+    let p = Paths::at(d.join("data"));
+    let exe = d.join("suite/GalaxyTaskbar/GalaxyTaskbar.exe");
+    write(&exe, b"old");
+    write(&exe.with_file_name("GalaxyTaskbar.new.exe"), b"new");
+    write(&exe.with_file_name("GalaxyShellGuard.new.exe"), b"guard");
+    let s = galaxy_update::sideload::detect("Taskbar", &exe, std::time::SystemTime::now() + Duration::from_secs(60)).unwrap();
+    galaxy_update::sideload::install(&p, &s, None).unwrap();
+    assert_eq!(std::fs::read(&exe).unwrap(), b"new");
+    assert_eq!(std::fs::read(exe.with_file_name("GalaxyShellGuard.exe")).unwrap(), b"guard");
+    assert!(!exe.with_file_name("GalaxyShellGuard.new.exe").exists());
 }

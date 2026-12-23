@@ -110,7 +110,7 @@ pub fn is_release_file(rel: &str, app: &str) -> bool {
     }
     let exe = format!("galaxy{}", app.to_lowercase());
     if [".exe", ".com", ".apk"].iter().any(|e| n == format!("{exe}{e}")) || n.ends_with(".dll") { return true; }
-    if crate::suite::helpers(app).iter().any(|h| h.eq_ignore_ascii_case(&n)) { return true; }
+    if crate::suite::helpers(app).iter().chain(crate::suite::guards(app)).any(|h| h.eq_ignore_ascii_case(&n)) { return true; }
     if n == format!("{exe}-source.tar.gz") || n == format!("{exe}-source.zip") { return true; }
     matches!(n.as_str(), "how to use.md" | "hosting.md" | "source.txt")
         || (n.ends_with(".txt") && (n.contains("license") || n.starts_with("third-party") || n.starts_with("notice")))
@@ -136,6 +136,9 @@ fn platform_of(path: &Path) -> Result<Option<&'static str>> {
         _ => None,
     })
 }
+
+/// The last Cosmos Taskbar that came without GalaxyShellGuard.exe.
+const LAST_WITHOUT_GUARD: &str = "0.3.27";
 
 fn collect(o: &Options, log: &mut dyn FnMut(&str)) -> Result<Vec<(PathBuf, String)>> {
     let source = &o.source;
@@ -167,8 +170,11 @@ fn collect(o: &Options, log: &mut dyn FnMut(&str)) -> Result<Vec<(PathBuf, Strin
     if !android && !out.iter().any(|(_, n)| n.eq_ignore_ascii_case(&exe)) {
         return Err(Error::Failed(format!("{exe} isn't in {}.", source.display())));
     }
+    if let Some(g) = crate::suite::guards(&o.app).iter().find(|g| !android && version::newer(&o.version, LAST_WITHOUT_GUARD) && !out.iter().any(|(_, n)| n.eq_ignore_ascii_case(g))) {
+        return Err(Error::Failed(format!("Nothing was published: {g} isn't in {}. It belongs to every {} from 0.3.28 on.", source.display(), crate::suite::display_name(&o.app))));
+    }
     // a build for the other processor can't even start, so the app couldn't take the update back
-    for (path, n) in out.iter().filter(|(_, n)| !android && (n.eq_ignore_ascii_case(&exe) || n.eq_ignore_ascii_case("libunwind.dll") || crate::suite::helpers(&o.app).iter().any(|h| h.eq_ignore_ascii_case(n)))) {
+    for (path, n) in out.iter().filter(|(_, n)| !android && (n.eq_ignore_ascii_case(&exe) || n.eq_ignore_ascii_case("libunwind.dll") || crate::suite::helpers(&o.app).iter().chain(crate::suite::guards(&o.app)).any(|h| h.eq_ignore_ascii_case(n)))) {
         if let Some(built) = platform_of(path)? && built != o.platform {
             return Err(Error::Failed(format!("Nothing was published: {n} is built for {built}, not for {}.", o.platform)));
         }

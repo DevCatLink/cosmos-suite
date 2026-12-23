@@ -275,7 +275,8 @@ pub fn close_apps(root: &Path, grace: Duration) -> Vec<String> {
     for (pid, path) in processes_in(root) {
         unsafe {
             if let Ok(h) = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid) {
-                if TerminateProcess(h, 0).is_ok() { let _ = WaitForSingleObject(h, 3000); ended.push(Path::new(&path).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or(path.clone())); }
+                // (code 1: for 0, Windows would start its shell again at once, and that may be ours)
+                if TerminateProcess(h, 1).is_ok() { let _ = WaitForSingleObject(h, 3000); ended.push(Path::new(&path).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or(path.clone())); }
                 let _ = CloseHandle(h);
             }
         }

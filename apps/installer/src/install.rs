@@ -95,7 +95,7 @@ pub fn current_options(root: &Path) -> Current {
     }
 }
 
-/// Does `root` hold a Cosmos Studio install? (Guards every path that ends in deleting things.)
+/// Does `root` hold a Cosmos Suite install? (Guards every path that ends in deleting things.)
 pub fn is_install(root: &Path) -> bool { root.parent().is_some() && !app_dirs(root).is_empty() }
 
 /// The Cosmos app folders below `root`: `Galaxy<X>\Galaxy<X>.exe` (also apps Cosmos Update added later).
@@ -166,7 +166,9 @@ pub fn run_install(plan: Plan, p: Shared) {
     // (0.3.4.7 and later hand over to Explorer themselves when asked to quit)
     if live && !sys::explorer_is_shell() {
         let tb = exe_of(&plan.root, "Taskbar");
-        if tb.is_file() && shell_is_ours(&plan.root) { sys::launch(&tb, &["--shell"]); } else { sys::start_explorer_shell(); }
+        // (the guard starts the taskbar, and Explorer if that fails; older versions have none)
+        let guard = tb.with_file_name("GalaxyShellGuard.exe");
+        if tb.is_file() && shell_is_ours(&plan.root) { sys::launch(if guard.is_file() { &guard } else { &tb }, &["--shell"]); } else { sys::start_explorer_shell(); }
     }
     let mut g = p.lock().unwrap();
     if let Err(e) = &r { g.log.push(format!("Failed: {e}")); }
@@ -181,7 +183,7 @@ fn close_open_apps(root: &Path, p: &Shared) -> Result<(), String> {
     let open = || -> Vec<(u32, String)> {
         sys::apps_with_windows(root).into_iter().filter_map(|(pid, path)| {
             let stem = Path::new(&path).file_stem()?.to_string_lossy().into_owned();
-            (!["GalaxyTaskbar", "GalaxyDesktop"].contains(&stem.as_str())).then(|| (pid, catalog::display_name(stem.trim_start_matches("Galaxy"))))
+            (!["GalaxyTaskbar", "GalaxyShellGuard", "GalaxyDesktop"].contains(&stem.as_str())).then(|| (pid, catalog::display_name(stem.trim_start_matches("Galaxy"))))
         }).collect()
     };
     // (Cosmos Record, or Cosmos Taskbar running it, refreshes this file every second while it records)
@@ -418,8 +420,13 @@ fn give_back_shell(root: &Path) -> bool {
     let mut undone = false;
     if shell_is_ours(root) {
         let undo = data_root().join(r"Taskbar\undo.json");
-        let prev = std::fs::read(&undo).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-            .filter(|u| u["shell_existed"] == json!(true))
+        let undo_data = std::fs::read(&undo).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+        // Windows' background colour, which Cosmos Shell makes black (unless it was changed since)
+        const COLORS: &str = r"Control Panel\Colors";
+        if let Some(old) = undo_data.as_ref().and_then(|u| u["background"].as_str()) && sys::reg_string(COLORS, "Background").as_deref() == Some("0 0 0") {
+            sys::reg_set_string(COLORS, "Background", old);
+        }
+        let prev = undo_data.filter(|u| u["shell_existed"] == json!(true))
             .and_then(|u| u["shell_value"].as_str().map(str::to_string)).filter(|v| !v.is_empty() && !v.contains("--shell"));
         match prev { Some(v) => sys::reg_set_string(sys::WINLOGON_KEY, "Shell", &v), None => sys::reg_delete_value(sys::WINLOGON_KEY, "Shell") }
         let _ = std::fs::remove_file(&undo);

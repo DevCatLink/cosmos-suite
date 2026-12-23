@@ -66,6 +66,16 @@ pub fn install(p: &Paths, s: &SideLoad, version: Option<&str>) -> Result<String>
     if !std::fs::metadata(&s.new_exe).is_ok_and(|m| m.len() > 0) {
         return Err(Error::Failed(format!("{} isn't there any more.", s.new_exe.display())));
     }
+    // a guard program that came along (GalaxyShellGuard.new.exe); the app works without the new one too
+    for g in crate::suite::guards(&s.app) {
+        let guard = s.exe.with_file_name(g);
+        let new = new_exe_of(&guard);
+        if !std::fs::metadata(&new).is_ok_and(|m| m.is_file() && m.len() > 0) { continue; }
+        match lifecycle::place_guard(&new, &guard) {
+            Ok(()) => { let _ = std::fs::remove_file(&new); }
+            Err(e) => paths::log(p, &format!("{}: couldn't replace {g}: {e}", s.app)),
+        }
+    }
     lifecycle::drop_previous(p, &s.app);
     let name = s.exe.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let old = lifecycle::old_of(&s.exe);

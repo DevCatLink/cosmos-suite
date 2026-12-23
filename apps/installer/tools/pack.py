@@ -9,9 +9,11 @@ payload/index.json (what's where), read by src/payload.rs. Build the apps first
   python3 -I tools/pack.py --allow-private   pack although personal details were found (never give that away)
   python3 -I tools/pack.py --check X    check one finished exe (x64, no DLL missing)
 
-The app folders (out/x64, or $GALAXY_APPS) are only read, never changed.
+The app folders (out/x64, or $GALAXY_APPS) are only read, never changed. Optional: $GALAXY_APK (tablet app that
+goes with Cosmos Display), $GALAXY_UPDATES (newer app sources, for the version check), $GALAXY_PUBLISH (also lay
+out "<App>-<version>/" there for `GalaxyUpdate --publish ... --platform x64`).
 Each app stream unpacks to [u16 LE name length][name][u64 LE size][bytes] records."""
-import io, json, lzma, os, re, struct, sys, tarfile, zipfile
+import io, json, lzma, os, re, shutil, struct, sys, tarfile, zipfile
 from concurrent.futures import ProcessPoolExecutor
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -19,6 +21,7 @@ PAYLOAD = os.path.join(HERE, "..", "payload")
 SRC = os.path.realpath(os.path.join(HERE, "..", "..", ".."))
 APPS_DIR = os.environ.get("GALAXY_APPS", os.path.join(SRC, "out", "x64"))
 MINGW = os.environ.get("GALAXY_MINGW", "/opt/llvm-mingw/x86_64-w64-mingw32")
+APK, UPDATES, PUBLISH = (os.environ.get(k) for k in ("GALAXY_APK", "GALAXY_UPDATES", "GALAXY_PUBLISH"))
 # app id -> crate folder ; ids as in src/catalog.rs / Cosmos Update's suite::APPS
 CRATES = {
     "Video": "apps/video", "Gallery": "apps/gallery", "Photo": "apps/photo", "Motion": "apps/motion", "Files": "apps/files",
@@ -39,6 +42,8 @@ FROM_SOURCE = {
     "Share": {"LICENSE.txt": "apps/share/dist/LICENSE.txt", "THIRD-PARTY-NOTICES.txt": "apps/share/dist/THIRD-PARTY-NOTICES.txt"},
     "Taskbar": {"identity": "apps/taskbar/identity"},
 }
+if APK:
+    FROM_SOURCE["Display"] = {"GalaxyDisplay.apk": APK}
 NOT_SHIPPED = re.compile(r"\.(pdb|d|log|sha256|tmp|old)$|\.new\.exe$|(^|/)(source|target)/", re.I)
 
 
@@ -125,10 +130,16 @@ def toml_field(t, field):
 
 
 def crate_versions(app):
-    """The app's version in the source."""
+    """The app's versions in the source, newest first (with $GALAXY_UPDATES also those of the sources there)."""
     here = os.path.join(SRC, CRATES[app], "Cargo.toml")
     texts = [open(here, encoding="utf-8").read()] if os.path.isfile(here) else []
     name = toml_field(texts[0], "name") if texts else "galaxy-" + app.lower()
+    for rel, p in tree(os.path.join(UPDATES, "Galaxy" + app)) if UPDATES else ():
+        if os.path.basename(rel) == "Cargo.toml":
+            texts.append(open(p, encoding="utf-8").read())
+        elif rel.endswith((".tar.gz", ".tgz")):
+            with tarfile.open(p) as t:
+                texts += [t.extractfile(m).read().decode() for m in t if m.isfile() and os.path.basename(m.name) == "Cargo.toml"]
     vs = [toml_field(t, "version") for t in texts if toml_field(t, "name") == name]
     return sorted(set(vs) or {"0.0.0"}, key=lambda v: [int(x) for x in re.findall(r"\d+", v)], reverse=True)
 
@@ -192,7 +203,7 @@ def collect(app):
         info.append("source archive made from this copy of the source")
     bad += problems(files)
     exe = files[stem + ".exe"]
-    key = open(os.path.join(SRC, "apps/galaxy-update/keys/update_public.key"), "rb").read()
+    key = open(os.environ.get("COSMOS_UPDATE_KEY") or os.path.join(SRC, "apps/galaxy-update/keys/update_public.key"), "rb").read()
     if app == "Update" and key not in exe:
         bad.append("the update key isn't compiled in")
     crates = crate_versions(app)
@@ -272,6 +283,14 @@ def main(argv):
             out.write(packed)
             index["apps"].append({"id": app, "version": ver, "offset": offset, "clen": len(packed), "ulen": len(raw)})
             offset += len(packed)
+            if PUBLISH:
+                rel = os.path.join(PUBLISH, f"{app}-{ver}")
+                shutil.rmtree(rel, ignore_errors=True)
+                for n, data in files.items():
+                    p = os.path.join(rel, n)
+                    os.makedirs(os.path.dirname(p), exist_ok=True)
+                    with open(p, "wb") as f:
+                        f.write(data)
     os.replace(tmp, os.path.join(PAYLOAD, "payload.bin"))
     with open(os.path.join(PAYLOAD, "index.json"), "w") as f:
         json.dump(index, f, indent=1)

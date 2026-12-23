@@ -1,4 +1,4 @@
-//! One UI 9 dark look shared by the Cosmos Studio apps (SUITE.md tokens), copied from Galaxy
+//! One UI 9 dark look shared by the Cosmos apps (SUITE.md tokens), copied from Galaxy
 //! Update's window: true black window, #171717 cards, system blue #3E91FF accent, Segoe UI Variable
 //! + Segoe Fluent Icons, touch sizes.
 

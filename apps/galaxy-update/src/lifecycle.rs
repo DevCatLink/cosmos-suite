@@ -240,6 +240,26 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::rename(from, to).or_else(|_| { std::fs::copy(from, to)?; std::fs::remove_file(from) })
 }
 
+/// Put a guard program (`suite::guards`) in place. Its name always leads to a complete program: the
+/// new one is copied next to it, checked, and then takes the name in one step. Only a running guard
+/// can't be replaced like that; it is renamed first (its session is up, so nothing starts it then).
+pub(crate) fn place_guard(from: &Path, to: &Path) -> std::io::Result<()> {
+    let want = manifest::sha256_file(from)?;
+    if to.is_file() && manifest::sha256_file(to).is_ok_and(|h| h == want) { return Ok(()); }
+    let part = to.with_file_name(format!("{}.part", to.file_name().unwrap_or_default().to_string_lossy()));
+    let r = (|| {
+        std::fs::copy(from, &part)?;
+        std::fs::OpenOptions::new().write(true).open(&part)?.sync_all()?;
+        if manifest::sha256_file(&part)? != want { return Err(std::io::Error::other("the copy is damaged")); }
+        if std::fs::rename(&part, to).is_ok() { return Ok(()); }
+        let old = free_old(to);
+        std::fs::rename(to, &old)?;
+        std::fs::rename(&part, to).inspect_err(|_| { let _ = std::fs::rename(&old, to); })
+    })();
+    if r.is_err() { let _ = std::fs::remove_file(&part); }
+    r
+}
+
 #[derive(Clone)]
 pub struct Restart { pub exe: PathBuf, pub args: Vec<String> }
 
@@ -345,12 +365,20 @@ fn swap(p: &Paths, app: &str, install_dir: &Path, pid: Option<u32>, log: &mut dy
     let Some(rel) = stage::ready_in(p, app, &from_version) else { return Ok(None) };
     let stage_dir = p.stage(app, &rel.version);
     check_staged(&stage_dir, &rel)?;
+    // not part of what can be rolled back; the app also works with the guard it has, or without one
+    for g in rel.files.iter().filter(|f| crate::suite::is_guard(app, &f.path)) {
+        if let Err(e) = place_guard(&stage_dir.join(native(&g.path)), &install_dir.join(native(&g.path))) {
+            paths::log(p, &format!("{app}: couldn't replace {}: {e}", g.path));
+            log(&format!("couldn't replace {}: {e}; the rest is installed", g.path));
+        }
+    }
     drop_previous(p, app);
-    let (files, created) = rel.files.iter().map(|f| f.path.clone()).partition(|f| install_dir.join(native(f)).exists());
+    let own: Vec<&manifest::FileEntry> = rel.files.iter().filter(|f| !crate::suite::is_guard(app, &f.path)).collect();
+    let (files, created) = own.iter().map(|f| f.path.clone()).partition(|f| install_dir.join(native(f)).exists());
     let rec = LastApply { app: app.into(), version: rel.version.clone(), from_version: from_version.clone(), install_dir: install_dir.into(), exe: exe.clone(), files, created, at: paths::now_secs(), rolled_back: false };
     let failed = |f: &str, e: std::io::Error| Error::Failed(format!("Couldn't replace {f}: {e}. Nothing was changed."));
     begin_swap(p, &rec).map_err(|e| failed(&paths::exe_name(app), e))?;
-    for f in &rel.files {
+    for f in own {
         let dest = install_dir.join(native(&f.path));
         let step = (|| {
             // renaming works even for a DLL something still has loaded
@@ -479,10 +507,11 @@ pub fn previous_kept(p: &Paths, app: &str) -> Option<LastApply> {
         && r.files.iter().all(|f| old_of(&r.install_dir.join(native(f))).exists()))
 }
 
-/// Put the `.old` files back and remove files the update added.
+/// Put the `.old` files back and remove files the update added. A guard stays as it is (Cosmos Update
+/// up to 1.3.8 recorded it like any other file).
 fn restore(rec: &LastApply) -> std::io::Result<()> {
     let mut result = Ok(());
-    for f in &rec.files {
+    for f in rec.files.iter().filter(|f| !crate::suite::is_guard(&rec.app, f)) {
         let cur = rec.install_dir.join(native(f));
         let old = old_of(&cur);
         if !old.exists() { continue; }
@@ -495,7 +524,7 @@ fn restore(rec: &LastApply) -> std::io::Result<()> {
         }
         if r.is_err() { result = r; }
     }
-    for f in &rec.created { let _ = std::fs::remove_file(rec.install_dir.join(native(f))); }
+    for f in rec.created.iter().filter(|f| !crate::suite::is_guard(&rec.app, f)) { let _ = std::fs::remove_file(rec.install_dir.join(native(f))); }
     result
 }
 

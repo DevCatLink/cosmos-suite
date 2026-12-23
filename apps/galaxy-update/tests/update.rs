@@ -519,8 +519,9 @@ fn key_file_lookup_by_name_only() {
 
 #[test]
 fn the_access_code_only_goes_over_checked_connections() {
-    let c = Config { host: "h.example".into(), https_base: "https://h.example/galaxy-studio/".into(), lan_host: "192.0.2.10".into(), ..Config::default() };
+    let c = Config { github: String::new(), host: "h.example".into(), https_base: "https://h.example/galaxy-studio/".into(), lan_host: "192.0.2.10".into(), ..Config::default() };
     let ways: Vec<(String, bool)> = transport::web_candidates(&c).iter().map(|w| (w.describe(), w.verified())).collect();
+    assert!(transport::web_candidates(&c).iter().all(|w| w.takes_code() == w.verified()));
     assert_eq!(ways.iter().map(|w| w.1).collect::<Vec<_>>(), [true, false, false, true], "{ways:?}");
     assert!(ways[1].0.starts_with("https://192.0.2.10/") && ways[2].0.starts_with("http://"));
 }

@@ -7,14 +7,15 @@
 # Needs Rust 1.97 or newer with the rust-src component and llvm-mingw in /opt/llvm-mingw
 # (https://github.com/mstorsjo/llvm-mingw, UCRT build). Results: out/<x64|arm64>/Galaxy<App>/.
 #
-# Optional, for your own update server (see apps/galaxy-update/INTEGRATION.md):
-#   COSMOS_UPDATE_HOST=updates.example.com COSMOS_UPDATE_KEY=/path/to/update_public.key
+# Optional, for updates from your own repository or server (see docs/UPDATES.md):
+#   COSMOS_UPDATE_GITHUB=owner/name (or COSMOS_UPDATE_HOST=updates.example.com)
+#   COSMOS_UPDATE_KEY=/path/to/update_public.key
 set -uo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 case "${1:-}" in
   x64) target=x86_64-pc-windows-gnullvm; mingw=x86_64-w64-mingw32 ;;
   arm64) target=aarch64-pc-windows-gnullvm; mingw=aarch64-w64-mingw32 ;;
-  *) sed -n '2,12s/^# \{0,1\}//p' "$0"; exit 2 ;;
+  *) sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac
 platform=$1; shift
 tc=/opt/llvm-mingw

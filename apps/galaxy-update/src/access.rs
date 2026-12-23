@@ -1,4 +1,4 @@
-//! The access code for private downloads. The web server asks for it (HTTP Basic: user `galaxy`,
+//! The access code for private downloads from an own server (GitHub needs none). The web server asks for it (HTTP Basic: user `galaxy`,
 //! password = the code) before it hands out anything below `galaxy-studio/`; publishing goes over
 //! SSH and doesn't need it. The code looks like a product key, `XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`:
 //! 24 random letters and digits (120 bits) and one check character, so a typing mistake is noticed

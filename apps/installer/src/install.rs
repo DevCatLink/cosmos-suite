@@ -31,23 +31,6 @@ pub struct Plan {
     pub desktop_shortcuts: bool,
     /// Cosmos Shell instead of Explorer from the next sign-in (needs Cosmos Taskbar).
     pub galaxy_shell: bool,
-    /// Access code for the private downloads; empty = leave what is stored. Only handed to Galaxy
-    /// Update (which encrypts it): never logged, never written by the setup.
-    pub access_code: String,
-}
-
-/// 25 letters and digits; spaces and dashes don't count. Cosmos Update does the real check.
-pub fn looks_like_code(s: &str) -> bool {
-    let c: Vec<char> = s.chars().filter(|c| !c.is_whitespace() && *c != '-').collect();
-    c.len() == 25 && c.iter().all(char::is_ascii_alphanumeric)
-}
-
-fn store_access_code(root: &Path, code: &str) -> Result<(), &'static str> {
-    match sys::run_with_input(&exe_of(root, "Update"), &["--access-code", "set"], code.trim(), Duration::from_secs(20)) {
-        Some(0) => Ok(()),
-        Some(2) => Err("The access code has a typing mistake and wasn't saved. Enter it in Cosmos Update."),
-        _ => Err("The access code couldn't be saved. Enter it in Cosmos Update."),
-    }
 }
 
 #[derive(Default)]
@@ -138,8 +121,7 @@ fn merge_json(path: &Path, set: &[(&str, Value)], only_if_absent: bool) -> Resul
     galaxy_update::paths::write_atomic(path, &serde_json::to_vec_pretty(&v).unwrap_or_default()).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Cosmos Update's server settings: the laptop's defaults (same server, HTTPS: the desktop has no
-/// SSH key and never publishes), plus whether the daily background check runs.
+/// Cosmos Update's settings: its defaults (updates from GitHub), plus whether the daily background check runs.
 fn write_update_config(plan: &Plan) -> Result<(), String> {
     let p = galaxy_update::Paths::system();
     let defaults = serde_json::to_value(galaxy_update::Config::default()).unwrap_or_default();
@@ -324,14 +306,8 @@ fn install(plan: &Plan, p: &Shared) -> Result<(), String> {
         sys::reg_set_string(SETUP_KEY, k, if v { "1" } else { "0" });
     }
     sys::assoc_changed();
-    let code_note = (!plan.access_code.trim().is_empty() && upd.is_file()).then(|| store_access_code(root, &plan.access_code));
     let mut g = p.lock().unwrap();
     g.step = "Done".into();
-    match code_note {
-        Some(Ok(())) => g.log.push("The access code for updates is saved.".into()),
-        Some(Err(e)) => g.log.push(e.into()),
-        None => {}
-    }
     g.log.push(format!("Cosmos Suite is installed in {}.", root.display()));
     Ok(())
 }

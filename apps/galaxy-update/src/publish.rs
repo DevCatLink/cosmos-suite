@@ -26,11 +26,11 @@ pub struct Options {
     pub complete: bool,
 }
 
-const KEY: &str = "signing.key";
+pub(crate) const KEY: &str = "signing.key";
 /// Signs dry runs on a PC without the real key, so that a dry run never puts a `signing.key` there.
 const DRY_RUN_KEY: &str = "dry-run.key";
 
-fn load_key(f: &Path) -> Result<Option<[u8; 32]>> {
+pub(crate) fn load_key(f: &Path) -> Result<Option<[u8; 32]>> {
     if !f.exists() { return Ok(None); }
     let text = std::fs::read_to_string(f)?;
     manifest::unhex(text.trim()).and_then(|b| b.try_into().ok()).map(Some)
@@ -92,6 +92,9 @@ const SUBFOLDERS: &[(&str, &str, &[&str])] = &[
     // German dictionary and rules, and the licences of the dictionaries and libraries
     ("Write", "german", &["de.aff", "de.dic", "de_rules.bin", "de_tokenizer.bin"]),
     ("Write", "licences", &["*.txt"]),
+    // the licences of UnRAR and of the virtual display driver
+    ("Files", "licences", &["*.txt"]),
+    ("Display", "licences", &["*.txt"]),
     // the package identity the taskbar needs for some Windows features
     ("Taskbar", "identity", &["install-identity.ps1", "AppxManifest.xml"]),
     ("Taskbar", "identity/Assets", &["Square44x44Logo.png", "Square150x150Logo.png", "StoreLogo.png"]),
@@ -218,29 +221,29 @@ fn current_list(t: &Transport, o: &Options, list: &str, public: &[u8; 32], log: 
     Ok(m)
 }
 
-pub fn publish(p: &Paths, t: &Transport, o: &Options, log: &mut dyn FnMut(&str)) -> Result<Release> {
+fn check_names(o: &Options) -> Result<()> {
     if !manifest::valid_app(&o.app) { return Err(Error::Failed(format!("\"{}\" isn't an app id (letters and digits, e.g. Video).", o.app))); }
     if !version::valid(&o.version) { return Err(Error::Failed(format!("\"{}\" isn't a version like 1.0.1.", o.version))); }
     if !manifest::valid_channel(&o.channel) { return Err(Error::Failed("The channel is stable or beta.".into())); }
+    Ok(())
+}
 
-    // two publishes at once would each write a list without the other's app
+/// Two publishes at once would each write a list without the other's app.
+fn take_turn(p: &Paths, log: &mut dyn FnMut(&str)) -> Result<std::fs::File> {
     std::fs::create_dir_all(p.publish())?;
     let turn = std::fs::File::create(p.publish().join("publishing.lock"))?;
     if turn.try_lock().is_err() { log("Waiting for another publish to finish…"); turn.lock()?; }
+    Ok(turn)
+}
 
+/// The app's own files (where they are, and their release path), checked, and the list entry for them.
+pub(crate) fn release_of(p: &Paths, o: &Options, log: &mut dyn FnMut(&str)) -> Result<(Vec<(PathBuf, String)>, Release)> {
+    check_names(o)?;
     let files = collect(o, log)?;
     log("Checking the files for private details…");
     let check = privacy::Check::of_this_pc(p);
     check.text(&o.notes, "the release note")?;
     for (path, rel) in &files { check.file(path, rel)?; }
-
-    log("Checking the signing key…");
-    let seed = signing_key(p, t, matches!(t, Transport::Local(_)), o, log)?;
-    let public = manifest::public_from_seed(&seed);
-    if &public != manifest::PUBLIC_KEY && p.publish().join(KEY).exists() {
-        log("NOTE: the apps were built with a different public key, so they will ignore updates signed by this laptop");
-        log(&format!("      until they're rebuilt with {} (see HOW TO USE.md).", p.publish().join("update_public.key").display()));
-    }
 
     let mut entries = vec![];
     for (path, rel) in &files {
@@ -252,6 +255,22 @@ pub fn publish(p: &Paths, t: &Transport, o: &Options, log: &mut dyn FnMut(&str))
         dir: manifest::release_dir(&o.app, &o.version, &o.platform), notes: o.notes.clone(), published: paths::now_secs(),
         files: entries, package: o.package.clone(), version_code: o.version_code,
     };
+    Ok((files, rel))
+}
+
+/// Publish to an own server, or into a local folder.
+pub fn publish(p: &Paths, t: &Transport, o: &Options, log: &mut dyn FnMut(&str)) -> Result<Release> {
+    check_names(o)?;
+    let _turn = take_turn(p, log)?;
+    let (files, rel) = release_of(p, o, log)?;
+
+    log("Checking the signing key…");
+    let seed = signing_key(p, t, matches!(t, Transport::Local(_)), o, log)?;
+    let public = manifest::public_from_seed(&seed);
+    if &public != manifest::PUBLIC_KEY && p.publish().join(KEY).exists() {
+        log("NOTE: the apps were built with a different public key, so they will ignore updates signed by this laptop");
+        log(&format!("      until they're rebuilt with {} (see HOW TO USE.md).", p.publish().join("update_public.key").display()));
+    }
 
     log("Downloading the current update list…");
     let list = manifest::list_name(&o.platform);

@@ -174,7 +174,7 @@ fn relaunch_uninstaller(root: &std::path::Path) -> bool {
 }
 
 /// Test builds only (`--features selftest`): install / uninstall without the window.
-///   --selftest-install <root> <App,App…> [shortcuts] [shell] [code=<code>]     --selftest-uninstall <root> [wipe]
+///   --selftest-install <root> <App,App…> [shortcuts] [shell]     --selftest-uninstall <root> [wipe]
 #[cfg(feature = "selftest")]
 fn selftest(args: &[String]) -> bool {
     let p: install::Shared = Default::default();
@@ -184,7 +184,6 @@ fn selftest(args: &[String]) -> bool {
             replace_windows_taskbar: true, taskbar_autostart: true, background_updates: true,
             desktop_shortcuts: args.iter().any(|a| a == "shortcuts"),
             galaxy_shell: args.iter().any(|a| a == "shell"),
-            access_code: args.iter().find_map(|a| a.strip_prefix("code=")).unwrap_or_default().to_string(),
         }, p.clone()),
         Some("--selftest-uninstall") => install::run_uninstall(PathBuf::from(&args[1]), args.get(2).is_none(), p.clone()),
         _ => return false,

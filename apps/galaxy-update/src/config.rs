@@ -8,6 +8,9 @@ use crate::paths::{self, Paths};
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Config {
+    /// `owner/name` of the public GitHub repository whose branch `updates` holds the update lists and
+    /// files. Empty = updates come from an own server (everything below but `channel` and `auto`).
+    pub github: String,
     /// SSH server name.
     pub host: String,
     /// The same server's address on the owner's home network, tried first (3 s) so publishing and
@@ -27,8 +30,14 @@ pub struct Config {
     pub auto: bool,
 }
 
-/// Your own update server, given when building: `COSMOS_UPDATE_HOST=updates.example.com` (see INTEGRATION.md).
-/// Without it nothing is built in, and the apps only look for updates once a server is typed in.
+/// Where updates come from. `COSMOS_UPDATE_GITHUB=owner/name` names another repository when building.
+const GITHUB: &str = match (option_env!("COSMOS_UPDATE_GITHUB"), option_env!("COSMOS_UPDATE_HOST")) {
+    (Some(g), _) => g,
+    (None, None) => "DevCatLink/cosmos-suite",
+    (None, Some(_)) => "",
+};
+
+/// Your own update server instead of GitHub, given when building: `COSMOS_UPDATE_HOST=updates.example.com` (see INTEGRATION.md).
 const HOST: &str = match option_env!("COSMOS_UPDATE_HOST") { Some(h) => h, None => "" };
 
 /// Only what is public anyway can be built in: the server's name, enough to check and download. The login name, the home network address, the key file's name and
@@ -36,6 +45,7 @@ const HOST: &str = match option_env!("COSMOS_UPDATE_HOST") { Some(h) => h, None 
 impl Default for Config {
     fn default() -> Self {
         Config {
+            github: GITHUB.into(),
             host: HOST.into(),
             lan_host: String::new(),
             user: String::new(),

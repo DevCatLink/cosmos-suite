@@ -28,6 +28,7 @@ mod imp {
         if r.status == 401 {
             return if r.verified { Error::NeedsCode(r.code_sent) } else { Error::Failed("private: the access code is only sent over a fully checked connection".into()) };
         }
+        if r.status == 429 { return Error::Failed("too many downloads in a short time. Try again in a few minutes.".into()); }
         match &r.location {
             Some(l) => Error::Failed(format!("the web server answered {} for {rel} (redirect to {l})", r.status)),
             None => Error::Failed(format!("the web server answered {} for {rel}", r.status)),
@@ -69,7 +70,7 @@ mod imp {
         };
         unsafe {
             let access = if web.lan { WINHTTP_ACCESS_TYPE_NO_PROXY } else { WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY };
-            let s = H(WinHttpOpen(w!("GalaxyUpdate/1.1"), access, PCWSTR::null(), PCWSTR::null(), 0));
+            let s = H(WinHttpOpen(w!("GalaxyUpdate/1.4"), access, PCWSTR::null(), PCWSTR::null(), 0));
             if s.0.is_null() { return Err(Error::Failed("Windows' web client (WinHTTP) isn't available.".into())); }
             // home network: give up fast so the next way is tried; internet: patient (phone hotspot)
             let _ = if web.lan { WinHttpSetTimeouts(s.0, 2000, 2500, 5000, 20_000) } else { WinHttpSetTimeouts(s.0, 10_000, 10_000, 20_000, 60_000) };
@@ -98,7 +99,7 @@ mod imp {
                 let hdr: Vec<u16> = format!("Host: {h}").encode_utf16().collect();
                 let _ = WinHttpAddRequestHeaders(r.0, &hdr, WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
             }
-            let code = if web.verified() { crate::access::load(&crate::paths::Paths::system()) } else { None };
+            let code = if web.takes_code() { crate::access::load(&crate::paths::Paths::system()) } else { None };
             if let Some(code) = &code {
                 let hdr: Vec<u16> = format!("Authorization: {}", code.authorization()).encode_utf16().collect();
                 WinHttpAddRequestHeaders(r.0, &hdr, WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE).map_err(|e| net_error(&e, host))?;

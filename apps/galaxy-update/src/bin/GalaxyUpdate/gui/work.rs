@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use galaxy_update::lifecycle::{self, Restart};
 use galaxy_update::manifest::{self, Manifest, Release};
 use galaxy_update::paths::{self, Paths};
-use galaxy_update::sideload;
+use galaxy_update::{sideload, signing};
 use galaxy_update::status::StatusApp;
 use galaxy_update::suite::{self, Status};
 use galaxy_update::transport::{self, Transport};
@@ -100,6 +100,8 @@ pub struct Shared {
     pub self_updated: Option<String>,
     /// Plain-language results to show briefly ("Cosmos Video 1.2.0 is installed.").
     pub notices: Vec<(bool, String)>,
+    /// Lists on GitHub that wait for this PC's signature (only on the PC with the key).
+    pub waiting: Vec<signing::Waiting>,
     pub w: WingetState,
     pub waker: Option<Waker>,
 }
@@ -157,7 +159,7 @@ pub fn spawn_winget(sh: Sh, p: Paths) -> Sender<WJob> {
 /// Always in this order: remembering "internet worked last time" would never try home again.
 pub fn candidates(cfg: &Config) -> Vec<(Transport, &'static str)> {
     let mut v: Vec<(Transport, &'static str)> = transport::web_candidates(cfg).into_iter().map(|w| { let via = w.via(); (Transport::Web(w), via) }).collect();
-    if let Ok(t) = Transport::from_config(cfg) { v.push((t, "SSH")); }
+    if cfg.github.trim().is_empty() && let Ok(t) = Transport::from_config(cfg) { v.push((t, "SSH")); }
     v
 }
 
@@ -280,11 +282,18 @@ impl Ctx {
                 }
                 Err(Error::BadSignature) => {
                     s.signature_failed = true; s.checked = false; s.manifest = None; s.transport = None;
-                    let e = "Signature check failed: the update list on the server isn't signed with your Cosmos Suite key, so nothing from it is installed.".to_string();
+                    let e = "Signature check failed: the update list isn't signed with your Cosmos Suite key, so nothing from it is installed.".to_string();
                     s.check_error = Some(e.clone());
                     error = Some(e);
                 }
                 Err(e) => { s.check_error = Some(e.to_string()); error = Some(e.to_string()); }
+            }
+        }
+        let cfg = Config::load_from(&self.p);
+        if let Some(web) = transport::web_candidates(&cfg).into_iter().find(|w| w.github()) {
+            match signing::waiting(&self.p, &web, &cfg.channel) {
+                Ok(w) => self.sh.lock().unwrap().waiting = w,
+                Err(e) => paths::log(&self.p, &format!("updates to sign: {e}")),
             }
         }
         let m = self.sh.lock().unwrap().manifest.clone();

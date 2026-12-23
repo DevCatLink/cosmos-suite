@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn main() {
-    for v in ["COSMOS_UPDATE_HOST", "COSMOS_UPDATE_KEY"] { println!("cargo:rerun-if-env-changed={v}"); }
+    for v in ["COSMOS_UPDATE_GITHUB", "COSMOS_UPDATE_HOST", "COSMOS_UPDATE_KEY"] { println!("cargo:rerun-if-env-changed={v}"); }
     let key = std::env::var("COSMOS_UPDATE_KEY").ok().filter(|k| !k.is_empty()).unwrap_or_else(|| "keys/update_public.key".into());
     println!("cargo:rerun-if-changed={key}");
     let bytes = std::fs::read(&key).unwrap_or_else(|e| panic!("update key {key}: {e}"));

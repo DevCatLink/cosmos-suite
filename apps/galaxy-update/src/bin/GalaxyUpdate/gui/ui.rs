@@ -51,6 +51,7 @@ fn content(ui: &mut Ui, app: &mut App) {
     ui.horizontal(|ui| { ui.add_space(8.0); ui.label(bold("Cosmos Update", 28.0)); });
     ui.add_space(16.0);
     header(ui, app);
+    waiting_card(ui, app);
     section(ui, "Cosmos Suite");
     galaxy_list(ui, app);
     other_section(ui, app);
@@ -129,6 +130,38 @@ fn header(ui: &mut Ui, app: &mut App) {
     });
 }
 
+/// Only on the PC with the signing key: what waits on GitHub until it's signed.
+fn waiting_card(ui: &mut Ui, app: &mut App) {
+    let waiting = app.sh.lock().unwrap().waiting.clone();
+    if waiting.is_empty() { return; }
+    section(ui, "For you to sign");
+    let mut sign = false;
+    card(ui, GROUP_R, |ui| {
+        ui.add_space(4.0);
+        ui.add(egui::Label::new(muted("These updates are on GitHub. Your PCs get them once you have signed them with the key on this PC.")).wrap());
+        for w in &waiting {
+            ui.add_space(8.0);
+            ui.label(bold(if w.platform.ends_with("x64") { "Desktop PC (x64)" } else { "Laptop (ARM64)" }, 14.5));
+            let line = |c: &galaxy_update::signing::Change| match (&c.from, &c.to) {
+                (Some(a), Some(b)) => format!("{} {a} → {b}", c.name),
+                (None, Some(b)) => format!("{} {b}", c.name),
+                _ => format!("{} is no longer offered", c.name),
+            };
+            ui.add(egui::Label::new(RichText::new(w.changes.iter().map(line).collect::<Vec<_>>().join(", ")).size(13.5)).wrap());
+        }
+        ui.add_space(12.0);
+        ui.horizontal_wrapped(|ui| {
+            sign = pill(ui, "Sign and copy", true, true).clicked();
+            ui.label(muted("Check number"));
+            ui.label(RichText::new(galaxy_update::signing::check_number(&waiting)).monospace().size(14.0).color(ACCENT_TEXT));
+        });
+        ui.add_space(4.0);
+        ui.add(egui::Label::new(muted("Sign only if this is the number you were given.")).wrap());
+        ui.add_space(4.0);
+    });
+    if sign { app.sign_waiting(ui.ctx()); }
+}
+
 // ---------------------------------------------------------------- Cosmos Studio list
 
 fn galaxy_list(ui: &mut Ui, app: &mut App) {
@@ -189,7 +222,7 @@ fn version_line(r: &Row) -> String {
             (None, Some(s)) => format!("{cur} → new build, copied {} · side-loaded", galaxy_update::controller::ago(s.modified)),
             _ => cur,
         },
-        Status::NotInstalled { available: Some(v) } => format!("{v} on the server"),
+        Status::NotInstalled { available: Some(v) } => format!("{v} available"),
         Status::NotInstalled { available: None } => String::new(),
         _ => cur,
     };
@@ -276,7 +309,7 @@ fn row_menu(ui: &mut Ui, app: &mut App, r: &Row, busy: bool) {
             app.ask_rollback(r);
             ui.close();
         }
-        if let (Status::NewerThanServer { server }, Some(v)) = (&r.status, &r.installed) {
+        if !app.github && let (Status::NewerThanServer { server }, Some(v)) = (&r.status, &r.installed) {
             let b = egui::Button::new(format!("{}  Publish {v} to the server", ic::UPLOAD));
             if ui.add(b).on_hover_text(format!("The server has {server}. Copies the command to run in Terminal, in the GalaxyUpdate folder.")).clicked() {
                 let cmd = format!(".\\GalaxyUpdate --publish \"{}\" --app {} --version {v}", r.dir().display(), r.app);
@@ -429,6 +462,7 @@ fn settings(ui: &mut Ui, app: &mut App) {
             "So Windows search and other launchers find them (Start menu folder \"Cosmos Suite\", only for you).") {
             let on = !app.start_menu; app.set_start_menu(on);
         }
+        if app.github { return; }
         divider(ui);
         ui.horizontal(|ui| {
             ui.set_min_height(56.0);
@@ -478,7 +512,7 @@ fn dialogs(ctx: &egui::Context, app: &mut App) {
         let m = egui::Modal::new(egui::Id::unique("connection")).frame(dialog_frame()).show(ctx, |ui| {
             ui.set_width(560.0);
             ui.add(egui::Label::new(bold("Connection details", 19.0)).wrap());
-            ui.add(egui::Label::new(muted("The ways to your server tried in the last check, in order. Whatever answers, the update list must carry your signature.")).wrap());
+            ui.add(egui::Label::new(muted("Where the last check looked, in order. Whatever answers, the update list must carry your signature.")).wrap());
             ui.add_space(8.0);
             if tried.is_empty() { ui.label(muted("No check yet.")); }
             for a in &tried {

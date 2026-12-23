@@ -41,14 +41,39 @@ pub struct Web {
     pub resolve: Option<String>,
 }
 
+/// The branch with the published updates, and where GitHub hands out the files of a public repository.
+pub const GITHUB_BRANCH: &str = "updates";
+const GITHUB_RAW: &str = "https://raw.githubusercontent.com/";
+
+/// `owner/name`, plain characters only.
+pub fn valid_repository(r: &str) -> bool {
+    let part = |s: &str| !s.is_empty() && s.len() <= 100 && !s.starts_with(['.', '-']) && s.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
+    r.split_once('/').is_some_and(|(owner, name)| part(owner) && part(name))
+}
+
+/// The list and its signature in one file, for GitHub: its servers keep files for some minutes, so two
+/// files fetched one after the other may not belong together. First line = signature, rest = the list.
+pub fn signed_name(list: &str) -> String { format!("{list}.signed") }
+pub fn join_signed(list: &[u8], sig: &str) -> Vec<u8> { [sig.trim().as_bytes(), b"\n", list].concat() }
+pub fn split_signed(b: &[u8]) -> Result<(Vec<u8>, String)> {
+    let at = b.iter().position(|c| *c == b'\n').ok_or(Error::BadSignature)?;
+    Ok((b[at + 1..].to_vec(), String::from_utf8_lossy(&b[..at]).trim().to_string()))
+}
+
 #[derive(Clone, Debug)]
 pub enum Transport { Ssh(Ssh), Local(PathBuf), Web(Web) }
 
-/// The web addresses to try, best first (a public name often doesn't loop back inside its own network):
+/// The web addresses to try. GitHub is the only one if it's the source; otherwise the own server's,
+/// best first (a public name often doesn't loop back inside its own network):
 /// 1. the public name over HTTPS, connected to the home address (right certificate, right site,
 ///    full certificate checks); 2. the home address over HTTPS with the name as `Host:`;
 /// 3. the same over plain HTTP; 4. the public HTTPS address over the internet.
 pub fn web_candidates(c: &Config) -> Vec<Web> {
+    let repo = c.github.trim();
+    if !repo.is_empty() {
+        if !valid_repository(repo) { return vec![]; }
+        return vec![Web { base: format!("{GITHUB_RAW}{repo}/{GITHUB_BRANCH}/"), host_header: None, lan: false, resolve: None }];
+    }
     let base = c.https_base.trim();
     let Some(rest) = base.strip_prefix("https://") else { return vec![] };
     let (host, path) = match rest.split_once('/') { Some((h, p)) => (h, format!("/{}", p.trim_end_matches('/'))), None => (rest, String::new()) };
@@ -73,11 +98,14 @@ impl Web {
         if !valid_rel_path(rel) { return Err(Error::Unsafe(format!("\"{rel}\" isn't a plain relative path"))); }
         Ok(format!("{}{}", self.base, rel.replace(' ', "%20")))
     }
+    pub fn github(&self) -> bool { self.base.starts_with(GITHUB_RAW) }
     /// The certificate is fully checked against the server's real name on this way (so the access
     /// code may be sent): HTTPS, and not at a bare home address.
     pub fn verified(&self) -> bool { self.base.starts_with("https://") && (!self.lan || self.resolve.is_some()) }
-    /// For messages: "home network" / "internet".
-    pub fn via(&self) -> &'static str { if self.lan { "home network" } else { "internet" } }
+    /// The access code belongs to the own server and goes nowhere else.
+    pub fn takes_code(&self) -> bool { self.verified() && !self.github() }
+    /// For messages: "GitHub" / "home network" / "internet".
+    pub fn via(&self) -> &'static str { if self.github() { "GitHub" } else if self.lan { "home network" } else { "internet" } }
     /// For "Connection details": `https://updates.example.com/galaxy-studio/ at <home address>`.
     pub fn describe(&self) -> String {
         match (&self.resolve, &self.host_header) {
@@ -332,6 +360,7 @@ impl Transport {
                 if !mp.exists() { return Ok(None); }
                 Ok(Some((std::fs::read(mp)?, std::fs::read_to_string(sp).unwrap_or_default())))
             }
+            Transport::Web(w) if w.github() => crate::web::get(w, &signed_name(&m), 16 << 20)?.map(|b| split_signed(&b)).transpose(),
             Transport::Web(w) => {
                 // a 404 at the home address may just be another site there: let the caller try the next way
                 let Some(bytes) = crate::web::get(w, &m, 16 << 20)? else {
@@ -468,6 +497,7 @@ impl Transport {
             Transport::Local(root) => {
                 paths::write_atomic(&root.join(&s), sig.as_bytes())?;
                 paths::write_atomic(&root.join(&m), manifest)?;
+                paths::write_atomic(&root.join(signed_name(&m)), &join_signed(manifest, sig))?;
                 Ok(())
             }
             Transport::Web(_) => Err(read_only()),

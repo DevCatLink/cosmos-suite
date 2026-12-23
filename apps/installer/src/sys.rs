@@ -352,25 +352,6 @@ pub fn run_wait(exe: &Path, args: &[&str], timeout: Duration) -> bool {
     }
 }
 
-/// Runs a program that reads one line from its standard input. Gives its exit code, or None if it
-/// didn't start or didn't finish in time (then it's ended). For secrets: arguments can be seen by
-/// other programs, standard input can't.
-pub fn run_with_input(exe: &Path, args: &[&str], input: &str, timeout: Duration) -> Option<i32> {
-    use std::io::Write;
-    use std::process::Stdio;
-    let mut c = std::process::Command::new(exe).args(args).creation_flags(CREATE_NO_WINDOW).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok()?;
-    // (dropping stdin closes it, so a program that reads to the end gets its end)
-    if let Some(mut i) = c.stdin.take() { let _ = i.write_all(input.as_bytes()).and_then(|_| i.write_all(b"\r\n")); }
-    let t = Instant::now();
-    loop {
-        match c.try_wait() {
-            Ok(Some(s)) => return s.code(),
-            Ok(None) if t.elapsed() < timeout => std::thread::sleep(Duration::from_millis(50)),
-            _ => { let _ = c.kill(); let _ = c.wait(); return None; }
-        }
-    }
-}
-
 pub fn launch(exe: &Path, args: &[&str]) {
     let mut c = std::process::Command::new(exe);
     c.args(args);

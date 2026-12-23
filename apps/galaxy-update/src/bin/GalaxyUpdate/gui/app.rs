@@ -54,6 +54,8 @@ pub struct App {
     pub show_connection: bool,
     pub access: Option<AccessDialog>,
     pub access_stored: bool,
+    /// Updates come from GitHub: no access code, no publishing to a server.
+    pub github: bool,
     /// This PC publishes, so it's the one that makes the access code.
     pub publishes: bool,
     check_started: Option<Instant>,
@@ -98,11 +100,12 @@ impl App {
         }
         let metered = sys::metered();
         let access_stored = access::load(&p).is_some();
+        let github = !Config::load_from(&p).github.trim().is_empty();
         let publishes = Transport::from_config(&Config::load_from(&p)).is_ok();
         let mut app = App {
             p, root, sh, tx, wtx, rows: vec![], rows_at: Instant::now(), rows_ms: 0.0, icons, view,
             notes_open: HashSet::new(), output_open: HashSet::new(), confirm: None, background: ops::background_on(), start_menu: settings.start_menu, toast: None,
-            metered, other_waiting: false, focused: true, restart_self: false, quit: false, show_connection: false, access: None, access_stored, publishes, check_started: None, check_ms: None,
+            metered, other_waiting: false, focused: true, restart_self: false, quit: false, show_connection: false, access: None, access_stored, github, publishes, check_started: None, check_ms: None,
         };
         app.refresh_rows();
         app.check_now();
@@ -156,6 +159,15 @@ impl App {
         if self.sh.lock().unwrap().w.checking { return; }
         self.sh.lock().unwrap().w.checking = true;
         let _ = self.wtx.send(WJob::List);
+    }
+
+    /// Sign the updates waiting on GitHub and put the signed line on the clipboard.
+    pub fn sign_waiting(&mut self, ctx: &egui::Context) {
+        let w = self.sh.lock().unwrap().waiting.clone();
+        self.toast = Some(match galaxy_update::signing::sign(&self.p, &w) {
+            Ok(line) => { ctx.copy_text(line); (true, "Signed and copied. Paste it where you got the check number (Ctrl+V).".into(), Instant::now()) }
+            Err(e) => (false, e.to_string(), Instant::now()),
+        });
     }
 
     pub fn update(&self, app: &str) { self.queue(app, Job::Update(app.into())); }

@@ -123,13 +123,13 @@ For a process that runs on another thread (Desktop), mark after it has survived 
 app_start(app: &str, version: &str)                       // main(), after non-start early exits; may hand over to --rollback and exit
 mark_started_ok(app: &str)                                 // after the first frame (Updater::frame does it)
 should_check_now(forced: bool) -> bool                     // 24 h + AC + unmetered + no gaming.flag (+ auto on)
-check(app, current_version) -> Result<Option<Release>>     // signed manifest: ssh with a key, https without
+check(app, current_version) -> Result<Option<Release>>     // signed manifest from GitHub (or an own server)
 download(&Release, |done, total| ..) -> Result<PathBuf>    // into Updates\<App>\<version>\, SHA-256 per file, resumable
 staged(app) -> Option<Release>                             // newest complete download
 update_ready(app, current_version) -> Option<Release>      // staged and newer than what runs
 spawn_apply(app, restart: bool, restart_args: &[String]) -> bool
 spawn_rollback(app) -> bool
-Config::load()/save()                                      // update.json (host, lan_host, user, port, folder, key_file, https_base, channel, auto); private fields are empty by default
+Config::load()/save()                                      // update.json (github, host, lan_host, user, port, folder, key_file, https_base, channel, auto); private fields are empty by default
 ui::Updater::{new, frame, chip, settings_card, on_exit, cancel_exit, ready, exit_intent, controller}   // feature "egui"
 Controller::{new, set_waker, tick, ready, helper, can_roll_back, busy, status_line, checked_text, check_now,
              set_auto, set_channel, save_config, test_connection, find_web_folder, request(Exit), cancel_exit,
@@ -137,8 +137,8 @@ Controller::{new, set_waker, tick, ready, helper, can_roll_back, busy, status_li
 ```
 
 ## Your own update server
-Nothing is built in: without the two settings below, the apps have no server and never look for updates.
-`keys/update_public.key` in this folder is only a placeholder, and nobody has the private half of it.
+The apps read GitHub (docs/UPDATES.md). To use a web server of your own instead, build with its name and your key.
+`keys/update_public.key` in this folder belongs to this repository's updates; only its owner has the private half.
 
 1. Run `GalaxyUpdate --publish … --local-root <empty folder>` once. It makes your signing key in
    `%LOCALAPPDATA%\GalaxyStudio\Publish\` and an `update_public.key` beside it. Back the key up and never share it.

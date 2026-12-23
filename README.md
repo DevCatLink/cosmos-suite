@@ -27,7 +27,7 @@ and use little memory. Some of them also have an Android companion app.
 | Cosmos Settings | Windows and Cosmos settings in one place | `GalaxySettings.exe` |
 | Cosmos Tasks | Task manager | `GalaxyTasks.exe` |
 | Cosmos Move | Moves files, settings and programs to a new laptop | `GalaxyMove.exe` |
-| Cosmos Update | Installs new versions from an update server of your own | `GalaxyUpdate.exe` |
+| Cosmos Update | Installs new versions of all apps from this repository | `GalaxyUpdate.exe` |
 
 The suite used to be called Galaxy Suite. Programs, folders and settings keep their old technical names, so
 installed copies and paired phones keep working: see [docs/NAMES.md](docs/NAMES.md).
@@ -50,8 +50,9 @@ there, or you can build the programs yourself.
 
 ## Updates
 
-No update server is built in, so the apps don't look for updates until you give them one. How to run your own is
-described in [apps/galaxy-update/INTEGRATION.md](apps/galaxy-update/INTEGRATION.md#your-own-update-server).
+Cosmos Update looks for new versions in the branch `updates` of this repository and installs what you choose. The
+apps only accept updates signed with the suite's own key. How that works, and how to use a repository or server of
+your own: [docs/UPDATES.md](docs/UPDATES.md).
 
 ## Build it yourself
 

@@ -28,7 +28,6 @@ pub struct Setup {
     background_updates: bool,
     desktop_shortcuts: bool,
     galaxy_shell: bool,
-    access_code: String,
     keep_data: bool,
     launch_taskbar: bool,
     open_update: bool,
@@ -65,7 +64,6 @@ impl Setup {
             desktop_shortcuts: install::last_option("DesktopShortcuts", false),
             // on for a new install (the owner's choice); later whatever is set now, also when it was changed in the taskbar
             galaxy_shell: shell_now,
-            access_code: String::new(),
             keep_data: true, launch_taskbar: true, open_update: false, work: None, pc: sys::this_pc(), quit: false, start_uninstall: None,
         }
     }
@@ -85,7 +83,6 @@ impl Setup {
             background_updates: self.background_updates,
             desktop_shortcuts: self.desktop_shortcuts,
             galaxy_shell: self.galaxy_shell,
-            access_code: self.access_code.clone(),
         }
     }
 
@@ -272,7 +269,7 @@ fn welcome(ui: &mut Ui, s: &mut Setup) {
     });
     ui.add_space(12.0);
     card(ui, |ui| {
-        ui.add(egui::Label::new(muted("Installs for you only (no administrator needed). Nothing is sent anywhere; updates only come from a server you set up yourself.")).wrap());
+        ui.add(egui::Label::new(muted("Installs for you only (no administrator needed). Nothing is sent anywhere; updates come from GitHub.")).wrap());
     });
 }
 
@@ -383,17 +380,7 @@ fn options(ui: &mut Ui, s: &mut Setup) {
     });
     section(ui, "Updates and shortcuts");
     card(ui, |ui| {
-        switch_row(ui, "Check for updates in the background", "Once a day from your server, only on an unmetered connection.", &mut s.background_updates, true);
-        divider(ui);
-        ui.add_space(4.0);
-        ui.label(RichText::new("Access code for updates (optional)").size(15.0));
-        ui.add(egui::Label::new(muted("Your downloads are private. Copy the code from Cosmos Update on your laptop, or enter it later in Cosmos Update on this PC.")).wrap());
-        ui.add_space(4.0);
-        ui.add(egui::TextEdit::singleline(&mut s.access_code).password(true).hint_text("Paste the code").desired_width(ui.available_width()).min_size(vec2(0.0, 36.0)).align(egui::Align2::LEFT_CENTER));
-        if !s.access_code.trim().is_empty() && !install::looks_like_code(&s.access_code) {
-            ui.add(egui::Label::new(RichText::new("This doesn't look complete: the code has 25 letters and digits.").size(13.0).color(WARN)).wrap());
-        }
-        ui.add_space(4.0);
+        switch_row(ui, "Check for updates in the background", "Once a day from GitHub, only on an unmetered connection.", &mut s.background_updates, true);
         divider(ui);
         switch_row(ui, "Desktop shortcuts", "Icons for the apps on the desktop.", &mut s.desktop_shortcuts, true);
     });
@@ -437,7 +424,7 @@ fn done(ui: &mut Ui, s: &mut Setup) {
                     let tb = s.chose("Taskbar");
                     switch_row(ui, "Start Cosmos Taskbar now", "", &mut s.launch_taskbar, tb);
                     divider(ui);
-                    switch_row(ui, "Open Cosmos Update", "See which apps have updates on your server.", &mut s.open_update, true);
+                    switch_row(ui, "Open Cosmos Update", "See which apps have updates.", &mut s.open_update, true);
                 });
             }
         }

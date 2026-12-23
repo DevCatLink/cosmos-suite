@@ -130,7 +130,7 @@ impl Status {
         match self {
             Status::Unknown => "Not checked yet".into(),
             Status::UpToDate => "Up to date".into(),
-            Status::NewerThanServer { .. } => "Up to date (newer than server)".into(),
+            Status::NewerThanServer { .. } => "Up to date (newer than published)".into(),
             Status::UpdateAvailable { .. } => "Update available".into(),
             Status::Downloaded { .. } if restart_installs => "Downloaded – installs on restart".into(),
             Status::Downloaded { .. } => "Downloaded".into(),

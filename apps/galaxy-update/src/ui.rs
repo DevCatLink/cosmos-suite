@@ -134,6 +134,7 @@ impl Updater {
                     ui.end_row();
                     c
                 }
+                changed |= row(ui, "GitHub repository", &mut cfg.github, "owner/name; empty = your own server below");
                 changed |= row(ui, "Server", &mut cfg.host, "updates.example.com");
                 changed |= row(ui, "At home (tried first)", &mut cfg.lan_host, "optional: home network address");
                 changed |= row(ui, "User", &mut cfg.user, "only for publishing");

@@ -24,6 +24,8 @@ struct Last { at: u64 }
 /// After a failed check: look for the server at home and keep its address in update.json.
 /// True = found, check again. `asked` = the user pressed "Check now".
 pub fn learn(p: &Paths, e: &Error, asked: bool) -> bool {
+    // GitHub isn't in the home network
+    if !Config::load_from(p).github.trim().is_empty() { return false; }
     // the server answered, just not with a list we take: its address isn't the problem
     if matches!(e, Error::BadSignature | Error::BadManifest(_) | Error::NeedsCode(_) | Error::Unsafe(_)) { return false; }
     let file = p.updates().join("home-search.json");

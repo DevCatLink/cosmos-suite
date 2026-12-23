@@ -1,4 +1,4 @@
-//! Cosmos Update: signed auto-updates for every Cosmos Studio app from the owner's own server.
+//! Cosmos Update: signed auto-updates for every Cosmos Suite app, from GitHub or an own server.
 //!
 //! App integration (see INTEGRATION.md):
 //! ```ignore
@@ -7,7 +7,8 @@
 //! // UI: galaxy_update::ui::Updater (feature "egui") — chip + settings card + install on exit;
 //! // other toolkits: galaxy_update::Controller (state_json / handle / on_exit)
 //! ```
-//! Updates come over SSH (Windows' OpenSSH + the owner's key file, never read by us) from
+//! Updates come from the branch `updates` of a public GitHub repository, or from an own server over HTTPS or
+//! SSH (Windows' OpenSSH + the owner's key file, never read by us):
 //! `<folder>/<channel>/manifest.json` (+ Ed25519 `.sig`) and `<folder>/<channel>/<App>/<version>/…`.
 
 pub mod access;
@@ -25,6 +26,7 @@ pub mod privacy;
 pub mod publish;
 pub mod rules;
 pub mod sideload;
+pub mod signing;
 pub mod stage;
 pub mod status;
 pub mod suite;
@@ -52,15 +54,17 @@ pub fn fetch_manifest(cfg: &Config) -> Result<Option<Manifest>> { connect(cfg).m
 /// This PC has no key, or no publishing settings at all: it reads the server over HTTPS.
 fn https_only(e: &Error) -> bool { matches!(e, Error::KeyMissing(_) | Error::NotSetUp(_)) }
 
-/// The update list and the connection that delivered it. SSH when the publishing settings and the
+/// The update list and the connection that delivered it. From GitHub, or from an own server: SSH when the publishing settings and the
 /// key are on this PC (the laptop); any other PC (the desktop, which never publishes) reads the
 /// same folder over HTTPS instead: home address first if one is set, then the internet.
 pub fn connect(cfg: &Config) -> Result<(Option<Manifest>, Transport)> {
+    let web = || {
+        let web = transport::web_candidates(cfg).into_iter().map(|w| { let via = w.via(); (Transport::Web(w), via) }).collect();
+        fetch_first(web, &cfg.channel, manifest::PUBLIC_KEY).map(|(m, t, _)| (m, t))
+    };
+    if !cfg.github.trim().is_empty() { return web(); }
     match Transport::from_config(cfg) {
-        Err(e) if https_only(&e) => {
-            let web = transport::web_candidates(cfg).into_iter().map(|w| { let via = w.via(); (Transport::Web(w), via) }).collect();
-            fetch_first(web, &cfg.channel, manifest::PUBLIC_KEY).map(|(m, t, _)| (m, t))
-        }
+        Err(e) if https_only(&e) => web(),
         Err(e) => Err(e),
         Ok(t) => fetch_manifest_with(&t, &cfg.channel).map(|m| (m, t)),
     }
@@ -98,7 +102,7 @@ pub fn fetch_first(candidates: Vec<(Transport, &'static str)>, channel: &str, pu
 
 /// `fetch_first`, telling `attempt(way, outcome)` how each way went ("ok", or the error), in order.
 pub fn fetch_first_logged(candidates: Vec<(Transport, &'static str)>, channel: &str, public: &[u8; 32], attempt: &mut dyn FnMut(&Transport, &str)) -> Result<(Option<Manifest>, Transport, &'static str)> {
-    let mut last = Error::Failed("No update server is set up. You can add your own under Server settings.".into());
+    let mut last = Error::Failed("No update source is set up. Check Server settings: the GitHub repository looks like owner/name.".into());
     let mut bad_signature = false;
     let mut needs_code = None;
     // the home address didn't answer at all (away from home): don't try its other ways
@@ -153,10 +157,12 @@ pub fn check(app: &str, current_version: &str) -> Result<Option<Release>> {
 pub fn download(release: &Release, mut progress: impl FnMut(u64, u64)) -> Result<std::path::PathBuf> {
     let p = Paths::system();
     let cfg = Config::load_from(&p);
-    let t = match Transport::from_config(&cfg) {
-        Err(e) if https_only(&e) => connect(&cfg)?.1,
-        r => r?,
-    };
+    let t = if cfg.github.trim().is_empty() {
+        match Transport::from_config(&cfg) {
+            Err(e) if https_only(&e) => connect(&cfg)?.1,
+            r => r?,
+        }
+    } else { connect(&cfg)?.1 };
     let r = stage::download_with(&p, &t, &cfg.channel, release, &mut progress);
     if r.is_ok() { stage::write_ready(&p); }
     r

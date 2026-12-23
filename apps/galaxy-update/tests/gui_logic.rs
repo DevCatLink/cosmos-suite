@@ -137,7 +137,7 @@ fn row_status() {
     assert_eq!(suite::status(&RowInput { release: Some(&old), installed: Some("1.1.0"), ..base }), Status::UpToDate);
     let older = release("Video", "1.0.0", "");
     assert_eq!(suite::status(&RowInput { release: Some(&older), ..base }), Status::NewerThanServer { server: "1.0.0".into() }, "never a downgrade");
-    assert_eq!(Status::NewerThanServer { server: "1.0.0".into() }.label(true), "Up to date (newer than server)");
+    assert_eq!(Status::NewerThanServer { server: "1.0.0".into() }.label(true), "Up to date (newer than published)");
     assert!(!Status::NewerThanServer { server: "1".into() }.actionable());
     assert_eq!(suite::status(&RowInput { release: Some(&rel), staged: Some(&rel), ..base }), Status::Downloaded { version: "1.2.0".into() });
     let skipped = vec!["1.2.0".to_string()];
@@ -250,10 +250,20 @@ fn sideload_unknown_version_and_first_install() {
 
 #[test]
 fn web_addresses() {
-    // no server built in (unless COSMOS_UPDATE_HOST was set for the build): nothing is tried
-    if option_env!("COSMOS_UPDATE_HOST").is_none() { assert!(transport::web_candidates(&Config::default()).is_empty()); }
+    // GitHub is the source unless another one is set, also for an update.json from before 1.4.0
+    let p = Paths::at(tmp("old-config"));
+    std::fs::create_dir_all(&p.root).unwrap();
+    std::fs::write(p.config(), br#"{"host":"h.example","lan_host":"192.0.2.10","https_base":"https://h.example/galaxy-studio/","folder":"/srv/galaxy-studio","key_file":"k","channel":"stable","auto":true}"#).unwrap();
+    let old = Config::load_from(&p);
+    if option_env!("COSMOS_UPDATE_HOST").is_none() && option_env!("COSMOS_UPDATE_GITHUB").is_none() {
+        let v = transport::web_candidates(&old);
+        assert_eq!(v.iter().map(|w| w.base.as_str()).collect::<Vec<_>>(), ["https://raw.githubusercontent.com/DevCatLink/cosmos-suite/updates/"]);
+        assert_eq!((v[0].via(), v[0].takes_code()), ("GitHub", false), "the access code never goes to GitHub");
+        assert_eq!(v[0].url("stable/Files/1.0.0-x64/HOW TO USE.md").unwrap(), "https://raw.githubusercontent.com/DevCatLink/cosmos-suite/updates/stable/Files/1.0.0-x64/HOW%20TO%20USE.md");
+    }
+    for bad in ["x", "a/b/c", "../x", "a/..", "a b/c", "a/", "-a/b", "a/b?x"] { assert!(transport::web_candidates(&Config { github: bad.into(), ..Config::default() }).is_empty(), "{bad}"); }
     // without a home address only the public one is tried
-    let mine = || Config { host: "updates.example.com".into(), https_base: "https://updates.example.com/galaxy-studio/".into(), ..Config::default() };
+    let mine = || Config { github: String::new(), host: "updates.example.com".into(), https_base: "https://updates.example.com/galaxy-studio/".into(), ..Config::default() };
     let public = transport::web_candidates(&mine());
     assert!(public.len() == 1 && !public[0].lan && public[0].base == "https://updates.example.com/galaxy-studio/");
     let c = Config { lan_host: "192.0.2.10".into(), ..mine() };

@@ -28,8 +28,14 @@ source for the programs in the downloads is this repository at the commit named 
 | Virtual Display Driver (`apps/display/windows/assets/vdd`) | MIT | `LICENSE.txt` there |
 | llama.cpp (in the engine of Cosmos AI) | MIT | `apps/chat/LICENSES.txt` |
 | GenieX header (`apps/chat/engine/npu/geniex.h`) | BSD-3-Clause | `geniex-LICENSE.txt` there |
+| rawloader, a library in Cosmos Photo | LGPL 2.1: you may change it and rebuild Cosmos Photo from this source for that | in `THIRD-PARTY-LICENSES.txt` of the program |
 | WebView2 loader (`WebView2Loader.dll`) | Microsoft's WebView2 SDK licence (BSD style) | `docs/licences/webview2.txt` |
 | libunwind (`libunwind.dll` beside the programs) | Apache 2.0 with LLVM exception | `docs/licences/llvm.txt` |
 
 The Rust libraries come from crates.io under their own licences, mostly MIT or Apache 2.0. Each app's `Cargo.lock`
-lists them.
+lists them. `tools/third_party.py` writes their licence texts to `THIRD-PARTY-LICENSES.txt` beside each program.
+
+## Names
+
+Cosmos Suite is a private project. It isn't made, supported or approved by Samsung, Microsoft, Google, Spotify, Discord,
+WhatsApp or any other company whose products it works with. Their names and logos belong to them.

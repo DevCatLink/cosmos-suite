@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cosmos Suite: fast native apps for Windows 11</title>
+<meta name="description" content="23 fast, free apps for Windows 11 that share one look: files, photos, video, mail, taskbar and more. Written in Rust, for x64 PCs and ARM64 laptops.">
+<meta property="og:title" content="Cosmos Suite">
+<meta property="og:description" content="23 fast, free apps for Windows 11 that share one look. Written in Rust, for x64 and ARM64.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://devcatlink.github.io/cosmos-suite/img/social.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="icons/desktop.png">
+<link rel="preload" href="fonts/selawksb.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <a class="brand" href="#top"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="8" fill="#ffb33e"/><path d="M16 8a8 8 0 0 1 0 16 11 11 0 0 0 0-16z" fill="#c9762a"/><ellipse cx="16" cy="16" rx="15" ry="4.6" transform="rotate(-20 16 16)" fill="none" stroke="#fff" stroke-width="1.8" stroke-dasharray="33 13.5 60" stroke-dashoffset="-2"/></svg>Cosmos Suite</a>
+  <nav aria-label="Main"><a href="#apps">Apps</a><a href="#all">All 23</a><a href="#download">Download</a><a href="https://github.com/DevCatLink/cosmos-suite">GitHub</a></nav>
+</header>
+<main id="main">
+<section class="hero" id="top">
+  <div class="words">
+    <h1>23 fast apps for Windows&nbsp;11 that belong together</h1>
+    <p>Files, photos, video, mail, even the taskbar: one look and one feel, written from scratch in Rust. Free and open source, for x64 PCs and Snapdragon laptops.</p>
+    <p class="cta"><a class="btn" href="#download">Download</a><a class="btn quiet" href="https://github.com/DevCatLink/cosmos-suite">Source code</a></p>
+  </div>
+  <figure class="screen"><img src="img/desktop.webp" width="1920" height="1080" alt="A Windows desktop with Cosmos widgets for clock, weather and notes, the Cosmos Taskbar along the bottom and its Control Center open" fetchpriority="high"></figure>
+</section>
+
+<div id="apps"></div>
+<!--B-->
+<section class="app" style="--c:#ffb33e">
+  <div class="t"><img class="ic" src="icons/files.png" width="64" height="64" alt=""><h2>Files</h2><p><b>A file explorer that keeps up.</b> Tabs, two panes side by side and a preview on the right. Typing in the search box filters the folder at once; Enter searches everything below it.</p><ul><li>Opens ZIP, RAR, 7z and TAR like folders</li><li>Renames many files in one go, with undo</li><li>Shows folder sizes in the preview</li></ul></div>
+  <figure><img src="img/files.webp" width="1440" height="860" alt="Cosmos Files showing a folder of pictures with a preview pane" loading="lazy"></figure>
+</section>
+<section class="app flip" style="--c:#f55d70">
+  <div class="t"><img class="ic" src="icons/gallery.png" width="64" height="64" alt=""><h2>Gallery</h2><p><b>Every photo on the PC, in one place.</b> Gallery finds the pictures and videos on all your drives and leaves out the icons and caches of other programs. After the first scan it only looks at what changed.</p><ul><li>Favourites, albums and folders</li><li>Search by camera, place or date</li><li>One click to edit in Photo or Studio</li></ul></div>
+  <figure><img src="img/gallery.webp" width="1440" height="860" alt="Cosmos Gallery with photos sorted by day" loading="lazy"></figure>
+</section>
+<section class="app" style="--c:#9474ff">
+  <div class="t"><img class="ic" src="icons/video.png" width="64" height="64" alt=""><h2>Studio</h2><p><b>Cut a film, titles and all.</b> A full video editor with a timeline, titles, effects and transitions. Decoding and export run on the graphics chip.</p><ul><li>Keyframes, markers and screen effects</li><li>Exports H.264 and H.265, and AV1 if the graphics chip can</li><li>Saves by itself and offers to restore after a crash</li></ul></div>
+  <figure><img src="img/studio.webp" width="1600" height="900" alt="Cosmos Studio with a video project on the timeline" loading="lazy"></figure>
+</section>
+<section class="app flip" style="--c:#1fb196">
+  <div class="t"><img class="ic" src="icons/tasks.png" width="64" height="64" alt=""><h2>Tasks</h2><p><b>See what your PC is doing.</b> Processes, performance, startup apps and services, as you know them from Task Manager, in black and blue.</p><ul><li>Live graphs for processor, memory, disk and network</li><li>Shows what slows the PC down</li><li>Opens with Ctrl + Alt + T</li></ul></div>
+  <figure><img src="img/tasks.webp" width="1400" height="820" alt="Cosmos Tasks with the performance page" loading="lazy"></figure>
+</section>
+<section class="app" style="--c:#ff7a45">
+  <div class="t"><img class="ic" src="icons/photo.png" width="64" height="64" alt=""><h2>Photo</h2><p><b>Edit photos without touching the original.</b> Develop RAW files, retouch, mask and work in layers. Every edit is kept in a small file next to the picture, so you can always go back.</p><ul><li>RAW from many cameras, DNG, HEIC, TIFF</li><li>Curves, presets, before and after</li><li>Text and layers</li></ul></div>
+  <figure><img src="img/photo.webp" width="1600" height="900" alt="Cosmos Photo editing a picture of a planet" loading="lazy"></figure>
+</section>
+<section class="app flip" style="--c:#4636b8;--on:#fff">
+  <div class="t"><img class="ic" src="icons/motion.png" width="64" height="64" alt=""><h2>Motion</h2><p><b>Titles that move.</b> Layers, keyframes and a graph editor for animated titles and graphics. The finished clip opens straight in Studio.</p><ul><li>One-click presets such as Fade in and Pop in</li><li>Masks, mattes, blend modes and motion blur</li><li>Renders to MP4 or PNG</li></ul></div>
+  <figure><img src="img/motion.webp" width="1600" height="905" alt="Cosmos Motion animating the word Cosmos" loading="lazy"></figure>
+</section>
+<section class="app" style="--c:#ff5a4f">
+  <div class="t"><img class="ic" src="icons/mail.png" width="64" height="64" alt=""><h2>Mail</h2><p><b>All your mail, one calm inbox.</b> Gmail, Outlook, GMX, WEB.DE, iCloud, Yahoo or any other IMAP account. Passwords stay in Windows' own credential store.</p><ul><li>Conversations, flags and fast search</li><li>Undo for deleting and moving</li><li>Remote pictures stay off until you allow them</li></ul></div>
+  <figure><img src="img/mail.webp" width="1440" height="775" alt="Cosmos Mail with an open message" loading="lazy"></figure>
+</section>
+<section class="app flip tall" style="--c:#7a80ff">
+  <div class="t"><img class="ic" src="icons/write.png" width="64" height="64" alt=""><h2>Write</h2><p><b>Catches mistakes while you type.</b> Write underlines spelling and grammar mistakes in the programs you already use, in English and German. The text never leaves your PC.</p><ul><li>Explains each mistake and offers corrections</li><li>Recognises the language sentence by sentence</li><li>Never reads password boxes</li></ul></div>
+  <figure><img src="img/write.webp" width="780" height="640" alt="Cosmos Write correcting a sentence" loading="lazy"></figure>
+</section>
+<!--/B-->
+
+<section class="why">
+  <h2>What the apps have in common</h2>
+  <dl>
+    <div><dt>Native, not a web page</dt><dd>The apps draw themselves with Direct3D. Only Cosmos AI, Messenger, Lounge and the player in Music show a website, because that is what they are for.</dd></div>
+    <div><dt>Quiet when idle</dt><dd>They draw a new picture only when something changes, so an open window costs next to nothing.</dd></div>
+    <div><dt>True black</dt><dd>Dark cards on a black background, easy on the eyes and on OLED screens. Each app keeps its own colour.</dd></div>
+    <div><dt>Your data stays with you</dt><dd>No account, no ads. Photo search, grammar checking and the writing helper all run on your PC.</dd></div>
+  </dl>
+  <h3>Small programs</h3>
+  <p class="note">Size of the x64 program file, release 2026.12.23.3</p>
+  <ul class="sizes" id="sizes"></ul>
+</section>
+
+<section class="all" id="all">
+  <h2>All 23 apps</h2>
+  <ul id="grid"></ul>
+</section>
+
+<section class="get" id="download">
+  <h2>Download</h2>
+  <div class="cards">
+    <a href="https://github.com/DevCatLink/cosmos-suite/tree/downloads"><strong>Setup for x64</strong><span>For most PCs with an Intel or AMD processor from about 2015 on. Installs 20 apps, you choose which.</span><em>about 64 MB</em></a>
+    <a href="https://github.com/DevCatLink/cosmos-suite/tree/downloads"><strong>ZIP for x64</strong><span>All 23 apps. Unpack it anywhere and start the program you want.</span><em>about 87 MB</em></a>
+    <a href="https://github.com/DevCatLink/cosmos-suite/tree/downloads"><strong>ZIP for ARM64</strong><span>All 23 apps for laptops with a Snapdragon processor (8cx, X Plus, X Elite and newer).</span><em>about 80 MB</em></a>
+  </div>
+  <div class="know">
+    <h3>Before you install</h3>
+    <ul>
+      <li><b>This release is brand new.</b> The x64 programs were only started in Wine so far, not yet on a real Windows PC. The ARM64 programs haven't been started at all. Try it on a PC where a hiccup doesn't hurt.</li>
+      <li><b>The programs aren't signed.</b> Windows may warn you at the first start. Microsoft Defender has removed some earlier builds as <code>Bearfoos.A!ml</code>, a guess by its machine learning. It is probably a false alarm, but Microsoft hasn't confirmed that. Please leave Defender on.</li>
+      <li><b>File names start with “Galaxy”,</b> the suite's old name. <code>GalaxyFiles.exe</code> is Cosmos Files. <a href="https://github.com/DevCatLink/cosmos-suite/blob/main/docs/NAMES.md">Why that is</a></li>
+      <li><b>You can check your download</b> with the <code>SHA256SUMS.txt</code> next to it, or <a href="https://github.com/DevCatLink/cosmos-suite/blob/main/docs/BUILDING.md">build everything yourself</a>.</li>
+    </ul>
+  </div>
+</section>
+</main>
+<footer>
+  <p>Cosmos Suite is free software under the <a href="https://github.com/DevCatLink/cosmos-suite/blob/main/LICENSE">GPL v3</a>. What it uses from others keeps its own licence: <a href="https://github.com/DevCatLink/cosmos-suite/blob/main/LICENSING.md">licences</a>.</p>
+  <p>Not affiliated with Samsung, Microsoft, Anthropic, Spotify, WhatsApp, Meta, Discord or Google. All product names belong to their owners.</p>
+  <p>The screenshots show the real apps, running in Wine with sample content, so fonts and icons differ a little from Windows. Four apps (Taskbar, Desktop, Tasks and Photo) needed small changes to run there, and the desktop picture is put together from their windows. <span id="credits">The landscapes, planets and nebulae are made by code. Rocket: SpaceX (CC0). Deep field: NASA/ESA Hubble. Cat and coffee: scikit-image sample pictures (CC0).</span></p>
+</footer>
+<script src="apps.js"></script>
+</body>
+</html>

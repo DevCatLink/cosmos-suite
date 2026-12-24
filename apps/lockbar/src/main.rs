@@ -93,13 +93,18 @@ fn add(id: HSTRING) {
 #[implement(IWidgetProvider)]
 struct Provider;
 
+/// Show the widget Windows is asking for. A picture that fails is only logged: the widget itself is
+/// there all the same, and the next change tries again.
+fn asked(what: &str, id: Result<HSTRING>) -> Result<()> {
+    let id = id.inspect_err(|e| log(&format!("{what}: no id: {e}")))?;
+    log(what);
+    add(id.clone());
+    if let Err(e) = show(&id, &current_data()) { log(&format!("{what}: picture failed: {e}")); }
+    Ok(())
+}
+
 impl IWidgetProvider_Impl for Provider_Impl {
-    fn CreateWidget(&self, c: Ref<WidgetContext>) -> Result<()> {
-        let id = c.ok()?.Id()?;
-        log("widget added");
-        add(id.clone());
-        show(&id, &current_data()).inspect_err(|e| log(&format!("first picture failed: {e}")))
-    }
+    fn CreateWidget(&self, c: Ref<WidgetContext>) -> Result<()> { asked("widget added", c.ok().and_then(|c| c.Id())) }
     fn DeleteWidget(&self, id: &HSTRING, _state: &HSTRING) -> Result<()> {
         log("widget removed");
         let mut w = WIDGETS.lock().unwrap();
@@ -108,18 +113,9 @@ impl IWidgetProvider_Impl for Provider_Impl {
         Ok(())
     }
     /// The card has no buttons.
-    fn OnActionInvoked(&self, _a: Ref<WidgetActionInvokedArgs>) -> Result<()> { Ok(()) }
-    fn OnWidgetContextChanged(&self, a: Ref<WidgetContextChangedArgs>) -> Result<()> {
-        let id = a.ok()?.WidgetContext()?.Id()?;
-        add(id.clone());
-        show(&id, &current_data())
-    }
-    fn Activate(&self, c: Ref<WidgetContext>) -> Result<()> {
-        let id = c.ok()?.Id()?;
-        log("shown");
-        add(id.clone());
-        show(&id, &current_data())
-    }
+    fn OnActionInvoked(&self, _a: Ref<WidgetActionInvokedArgs>) -> Result<()> { log("action"); Ok(()) }
+    fn OnWidgetContextChanged(&self, a: Ref<WidgetContextChangedArgs>) -> Result<()> { asked("size changed", a.ok().and_then(|a| a.WidgetContext()).and_then(|c| c.Id())) }
+    fn Activate(&self, c: Ref<WidgetContext>) -> Result<()> { asked("shown", c.ok().and_then(|c| c.Id())) }
     fn Deactivate(&self, _id: &HSTRING) -> Result<()> { log("out of sight"); Ok(()) }
 }
 
@@ -130,7 +126,9 @@ impl IClassFactory_Impl for Factory_Impl {
     fn CreateInstance(&self, outer: Ref<IUnknown>, iid: *const GUID, out: *mut *mut core::ffi::c_void) -> Result<()> {
         if !outer.is_null() { return Err(CLASS_E_NOAGGREGATION.into()); }
         let p: IWidgetProvider = Provider.into();
-        unsafe { p.query(iid, out).ok() }
+        let r = unsafe { p.query(iid, out).ok() };
+        log(&match &r { Ok(()) => "Windows asks for the provider".to_string(), Err(e) => format!("Windows asks for {:?}: {e}", unsafe { *iid }) });
+        r
     }
     fn LockServer(&self, _lock: BOOL) -> Result<()> { Ok(()) }
 }

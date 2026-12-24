@@ -13,6 +13,7 @@ pub mod notes;
 pub mod photo;
 pub mod recent;
 pub mod search;
+pub mod sensors;
 pub mod sysmon;
 pub mod toggles;
 pub mod weather;

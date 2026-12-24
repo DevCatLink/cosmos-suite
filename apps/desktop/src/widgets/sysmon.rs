@@ -1,8 +1,8 @@
 //! System monitor: CPU (GetSystemTimes), RAM (GlobalMemoryStatusEx), disk C: and network
 //! throughput (GetIfTable2). Sampled every 2 s only while the widget is on screen and the desktop
-//! is not covered; nothing runs otherwise. CPU temperature is not shown: Windows only exposes it
-//! to administrators (WMI MSAcpi_ThermalZoneTemperature), and the 8cx reports no user-readable
-//! sensor.
+//! is not covered; nothing runs otherwise. GPU load and temperature (NVIDIA driver) and
+//! the CPU temperature (LibreHardwareMonitor's web server) come from widgets/sensors.rs; Windows
+//! itself only gives CPU temperatures to administrators.
 
 use std::collections::VecDeque;
 use std::time::Instant;
@@ -35,12 +35,19 @@ pub struct Monitor {
     pub down_kbs: f32,
     pub up_kbs: f32,
     disk_at: Option<Instant>,
+    sensors: super::sensors::Sensors,
+    pub gpu: VecDeque<f32>,
+    pub reading: super::sensors::Reading,
 }
 
 fn ft(t: FILETIME) -> u64 { ((t.dwHighDateTime as u64) << 32) | t.dwLowDateTime as u64 }
 
 impl Monitor {
     pub fn sample(&mut self) {
+        // last tick's sensor values (read on their own thread), then ask for the next ones
+        self.reading = self.sensors.get();
+        if let Some(l) = self.reading.gpu_load { push(&mut self.gpu, l); }
+        self.sensors.tick();
         let (mut idle, mut kern, mut user) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
         if unsafe { GetSystemTimes(Some(&mut idle), Some(&mut kern), Some(&mut user)) }.is_ok() {
             let total = ft(kern) + ft(user); // kernel time includes idle time
@@ -124,14 +131,18 @@ pub fn draw(ui: &mut Ui, r: Rect, w: &WidgetCfg, d: &Data) {
     let painter = ui.painter().clone();
     let cpu = s.cpu.back().copied().unwrap_or(0.0);
     let green = theme::GOOD;
-    let items: [(&str, String, &VecDeque<f32>, Color32); 2] = [
-        ("CPU", format!("{:.0}%", cpu * 100.0), &s.cpu, p.accent),
+    let with_temp = |pct: f32, t: Option<f32>| match t { Some(t) => format!("{:.0}%  {t:.0}°C", pct * 100.0), None => format!("{:.0}%", pct * 100.0) };
+    let mut items: Vec<(&str, String, &VecDeque<f32>, Color32)> = vec![
+        ("CPU", with_temp(cpu, s.reading.cpu_temp), &s.cpu, p.accent),
         ("RAM", format!("{:.1}/{:.0} GB", s.ram_used_gb, s.ram_total_gb), &s.ram, green),
     ];
+    // The graphics card next to them (only where its driver reports it)
+    if let Some(g) = s.gpu.back().copied() { items.push(("GPU", with_temp(g, s.reading.gpu_temp), &s.gpu, Color32::from_rgb(0xF2, 0x9A, 0x3A))); }
+    let n = items.len();
     let net = format!("↓ {}   ↑ {}   C: {:.0} GB free", rate(s.down_kbs), rate(s.up_kbs), s.disk_free_gb);
     if w.h <= 1 {
         // one row of cells: compact lines, label left and value right, no graphs
-        let rows = if w.w >= 4 { 3 } else { 2 };
+        let rows = if w.w >= 4 { n + 1 } else { n };
         let lh = r.height() / rows as f32;
         for (i, (label, value, _, col)) in items.iter().enumerate() {
             let y = r.top() + lh * (i as f32 + 0.5);
@@ -139,16 +150,16 @@ pub fn draw(ui: &mut Ui, r: Rect, w: &WidgetCfg, d: &Data) {
             painter.text(pos2(r.left() + 14.0, y), Align2::LEFT_CENTER, *label, theme::font(12.0), p.muted);
             painter.text(pos2(r.right(), y), Align2::RIGHT_CENTER, value, theme::font_bold(14.0), p.text);
         }
-        if rows == 3 { painter.text(pos2(r.left(), r.top() + lh * 2.5), Align2::LEFT_CENTER, net, theme::font(11.0), p.muted); }
+        if rows > n { painter.text(pos2(r.left(), r.top() + lh * (n as f32 + 0.5)), Align2::LEFT_CENTER, net, theme::font(11.0), p.muted); }
         return;
     }
     // two or more rows: label + value per resource, with a sparkline where there is room
     let wide = w.w >= 4;
     // two equal columns with a 16 px gutter: both values end on their column's right edge
     let gap = if wide { 16.0 } else { 0.0 };
-    let colw = if wide { (r.width() - gap) / 2.0 } else { r.width() };
+    let colw = if wide { (r.width() - gap * (n - 1) as f32) / n as f32 } else { r.width() };
     let footer = if wide { 24.0 } else { 0.0 };
-    let block_h = if wide { r.height() - footer } else { (r.height() - 8.0) / 2.0 };
+    let block_h = if wide { r.height() - footer } else { (r.height() - 8.0 * (n - 1) as f32) / n as f32 };
     for (i, (label, value, hist, col)) in items.iter().enumerate() {
         let (x, y) = if wide { (r.left() + (colw + gap) * i as f32, r.top()) } else { (r.left(), r.top() + i as f32 * (block_h + 8.0)) };
         painter.text(pos2(x, y + 9.0), Align2::LEFT_CENTER, *label, theme::font(12.0), p.muted);

@@ -204,13 +204,13 @@ pub fn ui(ui: &mut Ui, app: &mut App) {
         let maxf = (c.dur as f32 * 0.5).max(0.05);
         let is_title = c.kind == ClipKind::Title;
         let is_audio = matches!(c.kind, ClipKind::Audio | ClipKind::Adjust); // plain fades only
-        let gl_all = crate::gl::all();
+        let gl_all = galaxy_transitions::all();
         for (label, dur, kind, gl, id) in [("In", &mut c.fade_in, &mut c.fade_in_kind, &mut c.fade_in_gl, "tin"), ("Out", &mut c.fade_out, &mut c.fade_out_kind, &mut c.fade_out_gl, "tout")] {
             changed |= slider(ui, label, dur, 0.0..=maxf, " s");
             if !is_audio {
                 ui.horizontal(|ui| {
                     ui.add_sized([86.0, 22.0], egui::Label::new(RichText::new("").size(12.0)));
-                    let shown = gl.as_deref().map(crate::gl::pretty).unwrap_or_else(|| kind.name().to_string());
+                    let shown = gl.as_deref().map(galaxy_transitions::pretty).unwrap_or_else(|| kind.name().to_string());
                     egui::ComboBox::from_id_salt((id, c.id)).width(ui.available_width() - 4.0).height(420.0).selected_text(shown).show_ui(ui, |ui| {
                         for k in FadeKind::ALL.iter().copied().filter(|k| is_title || !k.text_only()) {
                             if ui.selectable_label(gl.is_none() && *kind == k, k.name()).clicked() { *kind = k; *gl = None; changed = true; if *dur == 0.0 { *dur = maxf.min(0.6); } }
@@ -220,7 +220,7 @@ pub fn ui(ui: &mut Ui, app: &mut App) {
                             ui.label(RichText::new("GL Transitions").color(MUTED).size(11.0));
                             for e in gl_all.iter() {
                                 let on = gl.as_deref() == Some(e.meta.name.as_str());
-                                if ui.selectable_label(on, crate::gl::pretty(&e.meta.name)).clicked() { *gl = Some(e.meta.name.clone()); changed = true; if *dur == 0.0 { *dur = maxf.min(1.0); } }
+                                if ui.selectable_label(on, galaxy_transitions::pretty(&e.meta.name)).clicked() { *gl = Some(e.meta.name.clone()); changed = true; if *dur == 0.0 { *dur = maxf.min(1.0); } }
                             }
                         }
                     });

@@ -19,6 +19,7 @@ use crate::events::{Cmd, Ev};
 use crate::notify::{self, Badge, Tray};
 use crate::perf::Perf;
 use crate::policy::HOME;
+use crate::recover::Recover;
 use crate::sheet::{self, Act};
 use crate::titlebar::{self, Hit, Renderer, TITLE_H, View};
 use crate::util::{self, file_name};
@@ -40,12 +41,14 @@ const TIMER_ENV: usize = 7;
 /// Tries of TIMER_ENV, 500 ms apart, before WebView2 is started without the Cosmos look.
 const ENV_TRIES: u32 = 20;
 
+/// The tray icon couldn't be added (right after signing in, Explorer may still be busy): try again.
+const TIMER_TRAY: usize = 9;
 /// `--check`: the page has had time to draw itself, or nothing came at all.
 const TIMER_CHECK: usize = 8;
 const CHECK_DRAW_MS: u32 = 8_000;
 pub const CHECK_LIMIT_MS: u32 = 60_000;
 
-/// Wait before the n-th attempt to load the page again: 5, 10, 20, 40, then every 60 s.
+/// Wait before the n-th attempt to load the page or to add the tray icon again: 5, 10, 20, 40, then every 60 s.
 fn retry_delay_ms(n: u32) -> u32 { (5_000 << n.min(4)).min(60_000) }
 
 /// Tray menu item ids.
@@ -91,6 +94,7 @@ pub struct App {
     /// Attempts to load the page since the connection was missing; None = it isn't.
     offline: Option<u32>,
     browser_restarts: Vec<Instant>,
+    recover: Recover,
     renderer: Option<Renderer>,
     pub dpi: u32,
     /// The window is on screen (false = hidden to the tray).
@@ -112,6 +116,8 @@ pub struct App {
     start_max: bool,
     hint: Option<String>,
     tray: Tray,
+    /// Failed attempts to add the tray icon.
+    tray_tries: u32,
     badge: Badge,
     notifs: VecDeque<Notif>,
     next_id: u64,
@@ -137,10 +143,10 @@ impl App {
         let mut app = App {
             hwnd, ws, cfg, session,
             upd: galaxy_update::Controller::new(util::APP, env!("CARGO_PKG_VERSION")),
-            env: None, web: None, native_notifs: false, look_ok: true, env_tries: 0, page_shown: false, pending_clear: false, offline: None, browser_restarts: Vec::new(),
+            env: None, web: None, native_notifs: false, look_ok: true, env_tries: 0, page_shown: false, pending_clear: false, offline: None, browser_restarts: Vec::new(), recover: Recover::default(),
             renderer, dpi, visible, minimized: false, active: visible, fullscreen: None, unread: 0, audio: false, page_fullscreen: false,
             hover: Hit::None, pressed: Hit::None, tracking: false, tracking_nc: false, start_max, hint: None,
-            tray: Tray::new(), badge: Badge::new(), notifs: VecDeque::new(), next_id: 1, downloads: VecDeque::new(),
+            tray: Tray::new(), tray_tries: 0, badge: Badge::new(), notifs: VecDeque::new(), next_id: 1, downloads: VecDeque::new(),
             confirm_logout: false, sheet_closed_at: None, perf: perf.then(Perf::default), quitting: false,
             check: None, trim_waiting: false, trimmed: false,
         };
@@ -149,7 +155,7 @@ impl App {
             let _ = PostMessageW(Some(HWND(h as *mut _)), WM_TIMER, windows::Win32::Foundation::WPARAM(TIMER_UPDATE), windows::Win32::Foundation::LPARAM(0));
         });
         app.sync_chrome();
-        app.tray.update(hwnd, app.cfg.close_to_tray, 0);
+        app.update_tray();
         if app.perf.is_some() { unsafe { SetTimer(Some(hwnd), TIMER_PERF, 1000, None); } }
         app
     }
@@ -177,18 +183,24 @@ impl App {
     }
 
     /// Webview below the title bar; shown once the page has loaded and while the window is on screen.
+    /// Minimized and scaling are asked from Windows: their messages are missed when the App itself changed
+    /// the window (`Ev::Layout` follows then).
     pub fn apply_layout(&mut self) {
+        self.minimized = unsafe { IsIconic(self.hwnd) }.as_bool();
+        let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(self.hwnd) }.max(96);
+        if dpi != self.dpi { self.set_dpi(dpi); }
         let (w, h) = self.client_px();
         let on_screen = self.visible && !self.minimized;
         if let Some(web) = &self.web {
-            web.set_bounds(RECT { left: 0, top: self.title_px(), right: w, bottom: h });
+            // a minimized window has no client area: keep the page's size, so it isn't laid out twice for nothing
+            if !self.minimized { web.set_bounds(RECT { left: 0, top: self.title_px(), right: w, bottom: h }); }
             web.set_visible(self.page_shown && on_screen);
         }
         if on_screen { self.stop_trim(); } else if !self.trim_waiting && self.web.is_some() {
             self.trim_waiting = true;
             unsafe { SetTimer(Some(self.hwnd), TIMER_TRIM, TRIM_AFTER_MS, None); }
         }
-        if let Some(r) = self.renderer.as_mut() { r.resize(self.hwnd); }
+        if let (Some(r), false) = (self.renderer.as_mut(), self.minimized) { r.resize(self.hwnd); }
         self.invalidate();
     }
 
@@ -196,7 +208,7 @@ impl App {
     fn stop_trim(&mut self) {
         self.trim_waiting = false;
         unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_TRIM); }
-        if std::mem::take(&mut self.trimmed) { if let Some(w) = &self.web { w.set_low_memory(false); } }
+        if std::mem::take(&mut self.trimmed) && let Some(w) = &self.web { w.set_low_memory(false); }
     }
 
     pub fn invalidate(&self) { unsafe { let _ = InvalidateRect(Some(self.hwnd), None, false); } }
@@ -213,6 +225,11 @@ impl App {
 
     // ---------- window: show, hide to tray, quit, full screen ----------
 
+    /// Not in full screen: its size isn't the window's own, which was saved on entering it.
+    fn save_window(&self) {
+        if self.visible && self.fullscreen.is_none() { self.ws.save_now(); }
+    }
+
     pub fn show_window(&mut self) {
         unsafe {
             if !self.visible {
@@ -222,7 +239,8 @@ impl App {
             if IsIconic(self.hwnd).as_bool() { let _ = ShowWindow(self.hwnd, SW_RESTORE); }
             let _ = SetForegroundWindow(self.hwnd);
         }
-        self.minimized = false;
+        self.upd.tick(); // an update may have been downloaded meanwhile
+        self.sync_chrome();
         self.apply_layout();
         self.badge.forget();
         self.badge.set(self.hwnd, self.unread);
@@ -232,7 +250,7 @@ impl App {
     /// Hide to the tray: Discord keeps running (no suspend), so calls, messages and notifications go on.
     pub fn hide_window(&mut self) {
         sheet::close();
-        self.ws.save_now();
+        self.save_window();
         unsafe { let _ = ShowWindow(self.hwnd, SW_HIDE); }
         self.visible = false;
         self.apply_layout();
@@ -253,9 +271,9 @@ impl App {
         if self.quitting { return; }
         self.quitting = true;
         sheet::close();
-        if self.fullscreen.is_some() { self.toggle_fullscreen(); }
+        if self.fullscreen.is_some() && self.visible { self.toggle_fullscreen(); }
         config::save(&self.cfg);
-        if self.visible { self.ws.save_now(); }
+        self.save_window();
         self.tray.update(self.hwnd, false, 0);
         if let Some(w) = self.web.take() { w.close(); }
         self.upd.on_exit(&[]); // install a downloaded update once we've exited (restart if asked)
@@ -265,7 +283,7 @@ impl App {
     /// Session end: keep what we know, the process is about to be ended.
     pub fn end_session(&mut self) {
         config::save(&self.cfg);
-        if self.visible { self.ws.save_now(); }
+        self.save_window();
     }
 
     pub fn toggle_fullscreen(&mut self) {
@@ -319,8 +337,8 @@ impl App {
         self.cfg = new;
         if look { self.apply_look(); }
         self.apply_notifications();
-        if zoom { if let Some(w) = &self.web { w.set_zoom(self.cfg.zoom_pct); } }
-        self.tray.update(self.hwnd, self.cfg.close_to_tray, self.unread);
+        if zoom && let Some(w) = &self.web { w.set_zoom(self.cfg.zoom_pct); }
+        self.update_tray();
         self.refresh_sheet();
     }
 
@@ -369,6 +387,18 @@ impl App {
         }
     }
 
+    /// The tray icon as the settings and the unread count say. A window hidden in the tray can't be reached
+    /// without the icon, so adding it is tried until it works.
+    fn update_tray(&mut self) {
+        self.tray.update(self.hwnd, self.cfg.close_to_tray, self.unread);
+        if self.cfg.close_to_tray && !self.tray.added() {
+            unsafe { SetTimer(Some(self.hwnd), TIMER_TRAY, retry_delay_ms(self.tray_tries), None); }
+            self.tray_tries += 1;
+        } else {
+            self.tray_tries = 0;
+        }
+    }
+
     fn refresh_sheet(&self) { if sheet::is_open() { sheet::update(self.sheet_model()); } }
 
     /// ⋯ was clicked: open the sheet (or close it if it's open). A click on ⋯ while the sheet is open
@@ -377,6 +407,8 @@ impl App {
         if sheet::is_open() { sheet::close(); return None; }
         if self.sheet_closed_at.is_some_and(|t| t.elapsed() < Duration::from_millis(300)) { return None; }
         self.confirm_logout = false;
+        self.upd.tick();
+        self.sync_chrome();
         let l = titlebar::layout(self.width_dip(), self.update_ready());
         let s = self.scale();
         let mut pt = POINT { x: ((l.more.x + l.more.w) * s).round() as i32, y: ((TITLE_H + 4.0) * s).round() as i32 };
@@ -389,7 +421,7 @@ impl App {
             Act::CloseToTray => {
                 self.cfg.close_to_tray = !self.cfg.close_to_tray;
                 config::save(&self.cfg);
-                self.tray.update(self.hwnd, self.cfg.close_to_tray, self.unread);
+                self.update_tray();
             }
             Act::Autostart => config::set_autostart(!config::autostart_enabled()),
             Act::Notifications => {
@@ -464,7 +496,7 @@ impl App {
                 if n != self.unread {
                     self.unread = n;
                     self.badge.set(self.hwnd, n);
-                    self.tray.update(self.hwnd, self.cfg.close_to_tray, n);
+                    self.update_tray();
                     self.invalidate();
                 }
             }
@@ -514,9 +546,14 @@ impl App {
                 self.show_hint(format!("Saved {name}"));
             }
             Ev::DownloadFailed(path) => self.show_hint(format!("Download failed: {}", file_name(&path))),
-            Ev::RendererGone => {
-                if let Some(w) = &self.web { w.reload(); }
-                self.show_hint("Discord stopped working and was reloaded".into());
+            Ev::RendererGone { hung } => {
+                let now = Instant::now();
+                if if hung { self.recover.hanging(now) } else { self.recover.crashed(now) } {
+                    if let Some(w) = &self.web { w.reload(); }
+                    self.show_hint("Discord stopped working and was reloaded".into());
+                } else if !hung {
+                    self.show_hint("Discord keeps stopping. Ctrl+R loads it again".into());
+                }
             }
             Ev::BrowserGone => return self.restart_browser(),
             Ev::Checked(picture) => self.finish_check(picture),
@@ -545,20 +582,21 @@ impl App {
             },
             Ev::Sheet(a) => return self.on_sheet(a),
             Ev::SheetClosed => { self.sheet_closed_at = Some(Instant::now()); self.confirm_logout = false; self.invalidate(); }
-            Ev::Cleared => {
+            Ev::Close => self.close_request(),
+            Ev::Cleared(ok) => {
                 // nothing of the old session may stay: queued notifications, toasts, the badge
                 self.notifs.clear();
                 notify::clear_all();
                 self.unread = 0;
                 self.badge.set(self.hwnd, 0);
-                self.tray.update(self.hwnd, self.cfg.close_to_tray, 0);
+                self.update_tray();
                 self.open_home();
-                self.show_hint("Signed out on this PC".into());
+                self.show_hint(if ok { "Signed out on this PC" } else { "Couldn't remove everything. Please sign out again" }.into());
             }
             Ev::WindowActive(a) => {
                 if a != self.active { self.active = a; self.invalidate(); }
             }
-            Ev::Layout => self.apply_layout(),
+            Ev::Layout => { self.window_changed(); self.apply_layout(); }
             Ev::FocusPage => self.focus_page(),
         }
         None
@@ -629,11 +667,9 @@ impl App {
         }
         let (title, body, tag, silent) = web::notification_fields(&n);
         // the page re-used a tag: the new notification replaces the old one (web notification rules)
-        if !tag.is_empty() {
-            if let Some(i) = self.notifs.iter().position(|x| x.tag == tag) {
-                if let Some(old) = self.notifs.remove(i) { notify::remove_message(old.id); }
-            }
-        }
+        if !tag.is_empty()
+            && let Some(i) = self.notifs.iter().position(|x| x.tag == tag)
+                && let Some(old) = self.notifs.remove(i) { notify::remove_message(old.id); }
         let id = self.next_id;
         self.next_id += 1;
         web::on_notification_closed(&n, id);
@@ -685,13 +721,12 @@ impl App {
                 }
                 "open" => {
                     // only files this run downloaded, and never programs
-                    if let Some((_, p)) = self.downloads.iter().find(|(i, _)| *i == id) {
-                        if p.is_file() && !util::is_runnable(p) { util::open_file(p); }
-                    }
+                    if let Some((_, p)) = self.downloads.iter().find(|(i, _)| *i == id)
+                        && p.is_file() && !util::is_runnable(p) { util::open_file(p); }
                 }
                 "show" => { if let Some((_, p)) = self.downloads.iter().find(|(i, _)| *i == id) { util::reveal(p); } }
                 "share" => {
-                    if let Some((_, p)) = self.downloads.iter().find(|(i, _)| *i == id) { if p.is_file() { util::share(p); } }
+                    if let Some((_, p)) = self.downloads.iter().find(|(i, _)| *i == id) && p.is_file() { util::share(p); }
                 }
                 _ => self.show_window(),
             }
@@ -713,6 +748,10 @@ impl App {
             TIMER_ENV => {
                 unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_ENV); }
                 if let Err(e) = web::create_env(self.env_tries <= ENV_TRIES) { web::post_start_error(e); }
+            }
+            TIMER_TRAY => {
+                unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_TRAY); }
+                self.update_tray();
             }
             TIMER_TRIM => {
                 // the timer goes on while a call or stream is heard, and tries again later
@@ -752,7 +791,7 @@ impl App {
 
     pub fn taskbar_created(&mut self) {
         self.tray.forget();
-        self.tray.update(self.hwnd, self.cfg.close_to_tray, self.unread);
+        self.update_tray();
     }
 
     pub fn taskbar_button_created(&mut self) {
@@ -832,14 +871,18 @@ impl App {
 
     // ---------- window messages ----------
 
-    pub fn on_size(&mut self, minimized: bool) {
-        self.minimized = minimized;
-        if self.fullscreen.is_none() { self.ws.changed(); }
+    /// Remember the new size and position (saved a second later).
+    fn window_changed(&self) {
+        if self.visible && self.fullscreen.is_none() { self.ws.changed(); }
+    }
+
+    pub fn on_size(&mut self) {
+        self.window_changed();
         self.apply_layout();
     }
 
     pub fn on_move(&self) {
-        if self.fullscreen.is_none() { self.ws.changed(); }
+        self.window_changed();
         if let Some(w) = &self.web { w.parent_moved(); }
     }
 

@@ -230,10 +230,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "312d2295c7302019c395cfb90dacd00a82a2eabd700429bba9c7a3f38dbbe11b"
 
 [[package]]
-name = "galaxy-select"
-version = "0.2.6"
+name = "galaxy-gfx"
+version = "1.0.0"
 dependencies = [
  "egui",
+ "windows",
+]
+
+[[package]]
+name = "galaxy-select"
+version = "0.2.7"
+dependencies = [
+ "egui",
+ "galaxy-gfx",
  "galaxy-window-state",
  "rqrr",
  "serde",

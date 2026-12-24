@@ -13,7 +13,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 use windows::core::{Interface, Result};
 
-use crate::gfx::Device;
+use galaxy_gfx::Device;
 use crate::imaging::Bgra;
 
 pub struct Shot {
@@ -64,7 +64,9 @@ unsafe fn duplicate(dev: &Device, mon: HMONITOR) -> Result<Bgra> {
         let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
         let mut res = None;
         dup.AcquireNextFrame(200, &mut info, &mut res)?;
-        let tex: ID3D11Texture2D = res.unwrap().cast()?;
+        // never panic here: hosted, a panic would take Cosmos Taskbar down with it
+        let Some(res) = res else { let _ = dup.ReleaseFrame(); return Err(windows::core::Error::empty()) };
+        let tex: ID3D11Texture2D = res.cast()?;
         let mut td = D3D11_TEXTURE2D_DESC::default();
         tex.GetDesc(&mut td);
         if td.Format != DXGI_FORMAT_B8G8R8A8_UNORM {
@@ -78,7 +80,7 @@ unsafe fn duplicate(dev: &Device, mon: HMONITOR) -> Result<Bgra> {
         };
         let mut staging = None;
         dev.device.CreateTexture2D(&sd, None, Some(&mut staging))?;
-        let staging = staging.unwrap();
+        let Some(staging) = staging else { let _ = dup.ReleaseFrame(); return Err(windows::core::Error::empty()) };
         dev.ctx.CopyResource(&staging, &tex);
         let _ = dup.ReleaseFrame();
         let mut m = D3D11_MAPPED_SUBRESOURCE::default();

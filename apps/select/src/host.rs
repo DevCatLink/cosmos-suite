@@ -9,7 +9,7 @@
 //! frozen screen quickly. Triggers: Print key, global shortcut, Right Ctrl tap, tray icon, edge handle,
 //! starting the exe again (pen button, Start, Cosmos Taskbar), `--now`, `--image "<file>"`.
 
-use crate::{actions, capture, clip, config, edge, gfx, hook, imaging, ocr, perf, sys, tray, ui};
+use crate::{actions, capture, clip, config, edge, hook, imaging, ocr, perf, sys, tray, ui};
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct3D11::ID3D11ShaderResourceView;
 use windows::Win32::Graphics::Dwm::*;
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
@@ -35,9 +36,13 @@ use windows::core::{BOOL, HSTRING, PCWSTR, w};
 use galaxy_window_state::WindowState;
 
 use config::{Config, Hotkey, SuiteLook};
-use gfx::{Device, surface::Surface};
+use galaxy_gfx::{Device, Options};
+use crate::surface::Surface;
 use ui::overlay::{Command, Overlay, SCREEN_TEXTURE, Siblings};
 use ui::settings::{SettingsCmd, SettingsState};
+
+/// Small windows that redraw on input.
+const GRAPHICS: Options = Options { video: false, fast: false, low_latency: true };
 
 const MAIN_CLASS: PCWSTR = w!("GalaxyStudio.Select");
 const OVERLAY_CLASS: PCWSTR = w!("GalaxyStudio.Select.Overlay");
@@ -217,7 +222,8 @@ impl App {
     /// the graphics driver was updated or reset since. False when that fails; the next use retries.
     fn warm(&mut self) -> bool {
         if self.dev.as_ref().is_some_and(|d| d.lost()) { self.drop_gpu(); }
-        if self.dev.is_none() { self.dev = Device::new().ok(); }
+        galaxy_gfx::shader_cache::init(crate::config::dir().join("shaders"));
+        if self.dev.is_none() { self.dev = Device::new(GRAPHICS).ok(); }
         if self.ov_surface.is_none() && let Some(dev) = &self.dev {
             match Surface::new(dev, HWND::default()) {
                 Ok(mut s) => { s.warm(dev, ui::overlay::warm_ui); self.ov_surface = Some(s); }
@@ -345,7 +351,7 @@ impl App {
             },
         };
         let Some(dev) = self.dev.as_ref() else { return false };
-        let Some(srv) = gfx::texture_from_bgra(dev, img.w, img.h, &img.px) else { self.no_graphics(); return false };
+        let Some(srv) = dev.texture(img.w, img.h, DXGI_FORMAT_B8G8R8A8_UNORM, &img.px) else { self.no_graphics(); return false };
         self.user_tex.insert(SCREEN_TEXTURE, srv);
         let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
         let hwnd = unsafe {

@@ -16,7 +16,6 @@
 
 mod display;
 mod driver;
-mod gfx;
 mod input;
 mod net;
 mod settings;
@@ -39,7 +38,7 @@ use winit::window::{Icon, Window, WindowId, WindowLevel};
 
 use windows::Win32::Foundation::HWND;
 
-use gfx::{painter::Painter, Gfx};
+use galaxy_gfx::{Gfx, Options, painter::Painter};
 use settings::Backdrop;
 use sys::{perf, tray};
 
@@ -126,7 +125,9 @@ impl Win {
             _ => return Err("not a Win32 window".into()),
         };
         let size = window.inner_size();
-        let gfx = Gfx::new(hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
+        galaxy_gfx::shader_cache::init(crate::settings::data_dir().join("shaders"));
+        let mut gfx = Gfx::solid(Options::default(), hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
+        gfx.watch(state::wake);
         let painter = Painter::new(&gfx.device)?;
         let egui = egui::Context::default();
         ui::apply_theme(&egui);
@@ -156,14 +157,14 @@ impl Win {
         let t = Instant::now();
         let raw = self.state.take_egui_input(&self.window);
         let mut f = f;
-        let out = self.egui.run_ui(raw, |ui| f(ui));
+        let mut out = self.egui.run_ui(raw, |ui| f(ui));
         self.state.handle_platform_output(&self.window, out.platform_output);
         let ppp = out.pixels_per_point;
         let prims = self.egui.tessellate(out.shapes, ppp);
-        if let Some(rtv) = self.gfx.backbuffer().cloned() {
-            self.painter.paint(&self.gfx.ctx, &rtv, self.gfx.size, ppp, &prims, &out.textures_delta);
-            self.lost |= !self.gfx.present();
-        }
+        let rtv = self.gfx.backbuffer();
+        self.painter.paint(&self.gfx.ctx, rtv.as_ref(), self.gfx.size, ppp, &prims, &mut out.textures_delta);
+        if rtv.is_some() { self.gfx.present(); }
+        self.lost |= self.gfx.lost();
         let delay = out.viewport_output.get(&egui::ViewportId::ROOT).map(|v| v.repaint_delay).unwrap_or(Duration::MAX);
         self.next = if delay.is_zero() { Some(Instant::now()) } else if delay < Duration::from_secs(3600) { Some(Instant::now() + delay) } else { None };
         perf::frame(t.elapsed().as_secs_f32() * 1000.0);
@@ -381,16 +382,18 @@ fn main() {
     }
 
     unsafe {
-        use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
-        let _m = windows::Win32::System::Threading::CreateMutexW(None, true, windows::core::w!("Local\\GalaxyStudio.Display.Instance"));
-        if GetLastError() == ERROR_ALREADY_EXISTS {
-            for _ in 0..20 {
-                if tray::forward(&args) { return; }
-                std::thread::sleep(Duration::from_millis(150));
-            }
-            return;
+        use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError};
+        // up to 3 s: the running one may still be starting, or just be quitting (then we take over)
+        let mut first = false;
+        for _ in 0..20 {
+            let mutex = windows::Win32::System::Threading::CreateMutexW(None, false, windows::core::w!("Local\\GalaxyStudio.Display.Instance"));
+            first = GetLastError() != ERROR_ALREADY_EXISTS;
+            if first { break; } // ours: held for the life of the process
+            if let Ok(m) = mutex { let _ = CloseHandle(m); }
+            if tray::forward(&args) { return; }
+            std::thread::sleep(Duration::from_millis(150));
         }
-        std::mem::forget(_m); // held for the life of the process
+        if !first { return; }
         let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
         let _ = sys::ffi::SetCurrentProcessExplicitAppUserModelID(windows::core::w!("GalaxyStudio.Display"));
     }

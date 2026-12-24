@@ -121,8 +121,8 @@ impl Dupl {
             if let Err(e) = self.dupl.AcquireNextFrame(timeout_ms, &mut info, &mut res) {
                 return if e.code() == DXGI_ERROR_WAIT_TIMEOUT { Ok(out) } else { Err(CapErr::Retry(e.message().to_string())) };
             }
-            if info.LastPresentTime != 0 && info.AccumulatedFrames > 0 {
-                if let Some(tex) = res.as_ref().and_then(|r| r.cast::<ID3D11Texture2D>().ok()) {
+            if info.LastPresentTime != 0 && info.AccumulatedFrames > 0
+                && let Some(tex) = res.as_ref().and_then(|r| r.cast::<ID3D11Texture2D>().ok()) {
                     ctx.CopyResource(&self.latest.tex, &tex);
                     out.frame = true;
                     let mut need = 0u32;
@@ -136,7 +136,6 @@ impl Dupl {
                         out.dirty_px = self.latest.w as u64 * self.latest.h as u64;
                     }
                 }
-            }
             if info.LastMouseUpdateTime != 0 {
                 let p = info.PointerPosition;
                 out.pointer = Some((p.Position.x, p.Position.y, p.Visible.as_bool()));

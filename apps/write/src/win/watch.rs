@@ -159,7 +159,7 @@ impl<F: Fn(View)> Worker<F> {
         if self.active.as_ref().is_some_and(|a| !id.is_empty() && a.id == id && a.t.root == t.root) { return; }
         self.leave();
         self.app = t.exe.clone();
-        self.active = Some(Active { t, id, text: String::new(), caret: None, cut: (false, false), changed: Instant::now() - PAUSE, checked: false, issues: vec![] });
+        self.active = Some(Active { t, id, text: String::new(), caret: None, cut: (false, false), changed: Instant::now().checked_sub(PAUSE).unwrap_or_else(Instant::now), checked: false, issues: vec![] });
         self.input = 0;
     }
 
@@ -182,7 +182,7 @@ impl<F: Fn(View)> Worker<F> {
             a.issues = moved;
             a.text = t.text;
             a.cut = t.cut;
-            a.changed = if id { Instant::now() - PAUSE } else { Instant::now() };
+            a.changed = if id { Instant::now().checked_sub(PAUSE).unwrap_or_else(Instant::now) } else { Instant::now() };
             a.checked = false;
             a.t.field.reset();
             self.typed += 1;

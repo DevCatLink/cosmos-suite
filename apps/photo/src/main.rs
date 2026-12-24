@@ -12,18 +12,16 @@ mod decode;
 mod exif;
 mod doc;
 mod geom;
-mod gfx;
 mod keymap;
 mod metadata;
 mod perf;
 #[allow(dead_code, clippy::all)] // shared Cosmos Studio module, kept identical to Cosmos Gallery's copy
-mod picker;
-mod power;
 mod render;
 mod system;
 mod text;
 mod ui;
 
+use galaxy_power as power;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
@@ -43,7 +41,7 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 
 use app::{App, ExportRequest};
 use doc::Doc;
-use gfx::{Gfx, painter::Painter};
+use galaxy_gfx::{Device, Gfx, Options, painter::Painter};
 use render::export::Job;
 use render::{Engine, Targets};
 
@@ -116,7 +114,7 @@ struct Handler { rt: Option<Runtime>, error: Option<String>, proxy: Option<Event
 
 /// The parts of a start that don't need the window, on threads of their own while it opens.
 struct Prep {
-    gpu: JoinHandle<Result<(gfx::Device, Painter), String>>,
+    gpu: JoinHandle<Result<(Device, Painter), String>>,
     fonts: JoinHandle<egui::FontDefinitions>,
 }
 
@@ -124,7 +122,7 @@ impl Prep {
     fn start() -> Prep {
         Prep {
             gpu: std::thread::spawn(|| {
-                let d = gfx::Device::new().map_err(|e| format!("Direct3D: {e}"))?;
+                let d = Device::new(Options { fast: true, ..Default::default() }).map_err(|e| format!("Direct3D: {e}"))?;
                 perf::mark("start_device_ms");
                 let p = Painter::new(&d.device)?;
                 perf::mark("start_painter_ms");
@@ -165,7 +163,8 @@ impl Runtime {
         perf::mark("start_window_ms");
         let size = window.inner_size();
         let (device, painter) = prep.gpu.join().map_err(|_| "Direct3D: stopped unexpectedly".to_string())??;
-        let gfx = Gfx::new(device, hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
+        let mut gfx = Gfx::with(device, hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
+        gfx.watch({ let w = window.clone(); move || w.request_redraw() });
         perf::mark("start_swapchain_ms");
         let engine = Engine::new(&gfx.device, &gfx.ctx).map_err(|e| format!("Photo engine: {e}"))?;
         let egui = egui::Context::default();
@@ -248,7 +247,7 @@ impl Runtime {
         let rev_before = self.app.rev;
         let app = &mut self.app;
         let engine = &mut self.engine;
-        let out = self.egui.run_ui(raw, |ui| ui::draw(ui, app, engine));
+        let mut out = self.egui.run_ui(raw, |ui| ui::draw(ui, app, engine));
         self.state.handle_platform_output(&self.window, out.platform_output);
         let shown = self.app.status.clone();
         let pointer_down = self.egui.input(|i| i.pointer.any_down() || i.any_touches());
@@ -265,8 +264,9 @@ impl Runtime {
 
         let ppp = out.pixels_per_point;
         let prims = self.egui.tessellate(out.shapes, ppp);
-        self.painter.paint(&self.gfx.ctx, self.gfx.backbuffer(), self.gfx.size, ppp, &prims, &out.textures_delta);
-        if self.gfx.backbuffer().is_some() { self.gfx.present(); }
+        let rtv = self.gfx.backbuffer();
+        self.painter.paint(&self.gfx.ctx, rtv.as_ref(), self.gfx.size, ppp, &prims, &mut out.textures_delta);
+        if rtv.is_some() { self.gfx.present(); }
         // everything on the GPU is gone: save, then start again with the same photo (not right
         // after starting, or a broken driver would make that go on forever)
         if self.gfx.lost() && self.started.elapsed() > Duration::from_secs(30) && !self.app.quit {
@@ -613,7 +613,7 @@ fn main() {
     perf::init(start);
     galaxy_update::app_start("Photo", env!("CARGO_PKG_VERSION"));
     perf::mark("start_updater_ms");
-    gfx::shader_cache::init(app::data_dir().join("shaders"));
+    galaxy_gfx::shader_cache::init(app::data_dir().join("shaders"));
     let prep = Prep::start();
     let el = EventLoop::<Wake>::with_user_event().build().expect("event loop");
     let mut h = Handler { proxy: Some(el.create_proxy()), prep: Some(prep), ..Default::default() };

@@ -47,7 +47,10 @@ impl Web {
     pub fn set_bounds(&self, r: RECT) { unsafe { let _ = self.ctl.SetBounds(r); } }
     pub fn set_visible(&self, v: bool) { unsafe { let _ = self.ctl.SetIsVisible(v); } }
     pub fn focus(&self) { unsafe { let _ = self.ctl.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); } }
-    pub fn reload(&self) { unsafe { let _ = self.wv.Reload(); } }
+    /// Loads the page again; Discord itself if something else is shown (the window has no back button).
+    pub fn reload(&self) {
+        if policy::is_discord(&self.address()) { unsafe { let _ = self.wv.Reload(); } } else { self.navigate(policy::HOME); }
+    }
     pub fn set_zoom(&self, pct: u32) { unsafe { let _ = self.ctl.SetZoomFactor(pct as f64 / 100.0); } }
     pub fn parent_moved(&self) { unsafe { let _ = self.ctl.NotifyParentWindowPositionChanged(); } }
     pub fn navigate(&self, url: &str) { unsafe { let _ = self.wv.Navigate(&HSTRING::from(url)); } }
@@ -61,7 +64,7 @@ impl Web {
         }
     }
 
-    /// Address of the page without its query, for `--check`.
+    /// Address of the page without its query.
     pub fn address(&self) -> String {
         let mut p = PWSTR::null();
         let u = if unsafe { self.wv.Source(&mut p) }.is_ok() { take_pwstr(p) } else { String::new() };
@@ -107,7 +110,7 @@ impl Web {
                 unsafe { let _ = wv.Navigate(&HSTRING::from(policy::HOME)); }
             };
             let then = go.clone();
-            if !web.set_notification_permission(move || then()) { go(); }
+            if !web.set_notification_permission(then) { go(); }
         });
     }
 
@@ -143,7 +146,7 @@ impl Web {
     /// Sign out: delete everything Discord stored in this profile (cookies, local storage, caches). `Ev::Cleared` follows.
     pub fn clear_profile(&self) -> bool {
         let Some(p2) = self.profile().and_then(|p| p.cast::<ICoreWebView2Profile2>().ok()) else { return false };
-        let h = ClearBrowsingDataCompletedHandler::create(Box::new(|_| { post(Ev::Cleared); Ok(()) }));
+        let h = ClearBrowsingDataCompletedHandler::create(Box::new(|hr| { post(Ev::Cleared(hr.is_ok())); Ok(()) }));
         unsafe { p2.ClearBrowsingDataAll(&h).is_ok() }
     }
 }
@@ -190,9 +193,8 @@ fn nav_uri(args: &ICoreWebView2NavigationStartingEventArgs) -> String {
 }
 
 fn opened_outside(uri: &str) {
-    if open_external(uri) {
-        if let Some(h) = url_host(uri) { post(Ev::Hint(format!("Opened {h} in your browser"))); }
-    }
+    if open_external(uri)
+        && let Some(h) = url_host(uri) { post(Ev::Hint(format!("Opened {h} in your browser"))); }
 }
 
 /// Wires the Discord view. Returns whether the runtime delivers notifications to us (ICoreWebView2_24).
@@ -274,7 +276,8 @@ pub fn setup(web: &Web, zoom: u32) -> windows::core::Result<bool> {
             let offline = !ok.as_bool() && [
                 COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED, COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED,
                 COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT, COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE,
-                COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT,
+                COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT, COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED,
+                COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET,
             ].contains(&why);
             post(Ev::NavDone(offline));
             Ok(())
@@ -370,10 +373,10 @@ pub fn setup(web: &Web, zoom: u32) -> windows::core::Result<bool> {
             args.ProcessFailedKind(&mut kind)?;
             if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
                 post(Ev::BrowserGone);
-            } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
-                || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE
-            {
-                post(Ev::RendererGone);
+            } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
+                post(Ev::RendererGone { hung: false });
+            } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE {
+                post(Ev::RendererGone { hung: true });
             }
             Ok(())
         })), &mut tok)?;

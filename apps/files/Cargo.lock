@@ -936,13 +936,15 @@ dependencies = [
 
 [[package]]
 name = "galaxy-files"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "cc",
  "egui",
  "egui-winit",
  "flate2",
+ "galaxy-gfx",
  "galaxy-index-client",
+ "galaxy-power",
  "galaxy-window-state",
  "galaxy_update",
  "rars",
@@ -956,11 +958,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "galaxy-gfx"
+version = "1.0.0"
+dependencies = [
+ "egui",
+ "windows",
+]
+
+[[package]]
 name = "galaxy-index-client"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "galaxy-power"
+version = "1.0.0"
+dependencies = [
+ "windows",
 ]
 
 [[package]]
@@ -974,7 +991,7 @@ dependencies = [
 
 [[package]]
 name = "galaxy_update"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "ed25519-dalek",
  "egui",

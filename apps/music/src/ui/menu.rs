@@ -59,9 +59,9 @@ pub fn draw(ctx: &egui::Context, app: &mut App) {
                         if row(ui, ic::NOTE, "Add to playlist", false) { to_playlists = true; }
                     }
                     if !track.album.id.is_empty() && row(ui, ic::LIBRARY, "Go to album", false) { app.go(Page::Item(Kind::Album, track.album.id.clone())); keep = false; }
-                    if let Some(a) = track.artists.first().filter(|a| !a.id.is_empty()) { if row(ui, ic::PEOPLE, "Go to artist", false) { app.go(Page::Item(Kind::Artist, a.id.clone())); keep = false; } }
+                    if let Some(a) = track.artists.first().filter(|a| !a.id.is_empty()) && row(ui, ic::PEOPLE, "Go to artist", false) { app.go(Page::Item(Kind::Artist, a.id.clone())); keep = false; }
                     if !track.is_local() { links(ui, &track.uri, &mut keep); }
-                    if let Some(id) = playlist { if row(ui, ic::DELETE, "Remove from this playlist", true) { app.api.remove_from_playlist(id, &track.uri); keep = false; } }
+                    if let Some(id) = playlist && row(ui, ic::DELETE, "Remove from this playlist", true) { app.api.remove_from_playlist(id, &track.uri); keep = false; }
                 }
                 Target::Item(i) => {
                     if row(ui, ic::PLAY, "Play", false) { app.play_item(i); keep = false; }

@@ -2,6 +2,8 @@
 //! stills (WIC, EXIF-rotated) and makes thumbnails; the UI thread only uploads finished pixels.
 
 pub mod decoder;
+#[path = "../../../common/media/mp4.rs"]
+#[allow(dead_code)] // Motion needs only a part of it
 mod mp4;
 pub mod probe;
 
@@ -42,7 +44,7 @@ pub struct Footage {
 
 /// Everything the picker offers can be imported (Windows may still lack the codec for a format).
 pub fn kind_of(path: &Path) -> Option<Kind> {
-    use crate::picker::index;
+    use galaxy_picker::index;
     match index::kind_of(path) {
         Some(index::Kind::Video) => Some(Kind::Video),
         Some(index::Kind::Image | index::Kind::Raw) => Some(Kind::Image),

@@ -49,7 +49,7 @@ pub fn run(action: &str, app: &mut App) {
         "search" => { app.focus_search = true; if app.narrow && app.compose.is_none() { app.open = None; } }
         "next" => step(app, 1),
         "prev" => step(app, -1),
-        "open" => { if let Some(k) = app.cursor.clone() { if app.open.as_ref().is_none_or(|o| o.key != k) { app.open_row(&k); } } }
+        "open" => { if let Some(k) = app.cursor.clone() && app.open.as_ref().is_none_or(|o| o.key != k) { app.open_row(&k); } }
         "close" => {
             if app.settings.is_some() { app.settings = None; }
             else if app.drawer { app.drawer = false; }

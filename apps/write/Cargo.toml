@@ -1,6 +1,6 @@
 [package]
 name = "galaxy-write"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 license = "GPL-3.0-only"
 build = "build.rs"
@@ -32,6 +32,7 @@ serde_json = "1"
 [target.'cfg(windows)'.dependencies]
 galaxy-window-state = { path = "../common/window_state" }
 galaxy_update = { path = "../galaxy-update", features = ["egui"] }
+galaxy-gfx = { path = "../common/gfx" }
 egui = "0.38.1"
 egui-winit = "0.38.1"
 winit = "0.30.13"

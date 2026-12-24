@@ -2500,6 +2500,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "galaxy-gfx"
+version = "1.0.0"
+dependencies = [
+ "egui",
+ "windows 0.101.0",
+]
+
+[[package]]
 name = "galaxy-window-state"
 version = "1.0.1"
 dependencies = [
@@ -2510,10 +2518,11 @@ dependencies = [
 
 [[package]]
 name = "galaxy-write"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "egui",
  "egui-winit",
+ "galaxy-gfx",
  "galaxy-window-state",
  "galaxy_update",
  "harper-core",
@@ -2529,7 +2538,7 @@ dependencies = [
 
 [[package]]
 name = "galaxy_update"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "ed25519-dalek",
  "egui",

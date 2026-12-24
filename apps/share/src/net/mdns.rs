@@ -82,7 +82,7 @@ pub fn shutdown() {
     let Some(m) = m() else { return };
     for slot in [&m.qs, &m.link] {
         let si = slot.lock().unwrap().take();
-        if let Some(si) = si { if let Ok(rx) = m.daemon.unregister(si.get_fullname()) { let _ = rx.recv_timeout(std::time::Duration::from_secs(1)); } }
+        if let Some(si) = si && let Ok(rx) = m.daemon.unregister(si.get_fullname()) { let _ = rx.recv_timeout(std::time::Duration::from_secs(1)); }
     }
 }
 

@@ -131,7 +131,7 @@ fn parse_date(s: &str) -> Option<i64> {
     let (y, mo, d) = (num(0..4)?, num(5..7)?, num(8..10)?);
     let (h, mi, se) = (num(11..13)?, num(14..16)?, num(17..19)?);
     if y < 1971 || !(1..=12).contains(&mo) || !(1..=31).contains(&d) { return None; }
-    Some(crate::picker::index::from_civil(y as i64, mo, d, h.min(23), mi.min(59), se.min(59)))
+    Some(galaxy_picker::index::from_civil(y as i64, mo, d, h.min(23), mi.min(59), se.min(59)))
 }
 
 /// Is this a JPEG a normal decoder can show (baseline/progressive, not lossless raw data)?
@@ -340,7 +340,7 @@ pub fn patch_orientation(path: &Path, at: u64, le: bool, value: u16) -> std::io:
 /// same when rotating, so two turns within one second would otherwise share one cached thumbnail.
 pub fn newer_than(path: &Path, old: i64) -> std::io::Result<std::fs::Metadata> {
     let md = std::fs::metadata(path)?;
-    if crate::picker::index::unix_of(md.modified()?) != old { return Ok(md); }
+    if galaxy_picker::index::unix_of(md.modified()?) != old { return Ok(md); }
     let t = std::time::UNIX_EPOCH + std::time::Duration::from_secs(old.max(0) as u64 + 1);
     let _ = std::fs::OpenOptions::new().write(true).open(path).and_then(|f| f.set_modified(t));
     std::fs::metadata(path)
@@ -483,9 +483,9 @@ mod tests {
     #[test]
     fn turning_twice_within_a_second_changes_the_time() {
         let p = temp("t.jpg", b"x");
-        let first = crate::picker::index::unix_of(std::fs::metadata(&p).unwrap().modified().unwrap());
+        let first = galaxy_picker::index::unix_of(std::fs::metadata(&p).unwrap().modified().unwrap());
         let md = newer_than(&p, first).unwrap();
-        assert_eq!(crate::picker::index::unix_of(md.modified().unwrap()), first + 1);
+        assert_eq!(galaxy_picker::index::unix_of(md.modified().unwrap()), first + 1);
         assert_eq!(newer_than(&p, first).unwrap().modified().unwrap(), md.modified().unwrap());
         std::fs::remove_file(p).unwrap();
     }

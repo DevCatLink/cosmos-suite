@@ -14,7 +14,6 @@
 #![windows_subsystem = "windows"]
 
 mod app;
-mod gfx;
 mod monitor;
 mod perf;
 mod ring;
@@ -36,7 +35,7 @@ use winit::window::{Window, WindowId};
 use windows::Win32::Foundation::HWND;
 
 use app::App;
-use gfx::{Gfx, painter::Painter};
+use galaxy_gfx::{Gfx, Options, painter::Painter};
 use sys::{elevate, ifeo, shell};
 
 /// Side of the largest texture, in pixels.
@@ -46,6 +45,11 @@ const CLASS: &str = "GalaxyStudio.Tasks";
 
 static PROXY: OnceLock<EventLoopProxy<()>> = OnceLock::new();
 static WAKE_PENDING: AtomicBool = AtomicBool::new(false);
+
+/// Asks the event loop for a frame from any thread; many requests at once become one wake-up.
+fn wake() {
+    if !WAKE_PENDING.swap(true, Ordering::AcqRel) && let Some(p) = PROXY.get() { let _ = p.send_event(()); }
+}
 
 /// The view to reopen next time (apps/common/window_state view store, `view.json`).
 #[derive(serde::Serialize, serde::Deserialize, Default, PartialEq, Clone)]
@@ -116,14 +120,12 @@ impl Runtime {
         if ws.place(hwnd, false) { window.set_maximized(true); }
         window.set_visible(true);
         let size = window.inner_size();
-        let gfx = Gfx::new(hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
+        galaxy_gfx::shader_cache::init(crate::sys::shell::data_dir().join("shaders"));
+        let mut gfx = Gfx::new(Options::default(), hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
+        gfx.watch(wake);
         let painter = Painter::new(&gfx.device)?;
         let egui = egui::Context::default();
-        egui.set_request_repaint_callback(|info| {
-            // other threads (sampler, jobs) ask for a frame: wake the event loop, coalesced
-            if info.delay.is_zero() && !WAKE_PENDING.swap(true, Ordering::AcqRel)
-                && let Some(p) = PROXY.get() { let _ = p.send_event(()); }
-        });
+        egui.set_request_repaint_callback(|info| if info.delay.is_zero() { wake(); });
         let state = egui_winit::State::new(egui.clone(), egui::ViewportId::ROOT, &window, Some(window.scale_factor() as f32), None, Some(MAX_TEX));
         let mut app = App::new(hwnd.0 as isize, egui.clone(), start, debugger);
         app.translucent_ok = gfx.translucent_ok;
@@ -179,7 +181,8 @@ impl Runtime {
     fn renew_gfx(&mut self) -> bool {
         self.out = None; // first, as a window takes only one composition target
         let size = self.window.inner_size();
-        let Ok(gfx) = Gfx::new(self.hwnd, size.width, size.height) else { return false };
+        let Ok(mut gfx) = Gfx::again(Options::default(), self.hwnd, size.width, size.height) else { return false };
+        gfx.watch(wake);
         let Ok(painter) = Painter::new(&gfx.device) else { return false };
         self.app.translucent_ok = gfx.translucent_ok;
         self.app.gpu_name = gfx.adapter_name.clone();
@@ -202,12 +205,12 @@ impl Runtime {
         if self.applied != Some((self.app.backdrop, self.app.palette)) { self.apply_look(); }
         let raw = self.state.take_egui_input(&self.window);
         let app = &mut self.app;
-        let out = self.egui.run_ui(raw, |ui| ui::draw(ui, app));
+        let mut out = self.egui.run_ui(raw, |ui| ui::draw(ui, app));
         self.state.handle_platform_output(&self.window, out.platform_output);
         let prims = self.egui.tessellate(out.shapes, out.pixels_per_point);
         if let Some((gfx, painter)) = &mut self.out {
             let rtv = gfx.backbuffer();
-            painter.paint(&gfx.ctx, rtv.as_ref(), gfx.size, out.pixels_per_point, &prims, &out.textures_delta);
+            painter.paint(&gfx.ctx, rtv.as_ref(), gfx.size, out.pixels_per_point, &prims, &mut out.textures_delta);
             if rtv.is_some() { gfx.present(); }
         }
         self.app.upd.frame(&self.egui); // first call = this version started fine

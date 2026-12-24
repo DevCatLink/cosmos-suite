@@ -789,6 +789,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "galaxy-gfx"
+version = "1.0.0"
+dependencies = [
+ "egui",
+ "windows",
+]
+
+[[package]]
 name = "galaxy-procinfo"
 version = "0.1.0"
 dependencies = [
@@ -798,11 +806,12 @@ dependencies = [
 
 [[package]]
 name = "galaxy-tasks"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "egui",
  "egui-winit",
  "galaxy-device-info",
+ "galaxy-gfx",
  "galaxy-procinfo",
  "galaxy-window-state",
  "galaxy_update",
@@ -823,7 +832,7 @@ dependencies = [
 
 [[package]]
 name = "galaxy_update"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "ed25519-dalek",
  "egui",

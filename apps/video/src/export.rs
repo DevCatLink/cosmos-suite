@@ -10,7 +10,7 @@ use windows::Win32::Media::MediaFoundation::*;
 use windows::core::{HSTRING, Interface};
 
 use crate::audio::{self, RATE};
-use crate::gfx::RenderTarget;
+use galaxy_gfx::RenderTarget;
 use crate::media::Library;
 use crate::media::decoder::DecoderPool;
 use crate::model::Project;
@@ -148,9 +148,9 @@ impl GpuNv12 {
                 SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, Usage: D3D11_USAGE_DEFAULT,
                 BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32, ..Default::default()
             };
-            let vsb = crate::gfx::compile_cached("nv12", NV12_HLSL, "vs", "vs_5_0")?;
-            let yb = crate::gfx::compile_cached("nv12", NV12_HLSL, "ps_y", "ps_5_0")?;
-            let uvb = crate::gfx::compile_cached("nv12", NV12_HLSL, "ps_uv", "ps_5_0")?;
+            let vsb = galaxy_gfx::compile_named("nv12", NV12_HLSL, "vs", "vs_5_0")?;
+            let yb = galaxy_gfx::compile_named("nv12", NV12_HLSL, "ps_y", "ps_5_0")?;
+            let uvb = galaxy_gfx::compile_named("nv12", NV12_HLSL, "ps_uv", "ps_5_0")?;
             let (mut vs, mut ps_y, mut ps_uv) = (None, None, None);
             device.CreateVertexShader(&vsb, None, Some(&mut vs)).map_err(e)?;
             device.CreatePixelShader(&yb, None, Some(&mut ps_y)).map_err(e)?;

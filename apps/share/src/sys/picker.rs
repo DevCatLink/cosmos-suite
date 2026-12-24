@@ -19,12 +19,11 @@ fn run(owner: Option<HWND>, folders: bool, title: &str) -> Vec<PathBuf> {
         let n = items.GetCount().unwrap_or(0);
         let mut out = vec![];
         for i in 0..n {
-            if let Ok(it) = items.GetItemAt(i) {
-                if let Ok(p) = it.GetDisplayName(SIGDN_FILESYSPATH) {
+            if let Ok(it) = items.GetItemAt(i)
+                && let Ok(p) = it.GetDisplayName(SIGDN_FILESYSPATH) {
                     if let Ok(s) = p.to_string() { out.push(PathBuf::from(s)); }
                     CoTaskMemFree(Some(p.0 as _));
                 }
-            }
         }
         out
     }

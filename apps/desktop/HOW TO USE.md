@@ -114,6 +114,11 @@ The colours follow the shared Cosmos Suite look in `%LOCALAPPDATA%\GalaxyStudio\
 - **Two screens:** a video wallpaper now plays on every screen, each with the whole picture, instead of only on the main one. Each screen pauses its own video while a window covers it.
 - There is now a version for x64 PCs (Ryzen/Intel) next to the ARM64 one for the Galaxy Book.
 
+## What's new in 0.4.1
+
+- The menu and the widgets come back by themselves after a graphics driver update.
+- Renaming a file such as `.gitignore` selects its whole name.
+
 ## What's new in 0.4.0
 
 - **New widget "Weather and clock"**, like the one on your phone. Add it with **+ Widgets**; it is the first one in the list.

@@ -279,6 +279,14 @@ pub fn card(app: &App) -> egui::Frame {
     egui::Frame::new().fill(glass(bg(2), app)).corner_radius(26).inner_margin(16)
 }
 
+/// Our colours and widgets for the media picker.
+pub fn picker_look() -> galaxy_picker::Look {
+    galaxy_picker::Look {
+        window: bg(1), edge: FROST_EDGE, selected: accent_bg(), selected_text: accent_text(),
+        bold: |t, size| bold(t, size), slider: chunky_slider,
+    }
+}
+
 /// One UI 9 chunky slider: 12 px rail, 24 px white thumb. Returns (response, changed).
 pub fn chunky_slider(ui: &mut Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>, width: f32) -> egui::Response {
     let (rect, mut resp) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click_and_drag());

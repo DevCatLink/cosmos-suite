@@ -789,6 +789,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "galaxy-gfx"
+version = "1.0.0"
+dependencies = [
+ "egui",
+ "windows",
+]
+
+[[package]]
+name = "galaxy-picker"
+version = "1.0.0"
+dependencies = [
+ "egui",
+ "serde",
+ "serde_json",
+ "windows",
+]
+
+[[package]]
+name = "galaxy-power"
+version = "1.0.0"
+dependencies = [
+ "windows",
+]
+
+[[package]]
 name = "galaxy-procinfo"
 version = "0.1.0"
 dependencies = [
@@ -798,11 +823,14 @@ dependencies = [
 
 [[package]]
 name = "galaxy-settings"
-version = "0.4.15"
+version = "0.4.16"
 dependencies = [
  "egui",
  "egui-winit",
  "galaxy-device-info",
+ "galaxy-gfx",
+ "galaxy-picker",
+ "galaxy-power",
  "galaxy-procinfo",
  "galaxy-window-state",
  "galaxy_update",
@@ -823,7 +851,7 @@ dependencies = [
 
 [[package]]
 name = "galaxy_update"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "ed25519-dalek",
  "egui",

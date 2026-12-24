@@ -1,6 +1,6 @@
 [package]
 name = "galaxy-photo"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 license = "GPL-3.0-only"
 
@@ -10,6 +10,9 @@ path = "src/main.rs"
 
 [dependencies]
 galaxy-window-state = { path = "../common/window_state" }
+galaxy-gfx = { path = "../common/gfx" }
+galaxy-power = { path = "../common/power" }
+galaxy-picker = { path = "../common/picker" }
 egui = "0.38.1"
 egui-winit = "0.38.1"
 memmap2 = "0.9.12"

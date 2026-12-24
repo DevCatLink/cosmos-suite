@@ -8,7 +8,7 @@ use egui::{Color32, CornerRadius, Rect, RichText, Sense, Stroke, Ui, pos2, vec2}
 use super::*;
 use super::rows::{self, Row, RowKind};
 use crate::app::{App, Ask, Filter, Sort, Source};
-use crate::picker::index::{self, Kind};
+use galaxy_picker::index::{self, Kind};
 
 // One UI Gallery: a tight photo grid (4 px), date headers on the 4/8 scale
 const GAP: f32 = 4.0;
@@ -248,7 +248,7 @@ fn content(ui: &mut Ui, app: &mut App) {
                 }
             });
             if icon_button(ui, ic::OPEN, "Open photos or videos… (Ctrl+O)").clicked() {
-                app.picker = Some(crate::picker::Picker::open(crate::picker::Filter::All, true));
+                app.picker = Some(galaxy_picker::Picker::open(galaxy_picker::Filter::All, true).styled(crate::ui::picker_look()));
             }
             let mut w = ui.visuals_mut().widgets.clone();
             for s in [&mut w.inactive, &mut w.hovered, &mut w.active] { s.corner_radius = PILL; }
@@ -463,9 +463,9 @@ fn tile(ui: &Ui, app: &mut App, rect: Rect, id: u32, hovered: bool) {
     let e = &app.items[id as usize].e;
     if e.kind == Kind::Video {
         let label = if e.duration > 0.0 { index::duration_label(e.duration) } else { ic::PLAY.to_string() };
-        crate::picker::badge(p, rect.right_bottom() + vec2(-6.0, -6.0), egui::Align2::RIGHT_BOTTOM, &label, Color32::from_black_alpha(155));
+        galaxy_picker::badge(p, rect.right_bottom() + vec2(-6.0, -6.0), egui::Align2::RIGHT_BOTTOM, &label, Color32::from_black_alpha(155));
     } else if e.kind == Kind::Raw {
-        crate::picker::badge(p, rect.left_top() + vec2(6.0, 6.0), egui::Align2::LEFT_TOP, "RAW", RAW_BADGE);
+        galaxy_picker::badge(p, rect.left_top() + vec2(6.0, 6.0), egui::Align2::LEFT_TOP, "RAW", RAW_BADGE);
     }
     let fav = app.is_fav(id);
     let heart = fav || (hovered && app.selected.is_empty());

@@ -880,8 +880,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "galaxy-gfx"
+version = "1.0.0"
+dependencies = [
+ "egui",
+ "windows",
+]
+
+[[package]]
 name = "galaxy-play"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -889,6 +897,7 @@ dependencies = [
  "egui",
  "egui-winit",
  "galaxy-device-info",
+ "galaxy-gfx",
  "galaxy-window-state",
  "galaxy_update",
  "getrandom 0.2.17",
@@ -919,7 +928,7 @@ dependencies = [
 
 [[package]]
 name = "galaxy_update"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "ed25519-dalek",
  "egui",

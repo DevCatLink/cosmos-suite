@@ -66,7 +66,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             device_id: galaxy_display_proto::pair::gen_uuid(),
-            device_name: computer_name().unwrap_or_else(|| "Galaxy Book S".into()),
+            device_name: computer_name().unwrap_or_else(|| "PC".into()),
             arrange: Arrange::Right,
             preset_ac: Preset::Balanced,
             preset_battery: Preset::Battery,

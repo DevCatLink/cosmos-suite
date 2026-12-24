@@ -107,8 +107,8 @@ impl Renderer {
     pub fn new(device: &ID3D11Device, ctx: &ID3D11DeviceContext) -> Result<Renderer, String> {
         unsafe {
             let (mut vs, mut ps, mut smp, mut blend, mut rast, mut cb) = (None, None, None, None, None, None);
-            device.CreateVertexShader(&crate::gfx::compile(HLSL, "vs", "vs_4_0")?, None, Some(&mut vs)).map_err(e)?;
-            device.CreatePixelShader(&crate::gfx::compile(HLSL, "ps", "ps_4_0")?, None, Some(&mut ps)).map_err(e)?;
+            device.CreateVertexShader(&galaxy_gfx::compile(HLSL, "vs", "vs_4_0")?, None, Some(&mut vs)).map_err(e)?;
+            device.CreatePixelShader(&galaxy_gfx::compile(HLSL, "ps", "ps_4_0")?, None, Some(&mut ps)).map_err(e)?;
             let sd = D3D11_SAMPLER_DESC { Filter: D3D11_FILTER_MIN_MAG_MIP_LINEAR, AddressU: D3D11_TEXTURE_ADDRESS_CLAMP, AddressV: D3D11_TEXTURE_ADDRESS_CLAMP,
                 AddressW: D3D11_TEXTURE_ADDRESS_CLAMP, MaxLOD: f32::MAX, ..Default::default() };
             device.CreateSamplerState(&sd, Some(&mut smp)).map_err(e)?;

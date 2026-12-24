@@ -37,9 +37,8 @@ impl UdpOut {
                         continue;
                     }
                 };
-                if let Some(p) = opener.open(&buf[..n]) {
-                    if p.first() == Some(&KIND_HELLO) { *p2.lock().unwrap() = Some(from); }
-                }
+                if let Some(p) = opener.open(&buf[..n])
+                    && p.first() == Some(&KIND_HELLO) { *p2.lock().unwrap() = Some(from); }
             }
         })?;
         Ok(UdpOut { sock, crypt: Crypt::new(&key, DIR_LAPTOP), peer, quit, port })

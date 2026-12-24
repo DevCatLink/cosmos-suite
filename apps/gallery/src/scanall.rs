@@ -25,7 +25,7 @@ use windows::Win32::System::Threading::*;
 use windows::core::{PCWSTR, w};
 
 use crate::app::Settings;
-use crate::picker::index;
+use galaxy_picker::index;
 use crate::scan::{self, Cmd, Progress};
 
 const WINDOW: PCWSTR = w!("Local\\GalaxyGallery-Window");

@@ -191,12 +191,11 @@ pub fn request(method: &str, url: &str, headers: &[(&str, &str)], body: Option<(
             }
         }
         let resp = parse_response(&raw)?;
-        if method == "GET" && matches!(resp.status, 301 | 302 | 303 | 307 | 308) {
-            if let Some(loc) = resp.header("location") {
+        if method == "GET" && matches!(resp.status, 301 | 302 | 303 | 307 | 308)
+            && let Some(loc) = resp.header("location") {
                 url = u.join(loc);
                 continue;
             }
-        }
         if resp.body.len() > max { return Err("response too large".into()); }
         return Ok(resp);
     }

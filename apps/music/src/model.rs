@@ -51,7 +51,7 @@ impl Track {
             None => (named(show), Covers::parse(if v["images"].is_array() { &v["images"] } else { &show["images"] })),
         };
         let mut artists = artists(&v["artists"]);
-        if artists.is_empty() { if let Some(n) = show["name"].as_str() { artists.push(Named { id: String::new(), name: n.into() }); } }
+        if artists.is_empty() && let Some(n) = show["name"].as_str() { artists.push(Named { id: String::new(), name: n.into() }); }
         Some(Track {
             uri, name: text(&v["name"]), artists, album: al, covers,
             ms: v["duration_ms"].as_u64().unwrap_or(0) as u32,
@@ -134,7 +134,7 @@ pub fn track_page(v: &Value, album: Option<&Item>) -> (usize, Vec<Option<Track>>
 pub fn recent_tracks(v: &Value) -> Vec<Track> {
     let mut out: Vec<Track> = Vec::new();
     for i in v["items"].as_array().into_iter().flatten() {
-        if let Some(t) = Track::parse(&i["track"], None) { if !out.iter().any(|o| o.uri == t.uri) { out.push(t); } }
+        if let Some(t) = Track::parse(&i["track"], None) && !out.iter().any(|o| o.uri == t.uri) { out.push(t); }
     }
     out
 }

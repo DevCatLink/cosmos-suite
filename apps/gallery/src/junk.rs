@@ -15,7 +15,7 @@
 //! User overrides (Settings → Folders): "Always include" folders are walked and never flagged;
 //! "Excluded" folders are skipped.
 
-use crate::picker::index::{Entry, Kind};
+use galaxy_picker::index::{Entry, Kind};
 
 /// Folder names (lower case) that are never walked.
 const SKIP_DIRS: &[&str] = &[

@@ -13,7 +13,6 @@ mod cells;
 mod config;
 mod cover;
 mod desk;
-mod gfx;
 mod glass;
 mod grid;
 mod jobs;
@@ -186,7 +185,7 @@ impl DesktopHandle {
 /// process), its Settings open instead and the returned handle only forwards commands.
 pub fn run(hwnd_parent_opt: Option<isize>) -> DesktopHandle {
     let started = Instant::now();
-    gfx::shader_cache::init(util::data_dir().join("shaders"));
+    galaxy_gfx::shader_cache::init(util::data_dir().join("shaders"));
     unsafe {
         let m = CreateMutexW(None, false, w!("Local\\GalaxyStudio.Desktop"));
         if GetLastError() == ERROR_ALREADY_EXISTS || RUNNING.swap(true, Ordering::SeqCst) {

@@ -37,7 +37,8 @@ use windows::Win32::Foundation::HWND;
 
 use app::{App, WinCmd};
 use config::MouseMode;
-use gfx::{Gfx, painter::Painter, video::VideoRenderer};
+use galaxy_gfx::painter::Painter;
+use gfx::{Gfx, video::VideoRenderer};
 use stream::{Frame, input};
 use sys::{gaming, shell};
 
@@ -108,6 +109,7 @@ impl Runtime {
         if ws.place(hwnd, false) { window.set_maximized(true); }
         window.set_visible(true);
         let size = window.inner_size();
+        galaxy_gfx::shader_cache::init(crate::sys::shell::data_dir().join("shaders"));
         let gfx = Gfx::new(hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
         let mut painter = Painter::new(&gfx.device)?;
         painter.clear = [0.0, 0.0, 0.0, 1.0];
@@ -207,17 +209,17 @@ impl Runtime {
             self.mmcss = None;
             if self.exit_after_stream { self.next_repaint = None; return; }
         }
-        if self.gfx.lost {
+        if self.gfx.lost() {
             if self.app.stream.is_some() {
                 self.app.stream_ended("The graphics driver was restarted.".into());
             } else if self.recover_at.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
                 self.recover_at = Some(Instant::now());
-                if let Err(e) = self.recover() { shell::log(&format!("graphics: {e}")); self.gfx.lost = true; }
+                if let Err(e) = self.recover() { shell::log(&format!("graphics: {e}")); }
             }
         }
         if self.app.stream.is_some() { self.stream_frame(t0) } else { self.ui_frame(t0) }
         self.apply_win();
-        if self.gfx.lost && !self.hidden { self.next_repaint = Some(Instant::now() + Duration::from_millis(200)); }
+        if self.gfx.lost() && !self.hidden { self.next_repaint = Some(Instant::now() + Duration::from_millis(200)); }
         let snap = self.app.stream.as_ref().map(|s| (s.stats.clone(), s.power));
         let screen = format!("{:?}", self.app.screen);
         self.perf.tick(&screen, snap.as_ref().map(|(a, b)| (a, b)));
@@ -251,13 +253,12 @@ impl Runtime {
     }
 
     fn ui_frame(&mut self, t0: Instant) {
-        let out = self.run_egui();
+        let mut out = self.run_egui();
         let prims = self.egui.tessellate(out.shapes, out.pixels_per_point);
-        if let Some(rtv) = self.gfx.backbuffer().cloned() {
-            self.gfx.wait(100);
-            self.painter.paint(&self.gfx.ctx, &rtv, self.gfx.size, out.pixels_per_point, &prims, &out.textures_delta, true);
-            self.gfx.present(true);
-        } else { self.painter.skip(&self.gfx.ctx, &out.textures_delta); }
+        let rtv = self.gfx.backbuffer().cloned();
+        if rtv.is_some() { self.gfx.wait(100); }
+        self.painter.paint(&self.gfx.ctx, rtv.as_ref(), self.gfx.size, out.pixels_per_point, &prims, &mut out.textures_delta);
+        if rtv.is_some() { self.gfx.present(true); }
         if let Some(m) = self.window.current_monitor() {
             if let Some(hz) = m.refresh_rate_millihertz().filter(|hz| *hz > 0) { self.app.refresh_x100 = (hz / 10) as i32; }
             self.app.screen_px = m.size().into();
@@ -298,14 +299,14 @@ impl Runtime {
                 }
                 None => unsafe { self.gfx.ctx.ClearRenderTargetView(&rtv, &[0.0, 0.0, 0.0, 1.0]) },
             }
-            if let Some(out) = ppp_out {
+            if let Some(mut out) = ppp_out {
                 let prims = self.egui.tessellate(out.shapes, out.pixels_per_point);
-                self.painter.paint(&self.gfx.ctx, &rtv, size, out.pixels_per_point, &prims, &out.textures_delta, false);
+                self.painter.paint_over(&self.gfx.ctx, Some(&rtv), size, out.pixels_per_point, &prims, &mut out.textures_delta);
                 let delay = out.viewport_output.get(&egui::ViewportId::ROOT).map(|v| v.repaint_delay).unwrap_or(Duration::MAX);
                 self.next_repaint = if delay.is_zero() { Some(Instant::now() + crate::sys::frame_interval()) } else if delay < Duration::from_secs(3600) { Some(Instant::now() + delay) } else { None };
             } else { self.next_repaint = None; }
             self.gfx.present(vsync);
-        } else if let Some(out) = ppp_out { self.painter.skip(&self.gfx.ctx, &out.textures_delta); }
+        } else if let Some(mut out) = ppp_out { self.painter.skip(&self.gfx.ctx, &mut out.textures_delta); }
         if fresh {
             if let (Some(s), Some(f)) = (&self.app.stream, &self.current) {
                 let c = s.session.stats();

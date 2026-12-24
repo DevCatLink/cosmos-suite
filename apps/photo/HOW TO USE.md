@@ -254,6 +254,10 @@ reopens the same photo. It never restarts during an export. Keep `..\GalaxyUpdat
 - Fixed: in the picker, files without a capture date could show a time one hour off.
 - Newer built-in updater: changing an update setting no longer undoes what another app changed.
 
+## What's new in 0.3.1
+
+- The window comes back by itself after a graphics driver update. Before, it could stay blank until something moved.
+
 ## What's new in 0.3.0
 - **Gradient masks** (G): linear and radial, with handles on the photo, feather, invert and subtract.
 - **Text layers** (T): any installed font, colour, size, spacing and rotation. Text stays editable.

@@ -3,14 +3,19 @@
 
 pub mod account;
 pub mod creds;
+#[path = "../../../common/mail/html.rs"]
 pub mod html;
+#[path = "../../../common/mail/imap.rs"]
 pub mod imap;
+#[path = "../../../common/mail/mime.rs"]
 pub mod mime;
 pub mod net;
 pub mod oauth;
+#[path = "../../../common/mail/smtp.rs"]
 pub mod smtp;
 pub mod store;
 pub mod sync;
+#[path = "../../../common/mail/util.rs"]
 pub mod util;
 
 /// %LOCALAPPDATA%\GalaxyStudio\Mail

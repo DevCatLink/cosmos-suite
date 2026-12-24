@@ -37,10 +37,10 @@ pub fn addresses() -> (Vec<Ipv4Addr>, Vec<Ipv4Addr>, Option<Ipv4Addr>) {
                 if (*a).OperStatus == IfOperStatusUp {
                     let mut mine = vec![];
                     let mut u = (*a).FirstUnicastAddress;
-                    while !u.is_null() { if let Some(ip) = v4(&(*u).Address) { if !ip.is_loopback() && !ip.is_link_local() { mine.push(ip); } } u = (*u).Next; }
+                    while !u.is_null() { if let Some(ip) = v4(&(*u).Address) && !ip.is_loopback() && !ip.is_link_local() { mine.push(ip); } u = (*u).Next; }
                     let mut has_gw = false;
                     let mut g = (*a).FirstGatewayAddress;
-                    while !g.is_null() { if let Some(ip) = v4(&(*g).Address) { if !ip.is_unspecified() { gws.push(ip); has_gw = true; } } g = (*g).Next; }
+                    while !g.is_null() { if let Some(ip) = v4(&(*g).Address) && !ip.is_unspecified() { gws.push(ip); has_gw = true; } g = (*g).Next; }
                     if has_gw && primary.is_none() { primary = mine.first().copied(); }
                     ips.extend(mine);
                 }

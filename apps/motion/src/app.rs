@@ -277,7 +277,7 @@ pub struct App {
     pub key_listen: Option<&'static str>,
     pub settings_msg: String,
     pub dialog: Option<Dialog>,
-    pub picker: Option<crate::picker::Picker>,
+    pub picker: Option<galaxy_picker::Picker>,
     pub perf_hud: bool,
     /// (ui fps, last render ms, working set MB)
     pub perf: (f32, f32, f32),

@@ -78,7 +78,7 @@ fn stop_running() {
 
 /// Restart with fresh settings (preset, mode, orientation).
 pub fn restart() {
-    if let Some(s) = crate::net::session::current() { if is_running() { start(s); } }
+    if let Some(s) = crate::net::session::current() && is_running() { start(s); }
 }
 
 /// The stream: what is captured and how it goes out.
@@ -113,11 +113,10 @@ fn plan(sess: &Session) -> Result<Plan, String> {
         TransportPref::Auto => if t.udp && t.link != Link::Usb { Transport::Udp } else { Transport::Tcp },
     };
     let base = Plan { mode: Mode::Mirror, output: None, hwnd: None, max, fps: preset.fps(), kbps: preset.kbps(), transport, title: String::new(), preset, detach: None };
-    if s.mode == ModePref::Window {
-        if let Some((h, title)) = win.filter(|(h, _)| display::window_rect(*h).is_some()) {
+    if s.mode == ModePref::Window
+        && let Some((h, title)) = win.filter(|(h, _)| display::window_rect(*h).is_some()) {
             return Ok(Plan { mode: Mode::Window, hwnd: Some(h), title, ..base });
         }
-    }
     if s.mode == ModePref::Extend {
         if let Some(mut vm) = display::find_virtual() {
             match crate::driver::ensure_modes() {
@@ -252,7 +251,7 @@ fn run_plan(sess: &Arc<Session>, stop: &AtomicBool, plan: &Plan) {
         first = false;
     }
     input::release();
-    if let Some(name) = &plan.detach { if let Err(e) = display::detach(name) { state::log(&e); } }
+    if let Some(name) = &plan.detach && let Err(e) = display::detach(name) { state::log(&e); }
     let _ = sess.send(&Msg::StreamStop { reason: String::new() });
     state::with(|s| { s.streaming = None; s.stats = Default::default(); });
     crate::sys::live::update();
@@ -302,7 +301,7 @@ fn stream(sess: &Arc<Session>, stop: &AtomicBool, plan: &Plan, first: bool) -> R
     let interval = Duration::from_micros(1_000_000 / plan.fps.max(1) as u64);
     // the first captured picture is encoded as a key frame
     let (mut dirty, mut force_key, mut next_id) = (false, true, 0u32);
-    let mut last_sent = Instant::now() - interval;
+    let mut last_sent = Instant::now().checked_sub(interval).unwrap_or_else(Instant::now);
     let mut last_capture_us = now_us();
     let mut cursor = (0i32, 0i32, false);
     let mut dd_pointer = matches!(src, Source::Win(_)); // WGC draws the cursor itself
@@ -337,14 +336,13 @@ fn stream(sess: &Arc<Session>, stop: &AtomicBool, plan: &Plan, first: bool) -> R
         let scale = |x: i32, y: i32| ((x as i64 * w as i64 / sw.max(1) as i64) as i32, (y as i64 * h as i64 / sh.max(1) as i64) as i32);
         let mut new_cursor = None;
         if let Some((x, y, vis)) = cap.pointer { dd_pointer = true; let (x, y) = scale(x, y); new_cursor = Some((x, y, vis)); }
-        else if !dd_pointer && started.elapsed() > Duration::from_secs(2) {
-            if let Some((x, y)) = cursor_pos() {
+        else if !dd_pointer && started.elapsed() > Duration::from_secs(2)
+            && let Some((x, y)) = cursor_pos() {
                 let (rx, ry, rw, rh) = desk_rect;
                 let inside = x >= rx && y >= ry && x < rx + rw && y < ry + rh;
                 let (x, y) = scale(x - rx, y - ry);
                 new_cursor = Some((x, y, inside));
             }
-        }
         if let Some(c) = new_cursor.filter(|c| *c != cursor) { cursor = c; let _ = sess.send(&Msg::Cursor { x: c.0, y: c.1, visible: c.2 }); }
         if let Some(s) = cap.shape {
             let _ = sess.send_with(&Msg::CursorShape { w: s.w, h: s.h, hx: s.hx, hy: s.hy, len: s.rgba.len() as u64 }, &s.rgba);

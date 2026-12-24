@@ -1,6 +1,7 @@
 //! Media library: imported files, a single low-priority import worker, and memory-mapped audio.
 
 pub mod decoder;
+#[path = "../../../common/media/mp4.rs"]
 pub mod mp4;
 mod mp3;
 pub mod probe;

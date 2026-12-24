@@ -418,14 +418,12 @@ pub fn draw(ui: &mut Ui, app: &mut App) {
     settings::window(ui.ctx(), app);
     dialogs(ui.ctx(), app);
     move_dialog(ui.ctx(), app);
-    if let Some(c) = &mut app.compose {
-        if let Some(p) = &mut c.picker {
-            if let Some(paths) = p.show(ui.ctx()) {
+    if let Some(c) = &mut app.compose
+        && let Some(p) = &mut c.picker
+            && let Some(paths) = p.show(ui.ctx()) {
                 c.picker = None;
                 for path in paths { c.attach_path(path); }
             }
-        }
-    }
     tray_menu(ui.ctx(), app);
     toast(ui.ctx(), app);
     if app.perf_hud { hud(ui.ctx(), app); }

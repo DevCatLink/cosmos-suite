@@ -13,7 +13,6 @@
 
 #![windows_subsystem = "windows"]
 
-#[cfg(windows)] mod gfx;
 #[cfg(windows)] mod theme;
 #[cfg(windows)] mod ui;
 #[cfg(windows)] mod win;

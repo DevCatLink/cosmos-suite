@@ -110,9 +110,8 @@ pub fn revoke(id: &str) {
     save_trust(t);
     drop(g);
     crate::relay_hook::on_revoke(id); // GALAXY RELAY HOOK
-    if let (Some(fp), Some(s)) = (fp, session()) {
-        if s.fp.eq_ignore_ascii_case(&fp) { s.send(&Msg::Unpair); s.chan.close(); }
-    }
+    if let (Some(fp), Some(s)) = (fp, session())
+        && s.fp.eq_ignore_ascii_case(&fp) { s.send(&Msg::Unpair); s.chan.close(); }
     hub::wake();
 }
 
@@ -317,7 +316,7 @@ fn establish(chan: Arc<Chan>, fp: String, hotspot: bool) -> Arc<Session> {
         requeue_out(); // its `closed` no longer does it: `s` is the current session
     }
     crate::log(&format!("link: session established{}", if hotspot { " over the phone hotspot" } else { "" }));
-    let (name, bat) = (hub::lock().settings.device_name.clone(), crate::power::status());
+    let (name, bat) = (hub::lock().settings.device_name.clone(), crate::power::now());
     s.send(&Msg::Hello { name, model: crate::sys::reg::pc_model(), battery: bat.percent, charging: Some(bat.ac), app_v: env!("CARGO_PKG_VERSION").into() });
     crate::ipc::push_state();
     // resume anything that was interrupted
@@ -369,9 +368,8 @@ fn on_frame(s: &Arc<Session>, f: Frame) {
             });
             // keep the trust entry's display name current
             let mut g = trust();
-            if let Some(t) = g.as_mut() {
-                if let Some(p) = t.peers.iter_mut().find(|p| p.fp == s.fp) { if p.name != name { p.name = name; p.model = model; save_trust(t); } }
-            }
+            if let Some(t) = g.as_mut()
+                && let Some(p) = t.peers.iter_mut().find(|p| p.fp == s.fp) && p.name != name { p.name = name; p.model = model; save_trust(t); }
             drop(g);
             request_calendar(s);
             crate::ipc::push_state();

@@ -782,6 +782,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "galaxy-gfx"
+version = "1.0.0"
+dependencies = [
+ "egui",
+ "windows",
+]
+
+[[package]]
 name = "galaxy-window-state"
 version = "1.0.1"
 dependencies = [
@@ -792,11 +800,12 @@ dependencies = [
 
 [[package]]
 name = "galaxy_update"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "ed25519-dalek",
  "egui",
  "egui-winit",
+ "galaxy-gfx",
  "galaxy-window-state",
  "serde",
  "serde_json",

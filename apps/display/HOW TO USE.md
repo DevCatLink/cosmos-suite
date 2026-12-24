@@ -13,7 +13,7 @@ What's in this folder:
 
 The same app also runs on a desktop PC with Windows 11 x64: see section 7.
 
-Version 0.2.10 (Windows) / 1.2.0 (tablet): One UI 9 look (true black, #171717 cards, system blue),
+Version 0.2.11 (Windows) / 1.2.0 (tablet): One UI 9 look (true black, #171717 cards, system blue),
 a compact laptop window, one status line instead of a status pill, and built-in updates.
 
 ## 1. Install the app on the tablet (sideloading)
@@ -222,6 +222,13 @@ Bug fixes only; everything looks and works as before. Windows app and tablet app
   decoder is freed when the connection ends.
 
 Update both sides: 1.1.3 installs over 1.1.2 and keeps the pairing. The older tablet app still works.
+
+## What's new in 0.2.11
+
+- The window comes back by itself after a graphics driver update. Before, it could stay blank until something moved.
+- Opens faster from the second start on.
+- Opening it right after closing it works.
+- No crash when it starts right after Windows.
 
 ## What's new in 0.2.10
 

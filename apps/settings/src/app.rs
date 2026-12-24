@@ -231,7 +231,7 @@ pub struct App {
     pub modes: HashMap<String, Vec<(u32, u32, u32)>>,
     pub pending_mode: Option<PendingMode>,
     pub wallpaper: Option<(Vec<(String, String)>, i32)>,
-    pub picker: Option<crate::picker::Picker>,
+    pub picker: Option<galaxy_picker::Picker>,
     pub update_status: Option<serde_json::Value>,
     /// Cosmos Index: "Index all drives now" and its AI model download.
     pub index: sys::indexall::View,
@@ -599,13 +599,13 @@ impl App {
     }
 
     /// Windows' file dialog on its own thread (the window keeps drawing); the paths come back as `Done::Picked(tag, …)`.
-    pub fn pick(&mut self, tag: &'static str, folder: bool, filter: crate::picker::Filter) {
+    pub fn pick(&mut self, tag: &'static str, folder: bool, filter: galaxy_picker::Filter) {
         let tx = self.tx.clone();
         let ctx = self.ctx.clone();
         self.jobs += 1;
         let _ = std::thread::Builder::new().name("pick".into()).spawn(move || {
             unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
-            let v = if folder { sys::shell::pick_folder() } else { crate::picker::windows_dialog(filter, false) };
+            let v = if folder { sys::shell::pick_folder() } else { galaxy_picker::windows_dialog(filter, false) };
             let _ = tx.send(Done::Picked(tag, v));
             ctx.request_repaint();
         });

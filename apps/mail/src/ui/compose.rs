@@ -39,7 +39,7 @@ pub struct Compose {
     pub draft_account: String,
     /// The signature block the body started with: a message that is only its signature counts as empty.
     pub signature: String,
-    #[serde(skip)] pub picker: Option<crate::picker::Picker>,
+    #[serde(skip)] pub picker: Option<galaxy_picker::Picker>,
     #[serde(skip)] dirty: bool,
     #[serde(skip)] saved_at: Option<Instant>,
     #[serde(skip)] no_subject_ok: bool,
@@ -319,8 +319,8 @@ fn inline_html(line: &str) -> String {
         }
         if c[i] == '[' {
             let rest: String = c[i..].iter().collect();
-            if let Some(close) = rest.find("](") {
-                if let Some(end) = rest[close..].find(')') {
+            if let Some(close) = rest.find("](")
+                && let Some(end) = rest[close..].find(')') {
                     let text = &rest[1..close];
                     let url = &rest[close + 2..close + end];
                     if !url.contains(' ') {
@@ -329,7 +329,6 @@ fn inline_html(line: &str) -> String {
                         continue;
                     }
                 }
-            }
         }
         let rest: String = c[i..].iter().take(8).collect();
         if rest.starts_with("https://") || rest.starts_with("http://") {
@@ -538,7 +537,7 @@ pub fn ui(ui: &mut Ui, app: &mut App) {
             if ui.add(send).on_hover_text("Send (Ctrl+Enter)").clicked() { close = Some("send"); }
             if icon_button(ui, ic::DELETE, "Discard").clicked() { close = Some("discard"); }
             if icon_button(ui, ic::ATTACH, "Attach files").clicked() { for p in crate::sys::pick_files() { c.attach_path(p); } }
-            if icon_button(ui, ic::PHOTO, "Attach photos or videos").clicked() { c.picker = Some(crate::picker::Picker::open(crate::picker::Filter::All, true)); }
+            if icon_button(ui, ic::PHOTO, "Attach photos or videos").clicked() { c.picker = Some(galaxy_picker::Picker::open(galaxy_picker::Filter::All, true)); }
         });
     });
     ui.add_space(12.0);

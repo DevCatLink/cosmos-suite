@@ -324,9 +324,8 @@ fn info(t: &Toast) -> Option<crate::ToastInfo> {
 
 /// Show a pop-up: the host's (if it takes it) or the built-in One UI one.
 pub fn toast(t: Toast) {
-    if let Some(hook) = crate::HOOKS.get().and_then(|h| h.on_toast.as_ref()) {
-        if let Some(i) = info(&t) { if hook(&i) { wake(); return; } }
-    }
+    if let Some(hook) = crate::HOOKS.get().and_then(|h| h.on_toast.as_ref())
+        && let Some(i) = info(&t) && hook(&i) { wake(); return; }
     with(|s| s.toasts.push_back(ToastEntry { toast: t, shown: Instant::now(), reply: String::new() }));
 }
 
@@ -350,7 +349,9 @@ fn append_history(h: &HistoryEntry) {
         let txt = std::fs::read_to_string(&p).unwrap_or_default();
         let lines: Vec<&str> = txt.lines().collect();
         let keep = lines[lines.len().saturating_sub(400)..].join("\n") + "\n";
-        let _ = std::fs::write(&p, keep);
+        // through a second file: a power cut in between must not cost the whole history
+        let tmp = p.with_extension("tmp");
+        if std::fs::write(&tmp, keep).and_then(|_| std::fs::rename(&tmp, &p)).is_err() { let _ = std::fs::remove_file(&tmp); }
     }
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
         let _ = writeln!(f, "{}", serde_json::to_string(h).unwrap_or_default());

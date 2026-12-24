@@ -137,7 +137,7 @@ impl Engine {
         let ids: Vec<String> = self.workers.keys().cloned().collect();
         for id in ids {
             let keep = wanted.get(id.as_str()).is_some_and(|a| conn_key(a) == conn_key(&self.workers[&id].acct));
-            if !keep { if let Some(mut w) = self.workers.remove(&id) { w.stop(); } }
+            if !keep && let Some(mut w) = self.workers.remove(&id) { w.stop(); }
         }
         // the workers and the outbox thread read the accounts from here
         *self.shared.accounts.lock().unwrap() = accounts.to_vec();
@@ -314,7 +314,7 @@ fn sync_thread(sh: Arc<Shared>, a: Account, rx: Receiver<Cmd>) {
                     }
                 }
             } else {
-                if inbox { if let Some(f) = db.folder_by_role(&a.id, "inbox") { sync_folder(&sh, &a, &mut db, conn, &f)?; } }
+                if inbox && let Some(f) = db.folder_by_role(&a.id, "inbox") { sync_folder(&sh, &a, &mut db, conn, &f)?; }
                 for &id in &folders { if let Some(f) = db.folder(id) { sync_folder(&sh, &a, &mut db, conn, &f)?; } }
             }
             for &id in &olders { if let Some(f) = db.folder(id) { load_older(&sh, &a, &mut db, conn, &f)?; } }
@@ -714,11 +714,10 @@ fn outbox_thread(sh: Arc<Shared>, rx: Receiver<()>) {
             match account::send_smtp(&a, &clients, &item.rcpts, &item.raw) {
                 Ok(warnings) => {
                     if !db.outbox_done(item.id) { sent.insert(item.id); }
-                    if !a.server_saves_sent {
-                        if let Some(sent) = db.folder_by_role(&a.id, "sent") {
+                    if !a.server_saves_sent
+                        && let Some(sent) = db.folder_by_role(&a.id, "sent") {
                             db.push_op(&a.id, "append", serde_json::json!({"folder": sent.path, "flags": "\\Seen"}), Some(&item.raw), 0);
                         }
-                    }
                     if let Some(orig) = item.reply_to.and_then(|id| db.msg(id)) {
                         db.set_answered(orig.id);
                         if let Some(f) = db.folder(orig.folder) {

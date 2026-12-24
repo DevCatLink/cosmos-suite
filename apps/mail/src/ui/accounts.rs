@@ -246,7 +246,7 @@ pub fn add_form(ui: &mut Ui, app: &mut App) {
                     f.acct.auth = AuthKind::OAuth(p);
                     f.acct.imap_user = f.acct.email.clone();
                     f.acct.smtp_user.clear();
-                    f.pending = Some(oauth::begin(p, clients.get(p).clone(), f.acct.email.clone(), |u| crate::sys::open_uri(u)));
+                    f.pending = Some(oauth::begin(p, clients.get(p).clone(), f.acct.email.clone(), crate::sys::open_uri));
                 } else {
                     f.acct.auth = AuthKind::Password;
                     let (tx, rx) = channel();

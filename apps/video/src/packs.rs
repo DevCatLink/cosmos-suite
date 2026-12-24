@@ -37,11 +37,11 @@ fn download(url: &str, to: &Path) -> Result<(), String> {
 
 /// Installed pack version (from version.txt), if any.
 pub fn installed_version() -> Option<String> {
-    std::fs::read_to_string(crate::gl::pack_dir().join("version.txt")).ok().map(|s| s.trim().to_string())
+    std::fs::read_to_string(galaxy_transitions::pack_dir().join("version.txt")).ok().map(|s| s.trim().to_string())
 }
 
 fn install() -> Result<(usize, usize, String), String> {
-    let dir = crate::gl::pack_dir();
+    let dir = galaxy_transitions::pack_dir();
     let tmp = dir.with_file_name("gl-transitions.download");
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
 
@@ -91,10 +91,10 @@ fn install() -> Result<(usize, usize, String), String> {
     let mut skipped = 0;
     for (i, t) in catalog.iter().enumerate() {
         let name = t["name"].as_str().unwrap_or("").to_string();
-        set(Status::Working { step: format!("Converting for your graphics: {}", crate::gl::pretty(&name)), done: i, total });
+        set(Status::Working { step: format!("Converting for your graphics: {}", galaxy_transitions::pretty(&name)), done: i, total });
         let wgsl = staging.join("wgsl").join(format!("{name}.wgsl"));
         let has_textures = t["textures"].as_array().is_some_and(|a| !a.is_empty());
-        if !crate::gl::safe_name(&name) || has_textures || !wgsl.exists() { skipped += 1; continue; }
+        if !galaxy_transitions::safe_name(&name) || has_textures || !wgsl.exists() { skipped += 1; continue; }
         let mut params = serde_json::Map::new();
         if let Some(p) = t["params"].as_object() {
             for (k, v) in p { params.insert(k.clone(), serde_json::json!({ "type": v["type"], "default": v["default"] })); }
@@ -103,9 +103,9 @@ fn install() -> Result<(usize, usize, String), String> {
             "name": name, "author": t["author"], "license": t["license"], "description": t["description"],
             "tags": t["tags"], "params": params, "uniforms": layouts[&name]["uniforms"],
         });
-        let Ok(m) = serde_json::from_value::<crate::gl::Meta>(meta.clone()) else { skipped += 1; continue };
-        let entry = crate::gl::Entry { meta: m, source: crate::gl::Source::File(wgsl.clone()), builtin: false };
-        match crate::gl::bytecode(&entry) {
+        let Ok(m) = serde_json::from_value::<galaxy_transitions::Meta>(meta.clone()) else { skipped += 1; continue };
+        let entry = galaxy_transitions::Entry { meta: m, source: galaxy_transitions::Source::File(wgsl.clone()), builtin: false };
+        match galaxy_transitions::bytecode(&entry) {
             Ok(_) => metas.push(meta),
             Err(e) => { skipped += 1; crate::media::log(&format!("pack: {name} skipped: {e}")); }
         }
@@ -117,7 +117,7 @@ fn install() -> Result<(usize, usize, String), String> {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::rename(&staging, &dir).map_err(|e| e.to_string())?;
     let _ = std::fs::remove_dir_all(&tmp);
-    crate::gl::reload();
+    galaxy_transitions::reload();
     Ok((metas.len(), skipped, version))
 }
 
@@ -137,16 +137,16 @@ fn start_install() {
 }
 
 fn remove() -> Result<(), String> {
-    let d: PathBuf = crate::gl::pack_dir();
+    let d: PathBuf = galaxy_transitions::pack_dir();
     if d.exists() { std::fs::remove_dir_all(&d).map_err(|e| e.to_string())?; }
-    crate::gl::reload();
+    galaxy_transitions::reload();
     Ok(())
 }
 
 pub fn ui(ui: &mut egui::Ui, _app: &mut App) {
     let st = get();
     if matches!(st, Status::Working { .. }) { ui.ctx().request_repaint_after(std::time::Duration::from_millis(150)); }
-    let (nb, np) = crate::gl::count();
+    let (nb, np) = galaxy_transitions::count();
     egui::Frame::new().fill(bg(3)).corner_radius(crate::ui::R_GROUP).inner_margin(16).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
@@ -181,7 +181,7 @@ pub fn ui(ui: &mut egui::Ui, _app: &mut App) {
                 match remove() { Ok(()) => set(Status::Idle), Err(e) => set(Status::Failed(e)) }
             }
             if ui.button("Open pack folder").clicked() {
-                let d = crate::gl::pack_dir();
+                let d = galaxy_transitions::pack_dir();
                 let _ = std::fs::create_dir_all(&d);
                 let _ = std::process::Command::new("explorer").arg(d).spawn();
             }

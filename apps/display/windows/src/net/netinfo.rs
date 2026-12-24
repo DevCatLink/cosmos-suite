@@ -43,7 +43,7 @@ pub fn adapters() -> Vec<Adapter> {
                     let mut ips = vec![];
                     let mut u = (*a).FirstUnicastAddress;
                     while !u.is_null() {
-                        if let Some(ip) = v4(&(*u).Address) { if !ip.is_loopback() { ips.push((ip, (*u).OnLinkPrefixLength)); } }
+                        if let Some(ip) = v4(&(*u).Address) && !ip.is_loopback() { ips.push((ip, (*u).OnLinkPrefixLength)); }
                         u = (*u).Next;
                     }
                     let desc = (*a).Description.to_string().unwrap_or_default().to_lowercase();

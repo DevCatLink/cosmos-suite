@@ -106,6 +106,13 @@ These buttons appear only when the other app is installed next to Cosmos Motion:
 - Settings → **Preview** sets how much memory RAM preview may use (default 1 GB). At full 1080p a frame takes about 8 MB; at half resolution, about 2 MB.
 - Performance log: start with `GalaxyMotion.exe --perf`. One line per second goes to `%LOCALAPPDATA%\GalaxyStudio\Motion\perf.jsonl`.
 
+## What's new in 0.3.1
+
+- Transitions you downloaded in Cosmos Studio appear here again.
+- The window comes back by itself after a graphics driver update. Before, it could stay blank until something moved.
+- The window for adding media shows folder lists correctly.
+- The right frame rate for some MKV files with a changing frame rate.
+
 ## What's new in 0.3.0
 - **Starts faster.** The shaders are prepared once and kept, and the parts of the app get ready at the same time instead of one after another.
 - **Safety copies.** Unsaved work is kept once a minute and offered again after a crash. See *Saving and updates*.

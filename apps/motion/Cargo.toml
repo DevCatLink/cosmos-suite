@@ -1,6 +1,6 @@
 [package]
 name = "galaxy-motion"
-version = "0.3.0"
+version = "0.3.1"
 edition = "2024"
 license = "GPL-3.0-only"
 
@@ -10,7 +10,10 @@ path = "src/main.rs"
 
 [dependencies]
 galaxy-window-state = { path = "../common/window_state" }
-naga = { version = "31", default-features = false, features = ["wgsl-in", "hlsl-out"] }
+galaxy-gfx = { path = "../common/gfx" }
+galaxy-power = { path = "../common/power" }
+galaxy-transitions = { path = "../common/gl-transitions" }
+galaxy-picker = { path = "../common/picker" }
 egui = "0.38.1"
 egui-winit = "0.38.1"
 egui_dock = "0.23.0"

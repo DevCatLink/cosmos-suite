@@ -8,9 +8,6 @@ mod api;
 mod app;
 mod auth;
 mod fonts;
-// shared Cosmos Suite modules copied verbatim (not every helper is used here)
-#[allow(dead_code)]
-mod gfx;
 mod http;
 mod images;
 mod log;
@@ -19,14 +16,11 @@ mod notify;
 mod nowbar;
 mod perf;
 mod player;
-#[allow(dead_code)]
-mod power;
 mod smtc;
 mod sys;
 mod ui;
-#[allow(dead_code)]
-mod wic;
 
+use galaxy_power as power;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -41,7 +35,7 @@ use winit::window::{Window, WindowId};
 use windows::Win32::Foundation::HWND;
 
 use app::App;
-use gfx::{Gfx, painter::Painter};
+use galaxy_gfx::{Gfx, Options, painter::Painter};
 
 /// Set by the network-change callback (another thread); the UI thread reacts in `App::pump`.
 pub static NET_CHANGED: AtomicBool = AtomicBool::new(false);
@@ -70,8 +64,6 @@ struct Runtime {
     next_repaint: Option<Instant>,
     last_look_check: Instant,
     minimized: bool,
-    /// Texture changes not on the graphics card yet.
-    textures: egui::TexturesDelta,
 }
 
 const MAX_TEX: usize = 8192;
@@ -114,7 +106,9 @@ impl Runtime {
         if ws.place(hwnd, false) { window.set_maximized(true); }
         window.set_visible(true);
         let size = window.inner_size();
-        let gfx = Gfx::new(hwnd, size.width.max(1), size.height.max(1)).map_err(|e| format!("Direct3D: {e}"))?;
+        galaxy_gfx::shader_cache::init(crate::sys::data_dir().join("shaders"));
+        let mut gfx = Gfx::new(Options::default(), hwnd, size.width.max(1), size.height.max(1)).map_err(|e| format!("Direct3D: {e}"))?;
+        gfx.watch(notify::wake);
         let painter = Painter::new(&gfx.device)?;
         let egui = egui::Context::default();
         let (_, palette) = app::load_look();
@@ -150,7 +144,7 @@ impl Runtime {
         }
         let view_page = app.page.clone();
         app.handle_args(args);
-        Ok(Runtime { view, view_page, ws, window, hwnd, applied: None, out: Some((gfx, painter)), max_tex: MAX_TEX, egui, state, app, next_repaint: None, last_look_check: Instant::now(), minimized: false, textures: Default::default() })
+        Ok(Runtime { view, view_page, ws, window, hwnd, applied: None, out: Some((gfx, painter)), max_tex: MAX_TEX, egui, state, app, next_repaint: None, last_look_check: Instant::now(), minimized: false })
     }
 
     /// Windows 11 backdrop + true-black title bar from the suite look.
@@ -248,14 +242,16 @@ impl Runtime {
     fn renew_gfx(&mut self) -> bool {
         if self.out.take().is_some() { log::write("graphics device lost, making a new one"); } // gone first: a window takes only one composition target
         let size = self.window.inner_size();
-        let Ok(gfx) = Gfx::new(self.hwnd, size.width.max(1), size.height.max(1)) else { return false };
+        #[cfg(feature = "selftest")]
+        if nowbar::TEST_FAIL.load(std::sync::atomic::Ordering::Relaxed) > 0 { nowbar::TEST_FAIL.fetch_sub(1, std::sync::atomic::Ordering::Relaxed); return false; }
+        let Ok(mut gfx) = Gfx::again(Options::default(), self.hwnd, size.width.max(1), size.height.max(1)) else { return false };
+        gfx.watch(notify::wake);
         let Ok(painter) = Painter::new(&gfx.device) else { return false };
         self.app.translucent_ok = gfx.translucent_ok;
         self.out = Some((gfx, painter));
         self.applied = None;
         ui::drop_textures(&self.egui);
         self.app.images.drop_textures(); // they come back from their files
-        self.textures.clear();
         // egui sends its letters only once; with another size limit it draws and sends them again
         self.max_tex = if self.max_tex == MAX_TEX { MAX_TEX - 1 } else { MAX_TEX };
         self.state.egui_input_mut().max_texture_side = Some(self.max_tex);
@@ -266,6 +262,8 @@ impl Runtime {
         // first call = this version started fine
         self.app.upd.frame(&self.egui);
         if !self.app.visible || self.minimized { return; }
+        #[cfg(feature = "selftest")]
+        if nowbar::TEST_LOST.swap(false, std::sync::atomic::Ordering::Relaxed) { self.out = None; }
         if self.out.as_ref().is_none_or(|(g, _)| g.lost()) && !self.renew_gfx() {
             self.next_repaint = Some(Instant::now() + Duration::from_secs(1));
             return;
@@ -278,16 +276,15 @@ impl Runtime {
         let more = self.app.images.frame(&self.egui);
         let raw = self.state.take_egui_input(&self.window);
         let app = &mut self.app;
-        let out = self.egui.run_ui(raw, |ui| ui::draw(ui, app));
+        let mut out = self.egui.run_ui(raw, |ui| ui::draw(ui, app));
         self.state.handle_platform_output(&self.window, out.platform_output);
         let ppp = out.pixels_per_point;
         let prims = self.egui.tessellate(out.shapes, ppp);
-        self.textures.append(out.textures_delta);
         let mut lost = false;
-        if let Some((gfx, painter)) = &mut self.out && let Some(rtv) = gfx.backbuffer() {
-            painter.paint(&gfx.ctx, &rtv, gfx.size, ppp, &prims, &self.textures);
-            self.textures.clear();
-            gfx.present();
+        if let Some((gfx, painter)) = &mut self.out {
+            let rtv = gfx.backbuffer();
+            painter.paint(&gfx.ctx, rtv.as_ref(), gfx.size, ppp, &prims, &mut out.textures_delta);
+            if rtv.is_some() { gfx.present(); }
             lost = gfx.lost();
         }
         let ms = t0.elapsed().as_secs_f32() * 1000.0;

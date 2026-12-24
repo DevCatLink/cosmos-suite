@@ -57,23 +57,29 @@ pub fn tooltip_size(ctx: &egui::Context, text: &str) -> egui::Vec2 {
 #[derive(Clone, Copy, Debug)]
 pub enum PeekAction { Activate(isize), Close(isize) }
 
-/// Card background + shadow, painted in bands that skip the thumbnail holes.
-fn card(painter: &egui::Painter, full: Rect, card: Rect, holes: &[Rect]) {
+/// `full` without the thumbnail holes, as rectangles. The holes come in rows from left to right,
+/// those of one row equally high.
+pub fn bands(full: Rect, holes: &[Rect]) -> Vec<Rect> {
     let mut bands = Vec::new();
-    if let (Some(first), Some(_)) = (holes.first(), holes.last()) {
-        let (y0, y1) = (first.top(), first.bottom());
-        bands.push(Rect::from_min_max(full.min, pos2(full.right(), y0)));
-        bands.push(Rect::from_min_max(pos2(full.left(), y1), full.max));
+    let mut y = full.top();
+    for row in holes.chunk_by(|a, b| a.top() == b.top()) {
+        let (y0, y1) = (row[0].top(), row[0].bottom());
+        bands.push(Rect::from_min_max(pos2(full.left(), y), pos2(full.right(), y0)));
         let mut x = full.left();
-        for h in holes {
+        for h in row {
             bands.push(Rect::from_min_max(pos2(x, y0), pos2(h.left(), y1)));
             x = h.right();
         }
         bands.push(Rect::from_min_max(pos2(x, y0), pos2(full.right(), y1)));
-    } else {
-        bands.push(full);
+        y = y1;
     }
-    for b in bands {
+    bands.push(Rect::from_min_max(pos2(full.left(), y), full.max));
+    bands
+}
+
+/// Card background + shadow, painted around the thumbnail holes.
+fn card(painter: &egui::Painter, full: Rect, card: Rect, holes: &[Rect]) {
+    for b in bands(full, holes) {
         let bp = painter.with_clip_rect(b);
         super::glass(&bp, card, RADIUS, super::Level::Menu);
     }

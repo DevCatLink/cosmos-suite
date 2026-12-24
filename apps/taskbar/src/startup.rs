@@ -126,6 +126,49 @@ fn start(cmd: &str, what: &str) {
     std::thread::sleep(std::time::Duration::from_millis(400));
 }
 
+/// The programs of the Run keys, without ourselves: (key, name, command, turned off in startup apps).
+fn run_entries() -> Vec<(&'static str, String, String, bool)> {
+    const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+    let mut out = Vec::new();
+    for (root, path, approved, label) in [
+        (HKEY_CURRENT_USER, RUN, "Run", "HKCU"),
+        (HKEY_LOCAL_MACHINE, RUN, "Run", "HKLM"),
+        (HKEY_LOCAL_MACHINE, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", "Run32", "HKLM32"),
+    ] {
+        for (name, cmd) in values(root, path) {
+            if ours(&name, &cmd) { continue; }
+            let off = disabled(HKEY_CURRENT_USER, approved, &name) || disabled(HKEY_LOCAL_MACHINE, approved, &name);
+            out.push((label, name, cmd, off));
+        }
+    }
+    out
+}
+
+/// Wait until Windows' app host has started its share of the Run keys. It takes one after the other
+/// (all of them within 14 s on the Book4 Edge), so: until every program runs, or none has been added
+/// for a while. A program that ends again by itself doesn't hold this up.
+fn wait_for_host() -> std::collections::HashSet<String> {
+    let t0 = std::time::Instant::now();
+    let mut seen = std::collections::HashSet::new();
+    let mut last = t0;
+    loop {
+        let wanted: Vec<_> = run_entries().into_iter().filter(|e| !e.3).collect();
+        for (label, name, cmd, _) in &wanted {
+            let (exe, args) = split(cmd);
+            if running(&exe, &args) && seen.insert(format!("{label}\\{name}")) { last = std::time::Instant::now(); }
+        }
+        if host_done(wanted.len(), seen.len(), t0.elapsed().as_secs(), last.elapsed().as_secs()) { break; }
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+    log(&format!("startup items: {} run after {} s", seen.len(), t0.elapsed().as_secs()));
+    seen
+}
+
+/// `quiet`: seconds since the last new program. Before the first one it may take longer.
+fn host_done(wanted: usize, seen: usize, waited: u64, quiet: u64) -> bool {
+    seen >= wanted || waited >= 90 || quiet >= if seen == 0 { 40 } else { 12 }
+}
+
 /// Run everything once for this sign-in (call from the shell child; returns at once).
 pub fn run_once_per_sign_in() {
     std::thread::Builder::new().name("startup-items".into()).spawn(|| {
@@ -139,10 +182,9 @@ pub fn run_once_per_sign_in() {
         let _ = std::fs::write(marker(), &id);
         log("startup items: starting");
         // give the desktop and the tray host a moment, like Explorer's startup delay
-        // Windows' app host starts them itself, reportedly some 40 s after the sign-in: wait for that
-        // and then start only what is still missing
-        std::thread::sleep(std::time::Duration::from_secs(if crate::shellmode::host_is_shell() { 90 } else { 2 }));
-        const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        // Windows' app host works through the Run keys itself: then only what it leaves out is ours
+        let seen = if crate::shellmode::host_is_shell() { wait_for_host() } else { Default::default() };
         const RUN_ONCE: &str = r"Software\Microsoft\Windows\CurrentVersion\RunOnce";
         // RunOnce first (Explorer's order); delete the value before running it
         for (root, label) in [(HKEY_LOCAL_MACHINE, "HKLM"), (HKEY_CURRENT_USER, "HKCU")] {
@@ -151,16 +193,10 @@ pub fn run_once_per_sign_in() {
                 start(&cmd, &format!("RunOnce {label}\\{name}"));
             }
         }
-        for (root, path, approved, label) in [
-            (HKEY_CURRENT_USER, RUN, "Run", "HKCU"),
-            (HKEY_LOCAL_MACHINE, RUN, "Run", "HKLM"),
-            (HKEY_LOCAL_MACHINE, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", "Run32", "HKLM32"),
-        ] {
-            for (name, cmd) in values(root, path) {
-                if ours(&name, &cmd) { continue; }
-                if disabled(HKEY_CURRENT_USER, approved, &name) || disabled(HKEY_LOCAL_MACHINE, approved, &name) { log(&format!("skipped {label}\\{name} (turned off in startup apps)")); continue; }
-                start(&cmd, &format!("{label}\\{name}"));
-            }
+        for (label, name, cmd, off) in run_entries() {
+            // (one that ran and has ended since is done)
+            if seen.contains(&format!("{label}\\{name}")) { log(&format!("{label}\\{name} was started by Windows")); }
+            else if off { log(&format!("skipped {label}\\{name} (turned off in startup apps)")); } else { start(&cmd, &format!("{label}\\{name}")); }
         }
         // the Startup folders
         let dirs: Vec<(PathBuf, HKEY)> = [
@@ -181,4 +217,20 @@ pub fn run_once_per_sign_in() {
         }
         log("startup items: done");
     }).ok();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn waits_only_as_long_as_the_host_works() {
+        assert!(host_done(0, 0, 0, 0));
+        assert!(host_done(8, 8, 14, 0));
+        assert!(!host_done(8, 3, 14, 5));
+        assert!(host_done(8, 7, 26, 12));
+        assert!(!host_done(8, 0, 30, 30)); // a slow sign-in: it hasn't begun yet
+        assert!(host_done(8, 0, 40, 40));
+        assert!(host_done(8, 7, 90, 1));
+    }
 }

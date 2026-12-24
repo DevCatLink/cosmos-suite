@@ -11,6 +11,7 @@ pub mod panel;
 pub mod peek;
 pub mod settings;
 pub mod start;
+pub mod switcher;
 pub mod tray;
 
 use egui::{Color32, CornerRadius, RichText, Stroke, Ui, vec2};

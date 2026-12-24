@@ -136,6 +136,41 @@ pub fn print_key(down: bool, other: bool, injected: bool, remote: bool, taken: b
     (true, true, true)
 }
 
+/// What a key does to the Alt+Tab switcher.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum SwitchAct { Next, Previous, Left, Right, Up, Down, Close, Commit, Cancel }
+
+impl SwitchAct {
+    pub const ALL: [SwitchAct; 9] = [Self::Next, Self::Previous, Self::Left, Self::Right, Self::Up, Self::Down, Self::Close, Self::Commit, Self::Cancel];
+}
+
+/// One key event as the switcher sees it. `alt`: held after this event; `other`: Ctrl or Win is held
+/// too; `theirs`: another PC's desktop is in front (asked only for the Tab that would open it).
+pub struct SwitchKey { pub vk: u32, pub down: bool, pub injected: bool, pub alt: bool, pub shift: bool, pub other: bool }
+
+/// Alt+Tab opens the switcher; while it is open every key belongs to it, except the modifiers and
+/// the volume, media, Print and Fn keys. Letting go of Alt chooses.
+/// Returns (open afterwards, keep the press from everyone else, what to do).
+pub fn switch_event(open: bool, k: SwitchKey, theirs: impl Fn() -> bool) -> (bool, bool, Option<SwitchAct>) {
+    use SwitchAct::*;
+    const TAB: u32 = 0x09;
+    let tab = if k.shift { Previous } else { Next };
+    if !open {
+        let start = k.vk == TAB && k.down && k.alt && !k.other && !k.injected && !theirs();
+        return if start { (true, true, Some(tab)) } else { (false, false, None) };
+    }
+    if !k.alt { return (false, false, Some(Commit)); }
+    if !k.down || matches!(k.vk, 0x10..=0x12 | 0xA0..=0xB7 | 0x5B | 0x5C | 0x2C | 0xE8 | 0xFF) { return (true, false, None); }
+    match k.vk {
+        TAB => (true, true, Some(tab)),
+        0x1B => (false, true, Some(Cancel)),
+        0x0D | 0x20 => (false, true, Some(Commit)),
+        0x25 => (true, true, Some(Left)), 0x26 => (true, true, Some(Up)), 0x27 => (true, true, Some(Right)), 0x28 => (true, true, Some(Down)),
+        0x2E => (true, true, Some(Close)),
+        _ => (true, true, None),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,6 +190,34 @@ mod tests {
     fn win(down: bool) -> WinKey { WinKey { is_win: true, down, ..Default::default() } }
     fn key(down: bool) -> WinKey { WinKey { down, ..Default::default() } }
     const KEEP: WinAct = WinAct { swallow: true, tap: false, replay: false };
+
+    fn sw(vk: u32, down: bool) -> SwitchKey { SwitchKey { vk, down, injected: false, alt: true, shift: false, other: false } }
+
+    #[test]
+    fn alt_tab_opens_steps_and_chooses() {
+        use SwitchAct::*;
+        let no = || false;
+        assert_eq!(switch_event(false, sw(9, true), no), (true, true, Some(Next)));
+        assert_eq!(switch_event(false, SwitchKey { shift: true, ..sw(9, true) }, no), (true, true, Some(Previous)));
+        assert_eq!(switch_event(true, sw(9, false), no), (true, false, None));
+        assert_eq!(switch_event(true, sw(0x27, true), no), (true, true, Some(Right)));
+        // Alt+F4 must not reach the app behind it; volume and Shift do
+        assert_eq!(switch_event(true, sw(0x73, true), no), (true, true, None));
+        assert_eq!(switch_event(true, sw(0xAE, true), no), (true, false, None));
+        assert_eq!(switch_event(true, sw(0xA0, true), no), (true, false, None));
+        assert_eq!(switch_event(true, sw(0x1B, true), no), (false, true, Some(Cancel)));
+        assert_eq!(switch_event(true, SwitchKey { alt: false, ..sw(0xA4, false) }, no), (false, false, Some(Commit)));
+        // Alt's release was missed: the next key chooses and goes where it belongs
+        assert_eq!(switch_event(true, SwitchKey { alt: false, ..sw(0x41, true) }, no), (false, false, Some(Commit)));
+    }
+
+    #[test]
+    fn other_tabs_pass() {
+        for k in [SwitchKey { alt: false, ..sw(9, true) }, SwitchKey { other: true, ..sw(9, true) }, SwitchKey { injected: true, ..sw(9, true) }, sw(9, false), sw(0x41, true)] {
+            assert_eq!(switch_event(false, k, || false), (false, false, None));
+        }
+        assert_eq!(switch_event(false, sw(9, true), || true), (false, false, None));
+    }
 
     #[test]
     fn a_lone_win_never_reaches_windows() {

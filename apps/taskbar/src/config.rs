@@ -67,6 +67,8 @@ pub struct Config {
     #[serde(default = "yes")] pub rctrl_select: bool,
     /// Print on its own starts Cosmos Select instead of Windows' Snipping Tool.
     #[serde(default = "yes")] pub print_select: bool,
+    /// Our own Alt+Tab instead of Windows'.
+    #[serde(default = "yes")] pub alt_tab: bool,
     /// Bar buttons for Cosmos Select and the touch keyboard (off since 0.2.2: Right Ctrl and the
     /// Control Center tiles do the same). Older settings files lack them, so they go off once.
     #[serde(default)] pub show_select_button: bool,

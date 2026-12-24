@@ -1054,6 +1054,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "galaxy-gfx"
+version = "1.0.0"
+dependencies = [
+ "egui",
+ "windows",
+]
+
+[[package]]
 name = "galaxy-index-client"
 version = "0.1.0"
 dependencies = [
@@ -1074,10 +1082,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "galaxy-power"
+version = "1.0.0"
+dependencies = [
+ "windows",
+]
+
+[[package]]
 name = "galaxy-record"
-version = "0.4.0"
+version = "0.4.2"
 dependencies = [
  "egui",
+ "galaxy-gfx",
  "galaxy_update",
  "nnnoiseless",
  "rustls",
@@ -1107,9 +1123,10 @@ dependencies = [
 
 [[package]]
 name = "galaxy-select"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "egui",
+ "galaxy-gfx",
  "galaxy-window-state",
  "rqrr",
  "serde",
@@ -1119,14 +1136,16 @@ dependencies = [
 
 [[package]]
 name = "galaxy-share"
-version = "0.2.9"
+version = "0.2.10"
 dependencies = [
  "aes",
  "cbc",
  "egui",
  "egui-winit",
  "galaxy-device-info",
+ "galaxy-gfx",
  "galaxy-link-proto",
+ "galaxy-power",
  "galaxy-relay",
  "galaxy-window-state",
  "getrandom 0.4.4",
@@ -1149,7 +1168,7 @@ dependencies = [
 
 [[package]]
 name = "galaxy-taskbar"
-version = "0.3.29"
+version = "0.3.31"
 dependencies = [
  "egui",
  "galaxy-index-client",
@@ -1176,7 +1195,7 @@ dependencies = [
 
 [[package]]
 name = "galaxy_update"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "ed25519-dalek",
  "egui",

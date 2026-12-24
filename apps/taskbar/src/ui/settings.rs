@@ -148,6 +148,7 @@ fn more_settings(ui: &mut Ui, cfg: &mut Config, look: &mut SuiteLook, c: &Ctx, o
         row(ui, "Search box", Some("Type right in the bar, like Windows"), |ui| { if switch(ui, &mut cfg.search_box).changed() { out.push(Cmd::Changed); } });
         let alt_hint = if c.alt_space_conflict { "Another app (PowerToys Run?) also uses Alt+Space; Cosmos search comes first while this is on" } else { "Instead of the window menu (Alt+Space) while the bar runs" };
         row(ui, "Left Alt+Space opens search", Some(alt_hint), |ui| { if switch(ui, &mut cfg.alt_space).changed() { out.push(Cmd::Changed); } });
+        row(ui, "Cosmos Alt+Tab", Some("Switch windows with live previews. Off: Windows' own Alt+Tab"), |ui| { if switch(ui, &mut cfg.alt_tab).changed() { out.push(Cmd::Changed); } });
         let mut h = cfg.search_history;
         row(ui, "Search history", Some("Shows what you opened from the search. Off also clears it"), |ui| { if switch(ui, &mut h).changed() { out.push(Cmd::SearchHistory(h)); } });
         row(ui, "^ button", None, |ui| {

@@ -2,7 +2,7 @@
 
 Cosmos Taskbar is a fast replacement for the Windows 11 taskbar. It looks like the rest of Cosmos Suite: One UI 9 frosted glass and calm dark greys, with system blue (#3E91FF) only for what's on or selected.
 
-Version 0.3.29.
+Version 0.3.31.
 
 It runs as a normal app for your user account. It doesn't need admin rights, it doesn't install a service and it doesn't change Explorer.
 
@@ -101,6 +101,23 @@ Everything else is under **More settings**:
 - hiding the Windows taskbar
 - the Fn keys test
 - the experimental Cosmos Shell
+
+## What's new in 0.3.31
+
+- **Cosmos Record 0.4.2 built in:** it opens in the mode you used last, the small or the big one, and the big one has a button back to the small one.
+
+## What's new in 0.3.30
+
+- **Cosmos Alt+Tab:** hold Alt and press Tab to see all open windows with live previews, the one you used last first. A quick Alt+Tab switches straight to the last window.
+  - Tab, Shift+Tab and the arrow keys choose; letting go of Alt, Enter or a click switches. Esc cancels. Delete or the X closes a window.
+  - It works with Explorer and in Cosmos Shell. Settings → More settings → **Cosmos Alt+Tab** switches back to Windows' own.
+  - When a program that runs as administrator is in front, Windows' own Alt+Tab opens, because Windows hides such a program's keys from the taskbar. Remote desktops and Cosmos Play streams keep their Alt+Tab.
+- **Window snapping in Cosmos Shell** (with Explorer, Windows does this itself):
+  - **Win+arrow keys:** halves, quarters, full size and minimize. Win+Shift+Left or Right moves the window to another screen.
+  - **Dragging:** drop a window at the left or right edge for a half, near a corner for a quarter, at the top for full size. A preview shows where it will go. Drag it away again and it gets its old size back. Esc cancels.
+  - Windows' own switch **Snap windows** (Settings → System → Multitasking) turns it off. Suggestions for the other half of the screen aren't included, and windows of programs that run as administrator can't be moved.
+- **Startup programs in Cosmos Shell:** one that Windows leaves out now starts a few seconds after the others, instead of 90 seconds after sign-in. Programs switched off in Startup apps are never started by the taskbar.
+- **Fixed:** the taskbar could end if the Control Center was opened in the first minute after the PC was switched on.
 
 ## What's new in 0.3.29
 
@@ -533,7 +550,7 @@ In this mode Explorer doesn't run as the Windows shell; Cosmos Taskbar takes its
 - Windows' own Start menu, Quick Settings, notification center and calendar are gone. Cosmos Start, the Control Center and the notification center replace them.
 - Some Win+key shortcuts may do nothing. Win alone, Win+E, D, R, I, X, A, N, Win+1 to 9, Win+Shift+S and Ctrl+Shift+Esc are handled by Cosmos Taskbar.
 - Notifications from some apps may be missing or come late. Pop-ups from tray icons are shown by Cosmos Taskbar.
-- Startup programs may take up to about 90 seconds after sign-in.
+- Startup programs come one after the other, usually within half a minute after sign-in.
 
 Folder windows and Open/Save dialogs still come from Windows. Ctrl+Alt+Del and Win+L always work.
 

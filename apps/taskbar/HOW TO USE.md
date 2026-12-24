@@ -2,7 +2,7 @@
 
 Cosmos Taskbar is a fast replacement for the Windows 11 taskbar. It looks like the rest of Cosmos Suite: One UI 9 frosted glass and calm dark greys, with system blue (#3E91FF) only for what's on or selected.
 
-Version 0.3.30.
+Version 0.3.31.
 
 It runs as a normal app for your user account. It doesn't need admin rights, it doesn't install a service and it doesn't change Explorer.
 
@@ -101,6 +101,10 @@ Everything else is under **More settings**:
 - hiding the Windows taskbar
 - the Fn keys test
 - the experimental Cosmos Shell
+
+## What's new in 0.3.31
+
+- **Cosmos Record 0.4.2 built in:** it opens in the mode you used last, the small or the big one, and the big one has a button back to the small one.
 
 ## What's new in 0.3.30
 

@@ -272,6 +272,14 @@ impl SuiteLook {
     }
 }
 
+/// Which of the two was used last, the small recorder or the big window. A file of its own, because
+/// the big window is another process and the controls write settings.json from memory.
+pub fn big_was_last() -> bool { std::fs::read(dir().join("mode")).is_ok_and(|b| b == b"big") }
+
+pub fn set_last_mode(big: bool) {
+    if big_was_last() != big { write_atomic(&dir(), "mode", if big { b"big" } else { b"small" }); }
+}
+
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN_VALUE: &str = "Galaxy Record";
 

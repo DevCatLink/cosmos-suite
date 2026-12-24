@@ -32,6 +32,8 @@ struct VideoDecoder {
     frame_w: u32,
     frame_h: u32,
     cur: (f64, f64),
+    /// Read already, but it begins later than what was asked for: the next one to use.
+    next: Option<(IMFSample, (f64, f64))>,
     eof: bool,
     /// When reading failed (damaged file, or the video engine went away in standby).
     failed: Option<Instant>,
@@ -54,6 +56,7 @@ impl VideoDecoder {
             let _ = self.reader.Flush(VIDEO_STREAM);
             let _ = self.reader.SetCurrentPosition(&GUID::zeroed(), &PROPVARIANT::from((t * 1e7) as i64));
         }
+        self.next = None;
         self.eof = false;
         self.cur = NO_FRAME;
     }
@@ -72,7 +75,9 @@ fn keep_every_picture(reader: &IMFSourceReader) {
 
 /// Start and length of a picture in a file with a wrong frame rate. Such files also round their times
 /// to milliseconds: take the exact time of the picture that is meant.
-fn on_grid(st: f64, frame: f64) -> (f64, f64) {
+/// A picture shorter than `frame` belongs to a film with a changing frame rate: there is no grid then.
+fn on_grid(st: f64, dur: f64, frame: f64) -> (f64, f64) {
+    if dur > 0.0 && dur < frame * 0.9 { return (st, dur); }
     let exact = (st / frame).round() * frame;
     (if (st - exact).abs() <= 1.1e-3 { exact } else { st }, frame)
 }
@@ -143,7 +148,7 @@ impl DecoderPool {
             Some(VideoDecoder {
                 reader, tex: None, srv: None, tex_desc: (0, 0, DXGI_FORMAT_UNKNOWN),
                 full, frame_w: shown.0, frame_h: shown.1,
-                cur: NO_FRAME, eof: false, failed: None, last_used: Instant::now(), frame_dur: 1.0 / fps.max(1.0), wrong_rate, approx: false, chasing: false, path: path.to_path_buf(),
+                cur: NO_FRAME, next: None, eof: false, failed: None, last_used: Instant::now(), frame_dur: 1.0 / fps.max(1.0), wrong_rate, approx: false, chasing: false, path: path.to_path_buf(),
             })
         }
     }
@@ -221,33 +226,43 @@ impl DecoderPool {
                 if let Some(s) = last.take() { Self::store(device, ctx, d, &s); d.cur = last_ts; }
                 return false;
             }
-            let mut flags = 0u32;
-            let mut ts = 0i64;
-            let mut sample = None;
-            let r = unsafe { d.reader.ReadSample(VIDEO_STREAM, 0, None, Some(&mut flags), Some(&mut ts), Some(&mut sample)) };
-            // an error can also come as a flag only, with a successful call and no sample
-            let failed = r.is_err() || flags & MF_SOURCE_READERF_ERROR.0 as u32 != 0 || empty > 1000;
-            if failed { d.failed = Some(Instant::now()); }
-            if failed || flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
-                // the picture ends before `t` (longer audio track): hold the last frame
+            let (sample, (st, end)) = if let Some(n) = d.next.take() { n } else {
+                let mut flags = 0u32;
+                let mut ts = 0i64;
+                let mut sample = None;
+                let r = unsafe { d.reader.ReadSample(VIDEO_STREAM, 0, None, Some(&mut flags), Some(&mut ts), Some(&mut sample)) };
+                // an error can also come as a flag only, with a successful call and no sample
+                let failed = r.is_err() || flags & MF_SOURCE_READERF_ERROR.0 as u32 != 0 || empty > 1000;
+                if failed { d.failed = Some(Instant::now()); }
+                if failed || flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
+                    // the picture ends before `t` (longer audio track): hold the last frame
+                    if let Some(s) = last.take() { Self::store(device, ctx, d, &s); d.cur = last_ts; }
+                    d.eof = true;
+                    return true;
+                }
+                let Some(sample) = sample else { empty += 1; continue };
+                empty = 0;
+                let st = ts as f64 / 1e7;
+                let dur = unsafe { sample.GetSampleDuration().map(|x| x as f64 / 1e7).unwrap_or(d.frame_dur) };
+                let (st, dur) = if d.wrong_rate { on_grid(st, dur, d.frame_dur) } else { (st, if dur > 0.0 { dur } else { d.frame_dur }) };
+                (sample, (st, st + dur))
+            };
+            // A gap in the film (changing frame rate): the picture before it stays on until this one begins.
+            if t >= 0.0 && st > t + 2e-3 && (last.is_some() || d.cur != NO_FRAME) {
                 if let Some(s) = last.take() { Self::store(device, ctx, d, &s); d.cur = last_ts; }
-                d.eof = true;
+                d.cur.1 = st;
+                d.next = Some((sample, (st, end)));
                 return true;
             }
-            let Some(sample) = sample else { empty += 1; continue };
-            empty = 0;
-            let st = ts as f64 / 1e7;
-            let dur = unsafe { sample.GetSampleDuration().map(|x| x as f64 / 1e7).unwrap_or(d.frame_dur) };
-            let (st, dur) = if d.wrong_rate { on_grid(st, d.frame_dur) } else { (st, if dur > 0.0 { dur } else { d.frame_dur }) };
             // Only the frame we need is uploaded; earlier frames are skipped without copies,
             // except the last one of an exhausted budget (so the viewer shows progress).
-            if st + dur > t + 1e-4 || st >= t {
+            if end > t + 1e-4 || st >= t {
                 Self::store(device, ctx, d, &sample);
-                d.cur = (st, st + dur);
+                d.cur = (st, end);
                 return true;
             }
             last = Some(sample);
-            last_ts = (st, st + dur);
+            last_ts = (st, end);
         }
     }
 
@@ -328,10 +343,11 @@ mod tests {
     fn rounded_times_mean_the_exact_ones() {
         for fps in [24000.0 / 1001.0, 25.0, 30.0, 60.0] {
             for i in 0..5000 {
-                let (st, dur) = on_grid((i as f64 / fps * 1000.0).round() / 1000.0, 1.0 / fps);
+                let (st, dur) = on_grid((i as f64 / fps * 1000.0).round() / 1000.0, 2.0 / fps, 1.0 / fps);
                 assert!((st - i as f64 / fps).abs() < 1e-9 && dur == 1.0 / fps, "{fps} {i}");
             }
         }
-        assert_eq!(on_grid(0.05, 1.0 / 30.0).0, 0.05); // between two: as it is
+        assert_eq!(on_grid(0.05, 0.0, 1.0 / 30.0).0, 0.05); // between two: as it is
+        assert_eq!(on_grid(0.1, 0.033, 0.0497), (0.1, 0.033)); // changing frame rate
     }
 }

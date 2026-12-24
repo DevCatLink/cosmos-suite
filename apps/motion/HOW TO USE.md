@@ -111,7 +111,7 @@ These buttons appear only when the other app is installed next to Cosmos Motion:
 - Transitions you downloaded in Cosmos Studio appear here again.
 - The window comes back by itself after a graphics driver update. Before, it could stay blank until something moved.
 - The window for adding media shows folder lists correctly.
-- The right frame rate for some MKV files with a changing frame rate.
+- Videos with a changing frame rate: a picture stays on until the next one begins, and some MKV files get the right frame rate.
 
 ## What's new in 0.3.0
 - **Starts faster.** The shaders are prepared once and kept, and the parts of the app get ready at the same time instead of one after another.

@@ -5,15 +5,14 @@ and adds a few things found while using it there.
 
 ## What was tried
 
-On a real PC, not in Wine: Windows 10 Pro 22H2 (build 19045), x64 with AVX2, one 1920 × 1080 screen at 125 %, built
-on that PC with `tools\build-windows.ps1`.
+This is a source preview. An earlier build of Taskbar, Desktop, Files, Settings and Tasks was compiled
+on Windows 10 Pro 22H2 (build 19045, x64 with AVX2). The current revision still needs a native Windows
+smoke test. Keep Explorer as the shell while testing. Windows 11 has not been verified.
 
-| App | State on Windows 10 |
-|---|---|
-| Taskbar | in use, also as the shell instead of Explorer (`GalaxyTaskbar.exe --enable-shell`) |
-| Desktop | in use |
-| Files, Settings, Tasks | built and started, no known problems |
-| all others | not tried on Windows 10 yet |
+Install Desktop, Taskbar and Settings from the same revision. Settings checks the installed applications'
+version resources before offering Islands or the additional widgets. Restart the applications after updating.
+Before rolling back, switch to Docked or Floating and back up your settings. Older versions can discard
+unrecognised widgets or reset taskbar preferences.
 
 ## What is different on Windows 10
 
@@ -25,7 +24,7 @@ on that PC with `tools\build-windows.ps1`.
 
 ## What this branch adds
 
-Everything below works on Windows 11 as well. The defaults stay as they were: the new things are options.
+The defaults stay as they were: the new things are options.
 
 - **Taskbar:** the Islands style (apps and status as separate pills), icon motion after OpenTaskbar (off until
   switched on), and a switch for the window previews.

@@ -12,7 +12,7 @@ Free and open source, for x64 PCs and Snapdragon laptops.
 > [!IMPORTANT]
 > This release is brand new. The x64 programs were only started in Wine so far, not yet on a real Windows PC, and the
 > ARM64 programs haven't been started at all. Try it on a PC where a hiccup doesn't hurt.
-> Taskbar, Desktop, Files, Settings and Tasks also run on Windows 10 22H2: see [docs/WINDOWS-10.md](docs/WINDOWS-10.md).
+> Windows 10 22H2 source preview for Taskbar, Desktop, Files, Settings and Tasks. See [docs/WINDOWS-10.md](docs/WINDOWS-10.md).
 
 ## A look inside
 

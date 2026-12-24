@@ -283,6 +283,8 @@ pub struct App {
     pub desktop_running: bool,
     /// Cosmos Desktop 0.4 or newer: older ones drop the "Weather and clock" widget without a word.
     pub desktop_04: bool,
+    pub desktop_features: String,
+    pub islands: bool,
     /// Cosmos Taskbar 0.3.20 or newer: its battery can be an icon or a number.
     pub taskbar_battery: bool,
     /// "Remember window size and position" for every Cosmos app (apps/common/window_state).
@@ -314,7 +316,7 @@ impl App {
             toast: None, toast_undo: false, confirm: None, backdrop, palette, translucent_ok: true, gpu_name: String::new(), perf_mon: crate::perf::Perf::new(start),
             perf: PerfState::default(), battery: None, power: HashMap::new(), samsung_settings: None,
             startup: None, bg_apps: vec![], proc_sort_cpu: false, drives: vec![], scan: None, junk: HashMap::new(), junk_open: None,
-            screen: display::Screen::default(), radios: None, defender: None, defender_staged: HashMap::new(), apps: vec![], taskbar_running: false, desktop_running: false, desktop_04: false, taskbar_battery: false, remember_windows: galaxy_window_state::remember_enabled(),
+            screen: display::Screen::default(), radios: None, defender: None, defender_staged: HashMap::new(), apps: vec![], taskbar_running: false, desktop_running: false, desktop_04: false, desktop_features: String::new(), islands: false, taskbar_battery: false, remember_windows: galaxy_window_state::remember_enabled(),
             about: None, fn_parts: None, diet: DietState { restore_point: true, measures: diet::load_measures(), ..Default::default() }, brightness_drag: None,
             upd: galaxy_update::ui::Updater::new("Settings", env!("CARGO_PKG_VERSION")), quit: false,
         };
@@ -439,9 +441,9 @@ impl App {
             }
             Page::Accounts | Page::WinUpdate => {}
             Page::Privacy => {}
-            Page::Taskbar => { self.read_cfg("Taskbar"); self.taskbar_running = suite::taskbar_running();
+            Page::Taskbar => { self.read_cfg("Taskbar"); self.islands = suite::features("GalaxyTaskbar").split_whitespace().any(|f| f == "islands-v1"); self.taskbar_running = suite::taskbar_running();
                 self.taskbar_battery = suite::app("GalaxyTaskbar").is_some_and(|a| suite::at_least(&suite::version(a), (0, 3, 20))); }
-            Page::Desktop => { self.read_cfg("Desktop"); self.desktop_running = suite::desktop_running();
+            Page::Desktop => { self.read_cfg("Desktop"); self.desktop_features = suite::features("GalaxyDesktop"); self.desktop_running = suite::desktop_running();
                 self.desktop_04 = suite::app("GalaxyDesktop").is_some_and(|a| suite::at_least(&suite::version(a), (0, 4, 0))); }
             Page::Sound => self.audio.refresh(),
             Page::Personalization => {
@@ -549,10 +551,10 @@ impl App {
     /// The window came to the front: settings may have been changed in the apps themselves.
     pub fn on_focus(&mut self) {
         match self.page {
-            Page::Taskbar => self.read_cfg("Taskbar"),
+            Page::Taskbar => { self.read_cfg("Taskbar"); self.islands = suite::features("GalaxyTaskbar").split_whitespace().any(|f| f == "islands-v1"); },
             Page::Notifications => { self.read_cfg("Taskbar"); self.taskbar_running = suite::taskbar_running();
                 self.taskbar_battery = suite::app("GalaxyTaskbar").is_some_and(|a| suite::at_least(&suite::version(a), (0, 3, 20))); }
-            Page::Desktop => self.read_cfg("Desktop"),
+            Page::Desktop => { self.read_cfg("Desktop"); self.desktop_features = suite::features("GalaxyDesktop"); },
             Page::Apps => { self.index_refresh(); self.read_cfg("Index"); self.read_cfg("Messenger"); self.update_status = suite::update_status(); }
             Page::Sound => self.audio.refresh(),
             // an uninstaller may have finished while we were in the background

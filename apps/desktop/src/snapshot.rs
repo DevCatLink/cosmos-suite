@@ -19,8 +19,9 @@ pub fn render_with(w: u32, h: u32, setup: impl FnOnce(&egui::Context), mut f: im
     // the first frame loads the fonts; the second is the one drawn
     for _ in 0..2 {
         let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w as f32, h as f32))), ..Default::default() };
-        let out = ctx.run_ui(raw, |ui| f(ui));
+        let mut out = ctx.run_ui(raw, |ui| f(ui));
         for (id, ds) in &out.textures_delta.set { for d in ds.iter() { apply(&mut tex, *id, d); } }
+        out.textures_delta.clear();
         prims = ctx.tessellate(out.shapes, out.pixels_per_point);
     }
     let mut px = background(w, h);
@@ -240,7 +241,7 @@ mod tests {
         for (t, ms) in [(12, 14), (11, 13), (13, 15), (12, 16), (14, 13), (12, 14)] { d.ping.push(Some(Some(t / 10)), Some(ms)); }
         for c in ["https://example.com/notes", "Meeting at 14:00, room 2", "1 240 × 19 %"] { d.clips.push(c); }
         let dl = std::path::PathBuf::from(r"C:\Users\x\Downloads");
-        d.downloads = [("Invoice-2026-12.pdf", 182_000, 3), ("cosmos-suite.zip", 48_200_000, 40), ("Setup-Moonlight.exe", 64_500_000, 300)].iter()
+        *d.downloads.items.entry(crate::widgets::downloads::folder("").unwrap_or_default()).or_default() = [("Invoice-2026-12.pdf", 182_000, 3), ("cosmos-suite.zip", 48_200_000, 40), ("Setup-Moonlight.exe", 64_500_000, 300)].iter()
             .map(|(n, sz, min)| crate::widgets::downloads::Item { path: dl.join(n), name: n.to_string(), size: *sz, modified_ms: now - min * 60_000 }).collect();
         let mut sheet: Vec<(u32, u32, Vec<u8>)> = Vec::new();
         for k in [Kind::Month, Kind::Timer, Kind::Todo, Kind::Countdown, Kind::Calc, Kind::Links, Kind::Internet, Kind::Downloads, Kind::Clipboard] {

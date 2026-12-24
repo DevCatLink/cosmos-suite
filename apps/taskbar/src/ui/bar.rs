@@ -426,8 +426,8 @@ pub fn draw(ui: &mut egui::Ui, v: &View, st: &mut State, out: &mut Vec<Action>) 
             // Icon motion: magnify + mouse-over / launch / restore / attention / arrival / dip
             let pose = if moving && !dragging { icon_pose(mo, st, &g.key, r.hovered(), flashing, g.windows.len(), g.pin.is_some(), now) } else { super::motion::Pose::REST };
             if !moving { st.bounce.remove(&g.key); }
-            let press = ui.ctx().animate_value_with_time(Id::unique(("press", &g.key)),
-                if r.is_pointer_button_down_on() && !dragging { super::motion::press_scale(mo.press_depth) } else { 1.0 }, 0.08);
+            let press = if !moving { 1.0 } else { ui.ctx().animate_value_with_time(Id::unique(("press", &g.key)),
+                if r.is_pointer_button_down_on() && !dragging { super::motion::press_scale(mo.press_depth) } else { 1.0 }, 0.08) };
             let k = if dragging { 1.1 } else { press * scale };
             let lift = super::motion::magnify_lift(mo, scale, c.y - icon * scale / 2.0 - pill.top() - 2.0);
             let c = c + vec2(pose.shift, -(lift + pose.lift) + pose.sink * icon);

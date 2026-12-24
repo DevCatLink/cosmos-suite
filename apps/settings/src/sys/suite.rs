@@ -281,3 +281,37 @@ pub fn update_tray(on: bool) {
 pub fn update_status() -> Option<serde_json::Value> {
     std::fs::read(shell::suite_dir().join("Update").join("status.json")).ok().and_then(|b| serde_json::from_slice(&b).ok())
 }
+
+/// Fork features cannot be inferred from the upstream version number.
+/// Read the sibling's version resource without loading or running the application.
+pub fn features(stem: &str) -> String {
+    app(stem).map(|a| file_features(&exe(a))).unwrap_or_default()
+}
+
+fn file_features(path: &std::path::Path) -> String {
+    use windows::Win32::Storage::FileSystem::*;
+    let h = windows::core::HSTRING::from(path.as_os_str());
+    unsafe {
+        let n = GetFileVersionInfoSizeW(&h, None);
+        if n == 0 { return String::new(); }
+        let mut buf = vec![0u8; n as usize];
+        if GetFileVersionInfoW(&h, None, n, buf.as_mut_ptr() as _).is_err() { return String::new(); }
+        let mut ptr = std::ptr::null_mut();
+        let mut len = 0;
+        let key = windows::core::w!("\\StringFileInfo\\040904B0\\CosmosFeatures");
+        if !VerQueryValueW(buf.as_ptr() as _, key, &mut ptr, &mut len).as_bool() || ptr.is_null() || len == 0 {
+            return String::new();
+        }
+        // The returned UTF-16 string is a view into buf. Check its range before reading it.
+        let start = (ptr as usize).wrapping_sub(buf.as_ptr() as usize);
+        let Some(bytes) = buf.get(start..start.saturating_add(2 * len as usize)) else { return String::new() };
+        let units: Vec<_> = bytes.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).take_while(|&x| x != 0).collect();
+        String::from_utf16(&units).unwrap_or_default()
+    }
+}
+
+#[test]
+fn missing_features_are_unsupported() {
+    assert!(file_features(std::path::Path::new("missing-component.exe")).is_empty());
+    assert!(file_features(&std::env::current_exe().unwrap()).is_empty());
+}

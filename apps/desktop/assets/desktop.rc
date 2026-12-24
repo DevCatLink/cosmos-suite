@@ -12,6 +12,7 @@ FILETYPE 0x1
     BLOCK "040904B0"
     {
       VALUE "FileDescription", "Cosmos Desktop"
+      VALUE "CosmosFeatures", "widgets-v1"
       VALUE "FileVersion", VER_STR
       VALUE "InternalName", "GalaxyDesktop"
       VALUE "OriginalFilename", "GalaxyDesktop.exe"

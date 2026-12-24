@@ -77,6 +77,9 @@ def main(platform, app, out):
     parts.append(f"libunwind.dll, compiler runtime (LLVM)\n    Apache-2.0 WITH LLVM-exception; https://llvm.org; text {cite([read(os.path.join(docs, 'llvm.txt'))])}")
     parts.append(f"Rust standard library\n    MIT OR Apache-2.0; https://github.com/rust-lang/rust; text {cite(texts(std))}")
     parts.append(f"mingw-w64 runtime\n    ZPL-2.1 and others; https://www.mingw-w64.org; text {cite([read(os.path.join(docs, 'mingw-w64.txt'))])}")
+    if app == "taskbar":
+        notice = read(generic["MIT"]).replace("the authors named in the entry above", "2026 OpenTaskbar contributors")
+        parts.append(f"OpenTaskbar (icon motion and Store icon ranking)\n    MIT, Copyright (c) 2026 OpenTaskbar contributors, text {cite([notice])}")
     if app in WEBVIEW2:
         parts.append(f"WebView2Loader.dll (Microsoft)\n    BSD style; https://aka.ms/webview2; text {cite([read(os.path.join(docs, 'webview2.txt'))])}")
     if app in GL:
@@ -95,7 +98,7 @@ def main(platform, app, out):
         sys.exit("no licence text for " + ", ".join(missing))
     with open(os.path.join(out, "THIRD-PARTY-LICENSES.txt"), "w", encoding="utf-8", newline="\r\n") as f:
         f.write("This program is part of Cosmos Suite, free software under the GPL v3 (LICENSE.txt). Its source:\n"
-                "https://github.com/DevCatLink/cosmos-suite\n\n"
+                "https://github.com/winalex/cosmos-suite/tree/windows-10\n\n"
                 "It contains the following work of others. Each entry names its licence, where its source is,\n"
                 "and the numbers of the licence texts below. Where two licences are offered, either one applies.\n"
                 "Other files here with licences in their names cover further parts.\n\n")

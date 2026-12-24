@@ -11,6 +11,33 @@ use crate::widgets::{Action, Data, MONTHS, local_parts, recent};
 #[derive(Clone, Debug, PartialEq)]
 pub struct Item { pub path: PathBuf, pub name: String, pub size: u64, pub modified_ms: i64 }
 
+/// A scan belongs to a folder, never to the position of a widget in the layout.
+#[derive(Default)]
+pub struct Cache {
+    pub items: std::collections::BTreeMap<PathBuf, Vec<Item>>,
+    pub generation: u64,
+    pub poll: bool,
+}
+
+impl Cache {
+    pub fn sync(&mut self, dirs: &std::collections::BTreeSet<PathBuf>) -> bool {
+        if self.items.keys().eq(dirs.iter()) { return false; }
+        self.generation = self.generation.wrapping_add(1);
+        self.items.retain(|dir, _| dirs.contains(dir));
+        for dir in dirs { self.items.entry(dir.clone()).or_default(); }
+        true
+    }
+
+    pub fn slot(&mut self, generation: u64, dir: &Path) -> Option<&mut Vec<Item>> {
+        if generation != self.generation { return None; }
+        self.items.get_mut(dir)
+    }
+
+    fn list(&self, dir: &Path) -> &[Item] {
+        self.items.get(dir).map(Vec::as_slice).unwrap_or_default()
+    }
+}
+
 /// Not finished yet, or not ours to show.
 pub fn skip(name: &str) -> bool {
     let l = name.to_lowercase();
@@ -74,18 +101,19 @@ pub fn draw(ui: &mut Ui, r: Rect, w: &WidgetCfg, d: &Data, out: &mut Vec<Action>
     let p = pal();
     super::header(ui, "\u{E896}", "Downloads");
     let top = r.top() + 26.0;
-    if folder(&w.opts.folder).is_none() {
+    let Some(dir) = folder(&w.opts.folder) else {
         ui.painter().text(pos2(r.left(), top + 6.0), Align2::LEFT_TOP, "That folder isn't there any more.\nChoose another in the options.", theme::font(13.0), p.muted);
         return;
-    }
-    if d.downloads.is_empty() {
+    };
+    let items = d.downloads.list(&dir);
+    if items.is_empty() {
         ui.painter().text(pos2(r.left(), top + 6.0), Align2::LEFT_TOP, "Nothing downloaded yet", theme::font(13.0), p.muted);
         return;
     }
     let now = crate::util::now_ms();
     let row_h = 38.0;
     let n = (((r.bottom() - top) / row_h).floor() as usize).max(1);
-    for (i, it) in d.downloads.iter().take(n).enumerate() {
+    for (i, it) in items.iter().take(n).enumerate() {
         let row = Rect::from_min_size(pos2(r.left() - 6.0, top + i as f32 * row_h), vec2(r.width() + 12.0, row_h - 2.0));
         let resp = ui.interact(row, ui.scope_id().with(("download", i)), egui::Sense::click());
         if resp.hovered() { ui.painter().rect_filled(row, 10.0, Color32::from_white_alpha(20)); }
@@ -154,11 +182,32 @@ mod tests {
     }
 
     #[test]
+    fn folders_are_independent_and_late_scans_are_ignored() {
+        let (a, b) = (PathBuf::from("a"), PathBuf::from("b"));
+        let mut cache = Cache::default();
+        cache.sync(&[a.clone(), b.clone()].into());
+        let old = cache.generation;
+        for dir in [&a, &b] {
+            cache.slot(old, dir).unwrap().push(Item {
+                path: dir.join("same.txt"), name: "same.txt".into(), size: 1, modified_ms: 0,
+            });
+        }
+        assert_eq!(cache.list(&a)[0].path, a.join("same.txt"));
+        assert_eq!(cache.list(&b)[0].path, b.join("same.txt"));
+        cache.sync(&[b.clone()].into());
+        assert!(cache.list(&a).is_empty());
+        assert_eq!(cache.list(&b).len(), 1);
+        cache.sync(&[a.clone(), b.clone()].into());
+        assert!(cache.slot(old, &a).is_none());
+        assert!(cache.list(&a).is_empty());
+    }
+
+    #[test]
     fn snapshot() {
         let mut data = crate::widgets::Data::default();
         let now = crate::util::now_ms();
         let dl = folder("").unwrap();
-        data.downloads = [("Rechnung-2026-12.pdf", 184_000u64, 4), ("cosmos-suite-0.5.zip", 48 << 20, 95), ("photo-beach.jpg", 3 << 20, 1500), ("setup.exe", 120 << 20, 40 * 60 * 24 * 3)]
+        *data.downloads.items.entry(dl.clone()).or_default() = [("Rechnung-2026-12.pdf", 184_000u64, 4), ("cosmos-suite-0.5.zip", 48 << 20, 95), ("photo-beach.jpg", 3 << 20, 1500), ("setup.exe", 120 << 20, 40 * 60 * 24 * 3)]
             .iter().map(|(n, s, min)| Item { path: dl.join(n), name: n.to_string(), size: *s, modified_ms: now - *min as i64 * 60_000 }).collect();
         let mut c = crate::snapshot::cfg(crate::config::Kind::Downloads, 4, 3);
         let (iw, ih, img) = crate::snapshot::widget(&mut c, &mut data);

@@ -38,6 +38,7 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "Cosmos Suite"
       VALUE "FileDescription", "Cosmos Taskbar"
+      VALUE "CosmosFeatures", "islands-v1"
       VALUE "ProductName", "Cosmos Suite"
       VALUE "FileVersion", "{v}"
       VALUE "ProductVersion", "{v}"

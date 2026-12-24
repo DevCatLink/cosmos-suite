@@ -766,23 +766,34 @@ impl App {
         let has = |k: Kind| self.cfg.widgets.iter().any(|w| w.kind == k);
         if has(Kind::Mail) && let Some(h) = watch_dir(&suite.join("Mail")) { self.watches.push((h, Watch::Mail)); }
         if has(Kind::Recent) && let Some(h) = widgets::recent::folder().and_then(|f| watch_dir(&f)) { self.watches.push((h, Watch::Recent)); }
-        if let Some(h) = self.downloads_dir().and_then(|f| watch_dir(&f)) { self.watches.push((h, Watch::Downloads)); }
         if self.no_explorer {
             for d in shell::desktop_folders() {
                 if let Some(h) = watch_for(&d, FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME) { self.watches.push((h, Watch::Desktop)); }
             }
         }
-    }
-
-    /// The folder the (first) Downloads widget shows.
-    fn downloads_dir(&self) -> Option<std::path::PathBuf> {
-        self.cfg.widgets.iter().find(|w| w.kind == Kind::Downloads).and_then(|w| widgets::downloads::folder(&w.opts.folder))
+        let dirs: std::collections::BTreeSet<_> = self.cfg.widgets.iter()
+            .filter(|w| w.kind == Kind::Downloads)
+            .filter_map(|w| widgets::downloads::folder(&w.opts.folder)).collect();
+        if self.data.downloads.sync(&dirs) {
+            (self.downloads_dirty, self.downloads_at) = (!dirs.is_empty(), None);
+            self.trim_file_icons();
+        }
+        // MsgWaitForMultipleObjectsEx reserves one of 64 slots for the message queue.
+        self.data.downloads.poll = false;
+        for dir in dirs {
+            if self.watches.len() < 63 && let Some(h) = watch_dir(&dir) {
+                self.watches.push((h, Watch::Downloads));
+            } else {
+                self.data.downloads.poll = true;
+                self.downloads_dirty = true;
+            }
+        }
     }
 
     /// Icons of files shown by the Recent or Downloads widget stay; the rest are freed.
     fn trim_file_icons(&mut self) {
         let keep: Vec<String> = self.data.recent.iter().map(|i| widgets::recent::icon_key(&i.path))
-            .chain(self.data.downloads.iter().map(|i| widgets::recent::icon_key(&i.path))).collect();
+            .chain(self.data.downloads.items.values().flatten().map(|i| widgets::recent::icon_key(&i.path))).collect();
         let gone: Vec<String> = self.data.icons.keys().filter(|k| k.starts_with("file:") && !keep.contains(k)).cloned().collect();
         for k in gone { let t = self.data.icons.remove(&k); self.tex.free(t); }
     }
@@ -844,9 +855,11 @@ impl App {
                     // bounded: forget icons of files that left both lists
                     self.trim_file_icons();
                 }
-                Update::Downloads(items) => {
+                Update::Downloads(generation, dir, items) => {
+                    let Some(slot) = self.data.downloads.slot(generation, &dir) else { continue };
+                    *slot = items;
+                    let items = &self.data.downloads.items[&dir];
                     self.want_file_icons(items.iter().map(|i| i.path.clone()).collect());
-                    self.data.downloads = items;
                     self.trim_file_icons();
                 }
                 Update::Ping { router, net } => self.data.ping.push(router, net),
@@ -1019,11 +1032,15 @@ impl App {
         }
         // downloads: on change, at most once a minute, while visible
         if self.downloads_dirty && visible(Kind::Downloads, self) && self.downloads_at.is_none_or(|t| now.duration_since(t).as_secs() >= 60) {
-            self.downloads_dirty = false;
+            self.downloads_dirty = self.data.downloads.poll;
             self.downloads_at = Some(now);
-            if let Some(dir) = self.downloads_dir() {
-                self.files.run(move || jobs::send(Update::Downloads(widgets::downloads::scan(&dir, 12))));
-            } else { self.data.downloads.clear(); }
+            let generation = self.data.downloads.generation;
+            for dir in self.data.downloads.items.keys().cloned() {
+                self.files.run(move || {
+                    let items = widgets::downloads::scan(&dir, 12);
+                    jobs::send(Update::Downloads(generation, dir, items));
+                });
+            }
         }
         // internet: one ping round every 5 s while visible (its own thread: a lost answer waits 1 s)
         if visible(Kind::Internet, self) {
@@ -1220,7 +1237,6 @@ impl App {
     /// A Downloads widget's folder changed: read the new folder now and watch it instead of the old one.
     fn downloads_changed(&mut self) {
         (self.downloads_dirty, self.downloads_at) = (true, None);
-        self.data.downloads.clear();
         self.rewatch();
     }
 

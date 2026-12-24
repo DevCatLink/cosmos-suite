@@ -179,7 +179,7 @@ impl Runtime {
         if self.applied != Some((self.app.backdrop, self.app.palette)) { self.apply_look(); }
         let raw = self.state.take_egui_input(&self.window);
         let app = &mut self.app;
-        let out = self.egui.run_ui(raw, |ui| ui::draw(ui, app));
+        let mut out = self.egui.run_ui(raw, |ui| ui::draw(ui, app));
         self.state.handle_platform_output(&self.window, out.platform_output);
         let prims = self.egui.tessellate(out.shapes, out.pixels_per_point);
         if let Some((gfx, painter)) = &mut self.out {
@@ -187,6 +187,7 @@ impl Runtime {
             painter.paint(&gfx.ctx, rtv, gfx.size, out.pixels_per_point, &prims, &out.textures_delta);
             if rtv.is_some() { gfx.present(); }
         }
+        out.textures_delta.clear();
         self.app.upd.frame(&self.egui); // first call = this version started fine
         self.app.perf_mon.frame(t0.elapsed().as_secs_f32() * 1000.0);
         let delay = out.viewport_output.get(&egui::ViewportId::ROOT).map(|v| v.repaint_delay).unwrap_or(Duration::MAX);

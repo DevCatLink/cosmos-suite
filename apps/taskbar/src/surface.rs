@@ -405,7 +405,7 @@ impl Surface {
         let accent_method = matches!(method, Some(crate::glass::Method::Accent | crate::glass::Method::BlurBehind));
         if !accent_method && !self.accent_cleared && self.allow_backdrop { self.win_glass.force_off(self.hwnd); self.accent_cleared = true; }
         if accent_method { self.accent_cleared = false; }
-        let out = self.ctx.run_ui(raw, |u| { if alpha < 1.0 { u.multiply_opacity(alpha.max(0.02)); } ui(u) });
+        let mut out = self.ctx.run_ui(raw, |u| { if alpha < 1.0 { u.multiply_opacity(alpha.max(0.02)); } ui(u) });
         // frosted glass: put the blur under the card this frame drew (unchanged = no work)
         let mut failed: Option<String> = None;
         let (logged, name) = (&mut self.glass_logged, self.name);
@@ -460,6 +460,7 @@ impl Surface {
             self.painter.paint(&dev.ctx, &rtv, swap.size, out.pixels_per_point, &prims, &out.textures_delta, icons);
             swap.present();
         }
+        out.textures_delta.clear();
         let delay = out.viewport_output.get(&egui::ViewportId::ROOT).map(|v| v.repaint_delay).unwrap_or(Duration::MAX);
         if let Some(why) = failed { self.glass_failed(&why); }
         self.repaint_at = if animating { Some(Instant::now()) } else if delay < Duration::from_secs(3600) { Some(Instant::now() + delay) } else { None };

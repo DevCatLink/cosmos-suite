@@ -194,8 +194,7 @@ fn widgets(ui: &mut Ui, app: &mut App) {
                 ui.set_min_width(220.0);
                 // ids are unique across both lists
                 let id = all.iter().filter_map(|(_, _, x)| x.get("id").and_then(Value::as_u64)).max().unwrap_or(0) + 1;
-                let weatherclock = app.desktop_04;
-                let kinds = KINDS.iter().map(|k| ("widgets", k)).chain(NEW_KINDS.iter().filter(|k| new.is_some() && (k.0 == "search" || weatherclock)).map(|k| ("widgets_new", k)));
+                let kinds = KINDS.iter().map(|k| ("widgets", k)).chain(NEW_KINDS.iter().filter(|k| new.is_some() && supported_widget(k.0, app.desktop_04, &app.desktop_features)).map(|k| ("widgets_new", k))).collect::<Vec<_>>();
                 for (key, &(k, name, w, h)) in kinds {
                     if ui.button(name).clicked() {
                         let mut l = if key == "widgets" { old.clone() } else { new.clone().unwrap_or_default() };
@@ -207,4 +206,22 @@ fn widgets(ui: &mut Ui, app: &mut App) {
             });
         });
     });
+}
+
+fn supported_widget(kind: &str, desktop_04: bool, features: &str) -> bool {
+    match kind {
+        "search" => true,
+        "weatherclock" => desktop_04,
+        _ => features.split_whitespace().any(|f| f == "widgets-v1"),
+    }
+}
+
+#[test]
+fn only_offer_widgets_the_installed_desktop_understands() {
+    for (kind, ..) in NEW_KINDS {
+        assert_eq!(supported_widget(kind, false, ""), kind == "search");
+        assert_eq!(supported_widget(kind, true, ""), matches!(kind, "search" | "weatherclock"));
+        assert!(supported_widget(kind, true, "widgets-v1"));
+    }
+    assert!(!supported_widget("downloads", true, "widgets-v10"));
 }

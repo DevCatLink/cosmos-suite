@@ -55,7 +55,10 @@ pub fn page(ui: &mut Ui, app: &mut App) {
         sep(ui);
         cfg_choice(ui, app, F, "size", "Size", "", &[(json!(56), "Large"), (json!(48), "Medium"), (json!(40), "Small")], json!(48));
         sep(ui);
-        cfg_choice(ui, app, F, "shape", "Style", "", &[(s("Floating"), "Floating"), (s("Islands"), "Islands"), (s("Docked"), "Edge to edge")], s("Docked"));
+        let mut styles = vec![(s("Floating"), "Floating")];
+        if app.islands { styles.push((s("Islands"), "Islands")); }
+        styles.push((s("Docked"), "Edge to edge"));
+        cfg_choice(ui, app, F, "shape", "Style", "", &styles, s("Docked"));
         sep(ui);
         cfg_switch(ui, app, F, "autohide", "Hide when not in use", "The bar slides away until the pointer reaches the screen edge.", false);
         if installed {

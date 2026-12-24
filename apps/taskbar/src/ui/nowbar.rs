@@ -1422,7 +1422,7 @@ mod tests {
         let ctx = egui::Context::default();
         let run = |time: f64, val: Option<u8>| {
             let mut out = Vec::new();
-            let _ = ctx.run_ui(egui::RawInput { time: Some(time), ..Default::default() }, |ui| out = super::blend(ui.ctx(), egui::Id::unique("t"), val, val.is_none(), false, 0.5));
+            ctx.run_ui(egui::RawInput { time: Some(time), ..Default::default() }, |ui| out = super::blend(ui.ctx(), egui::Id::unique("t"), val, val.is_none(), false, 0.5)).textures_delta.clear();
             out
         };
         assert_eq!(run(0.0, Some(1)), [(Some(1), 1.0)]);

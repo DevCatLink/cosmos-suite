@@ -18,7 +18,7 @@ if (-not $LlvmMingw -or -not (Test-Path "$LlvmMingw\bin\x86_64-w64-mingw32-clang
 }
 $root = Split-Path $PSScriptRoot
 $t = 'x86_64-pc-windows-gnullvm'
-$tc = $LlvmMingw
+$tc = (Resolve-Path -LiteralPath $LlvmMingw).ProviderPath
 $env:Path = "$tc\bin;$env:Path"
 $env:RUSTC_BOOTSTRAP = '1'
 $env:LLVM_MINGW = $tc
@@ -28,9 +28,12 @@ $env:CC_x86_64_pc_windows_gnullvm = "$tc\bin\x86_64-w64-mingw32-clang.exe"
 $env:CXX_x86_64_pc_windows_gnullvm = "$tc\bin\x86_64-w64-mingw32-clang++.exe"
 $env:AR_x86_64_pc_windows_gnullvm = "$tc\bin\llvm-ar.exe"
 $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$root\target\x64" }
+# Cargo runs from each app directory. Resolve relative paths before changing location.
+$targetDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($targetDir)
 # no folder names of this PC in the programs
 $sys = (rustc --print sysroot)
-$cc = "-ffile-prefix-map=$root=cosmos -ffile-prefix-map=$env:USERPROFILE=home"
+$env:CC_SHELL_ESCAPED_FLAGS = '1'
+$cc = '"-ffile-prefix-map={0}=cosmos" "-ffile-prefix-map={1}=home"' -f $root, $env:USERPROFILE
 $env:CFLAGS = $cc; $env:CXXFLAGS = $cc
 # crt-static also links libunwind in, so no libunwind.dll is needed beside the programs
 $flags = "['-C','target-cpu=x86-64-v3','-C','target-feature=+crt-static','--remap-path-prefix=$root=cosmos','--remap-path-prefix=$env:USERPROFILE=home','--remap-path-prefix=$sys=rust']".Replace('\', '\\')
@@ -67,7 +70,7 @@ foreach ($app in $Apps) {
     $out = "$root\out\x64\Galaxy$id"
     Remove-Item -Recurse -Force $out -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force $out | Out-Null
     $exes = if ($app -eq 'taskbar') { @('GalaxyTaskbar.exe', 'GalaxyShellGuard.exe') } else { @("Galaxy$id.exe") }
-    foreach ($e in $exes) { Copy-Item "$built\$e" $out; & "$tc\bin\llvm-strip.exe" "$out\$e" }
+    foreach ($e in $exes) { Copy-Item "$built\$e" $out; & "$tc\bin\llvm-strip.exe" "$out\$e"; if ($LASTEXITCODE -ne 0) { throw "Cannot strip $e" } }
     # what tools/app-files.sh puts beside these apps
     foreach ($f in @("$dir\HOW TO USE.md", "$dir\dist\HOW TO USE.md")) { if (Test-Path $f) { Copy-Item $f $out } }
     switch ($app) {

@@ -203,7 +203,7 @@ impl Runtime {
         // before drawing, so a finished update check shows in this frame
         if self.shown { self.app.upd.frame(&self.egui); }
         let app = &mut self.app;
-        let out = self.egui.run_ui(raw, |ui| ui::draw(ui, app));
+        let mut out = self.egui.run_ui(raw, |ui| ui::draw(ui, app));
         // now, not at the next frame: there may be none until these thumbnails are ready
         self.app.thumbs.submit();
         self.state.handle_platform_output(&self.window, out.platform_output);
@@ -215,6 +215,7 @@ impl Runtime {
             self.painter.paint(&self.gfx.ctx, &rtv, self.gfx.size, ppp, &prims, &out.textures_delta);
             self.gfx.present();
         }
+        out.textures_delta.clear();
         if self.gfx.lost { self.new_device(); }
         if !self.shown {
             self.app.upd.frame(&self.egui); // first call = this version started fine

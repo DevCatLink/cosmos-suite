@@ -71,7 +71,7 @@ pub struct Data {
     /// Connection is metered (phone hotspot): fewer downloads, "Using phone data" chip.
     pub metered: bool,
     /// Downloads widget: newest files of its folder.
-    pub downloads: Vec<downloads::Item>,
+    pub downloads: downloads::Cache,
     /// Clipboard history (memory only).
     pub clips: clipboard::Clips,
     /// Internet widget: ping samples.

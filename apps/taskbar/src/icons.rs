@@ -195,7 +195,8 @@ fn worker(rx: Receiver<Request>, done: Arc<Mutex<Vec<Done>>>, notify: isize, msg
             if let Some(e) = desktop_exe.filter(|e| has_icon_resource(e)) { img = shell_image(e, px).filter(visible); keep = img.is_some(); }
             if img.is_none() && let Some(a) = &r.aumid {
                 let path = format!(r"shell:AppsFolder\{a}");
-                img = shell_image(&path, px).filter(visible);
+                // A Store app's logo from its package, without Windows 10's coloured tile
+                img = crate::pkgicon::icon(a, px).filter(visible).or_else(|| shell_image(&path, px).filter(visible));
                 if img.is_some() { name = display_name(&path); keep = true; }
             }
             if img.is_none() && r.hwnd != 0 { img = window_icon(HWND(r.hwnd as _)).filter(visible); }
@@ -427,7 +428,8 @@ mod disk {
                 m.len().hash(&mut h);
                 m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs().hash(&mut h);
             }
-            (_, Some(a)) => { "aumid".hash(&mut h); a.to_lowercase().hash(&mut h); }
+            // "v2": Store logos come from the package now (the old entries are tiles)
+            (_, Some(a)) => { "aumid-v2".hash(&mut h); a.to_lowercase().hash(&mut h); }
             _ => return None,
         }
         Some(dir().join(format!("{:016x}.bin", h.finish())))

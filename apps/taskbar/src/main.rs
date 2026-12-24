@@ -24,6 +24,7 @@ mod hooks;
 mod display;
 mod ffi;
 mod icons;
+mod pkgicon;
 mod keys;
 mod keys_logic;
 mod launcher;

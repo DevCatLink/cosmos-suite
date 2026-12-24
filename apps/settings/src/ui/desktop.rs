@@ -21,7 +21,10 @@ const KINDS: [(&str, &str, u8, u8); 13] = [
 ];
 /// Widgets added by Cosmos Desktop 0.3 (search) and 0.4 (weatherclock). They live in `widgets_new`: older versions throw the whole layout
 /// away when `widgets` holds a kind they don't know, so these must never be written there.
-const NEW_KINDS: [(&str, &str, u8, u8); 2] = [("weatherclock", "Weather and clock", 4, 2), ("search", "Search", 4, 2)];
+/// The nine widgets after them need this Cosmos Desktop build too (gated like weatherclock).
+const NEW_KINDS: [(&str, &str, u8, u8); 11] = [("weatherclock", "Weather and clock", 4, 2), ("search", "Search", 4, 2),
+    ("month", "Month", 4, 3), ("timer", "Focus timer", 4, 2), ("todo", "To-do", 4, 3), ("countdown", "Countdown", 2, 2),
+    ("calc", "Calculator", 4, 2), ("links", "Quick links", 4, 2), ("internet", "Internet", 4, 2), ("downloads", "Downloads", 4, 3), ("clipboard", "Clipboard", 4, 3)];
 
 fn kind_name(kind: &str) -> Option<&'static str> { KINDS.iter().chain(&NEW_KINDS).find(|k| k.0 == kind).map(|k| k.1) }
 
@@ -192,7 +195,7 @@ fn widgets(ui: &mut Ui, app: &mut App) {
                 // ids are unique across both lists
                 let id = all.iter().filter_map(|(_, _, x)| x.get("id").and_then(Value::as_u64)).max().unwrap_or(0) + 1;
                 let weatherclock = app.desktop_04;
-                let kinds = KINDS.iter().map(|k| ("widgets", k)).chain(NEW_KINDS.iter().filter(|k| new.is_some() && (k.0 != "weatherclock" || weatherclock)).map(|k| ("widgets_new", k)));
+                let kinds = KINDS.iter().map(|k| ("widgets", k)).chain(NEW_KINDS.iter().filter(|k| new.is_some() && (k.0 == "search" || weatherclock)).map(|k| ("widgets_new", k)));
                 for (key, &(k, name, w, h)) in kinds {
                     if ui.button(name).clicked() {
                         let mut l = if key == "widgets" { old.clone() } else { new.clone().unwrap_or_default() };

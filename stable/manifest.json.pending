@@ -1,0 +1,932 @@
+{
+  "format": 1,
+  "channel": "stable",
+  "updated": 1798126440,
+  "releases": [
+    {
+      "app": "Chat",
+      "platform": "windows-arm64",
+      "version": "0.4.3",
+      "dir": "Chat/0.4.3",
+      "notes": "Opening Cosmos AI right after closing it works.",
+      "published": 1798126439,
+      "files": [
+        {
+          "path": "GalaxyAI.exe",
+          "size": 605184,
+          "sha256": "40b7b92ebbb7a6b3657bcfd1ad2135781964acac23833f6be304b9393c049d8a"
+        },
+        {
+          "path": "GalaxyChat.exe",
+          "size": 1071104,
+          "sha256": "7662f2e9992f0d463c7629a230f378448adee1063f05ed907dcf940bae0b91c2"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 14944,
+          "sha256": "66bda8550bb504843ba27a6e8cac82a8da6f7e3dcd43d73d4522c5530374e8d8"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "LICENSES.txt",
+          "size": 3281,
+          "sha256": "d1c245f79b83c90dae3ef15d58156b4fb92aea20d8bb9a86d0dafce9b77b4188"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 146896,
+          "sha256": "181b2568164e3dcf4b4c0e623317d39a6a5a00ff8e442276bdbe5f66e9a1304f"
+        },
+        {
+          "path": "WebView2Loader.dll",
+          "size": 146536,
+          "sha256": "a0de1844933a10c898f833771a85f0ab9a0e3c745d4715f63d2d9730f9416025"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        }
+      ]
+    },
+    {
+      "app": "Desktop",
+      "platform": "windows-arm64",
+      "version": "0.4.1",
+      "dir": "Desktop/0.4.1",
+      "notes": "The menu and widgets come back by themselves after a graphics driver update. Renaming a file such as .gitignore selects its whole name.",
+      "published": 1798126439,
+      "files": [
+        {
+          "path": "GalaxyDesktop.exe",
+          "size": 4268544,
+          "sha256": "ca095f07556545824ac6b28ee178d7a15491520da25b0a59a60146eab3d44481"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 12709,
+          "sha256": "bfc8a068d16f2a9b4d37d4ab7f618c8fd1596d1c6254f87d7ef8234d6d8cacd3"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 237296,
+          "sha256": "9b1020a9dbff8a811b8a7208c8ec1646306e63a4e9d789d33a622cf9fc061172"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        }
+      ]
+    },
+    {
+      "app": "Display",
+      "platform": "windows-arm64",
+      "version": "0.2.11",
+      "dir": "Display/0.2.11",
+      "notes": "The window comes back by itself after a graphics driver update. Opens faster from the second start on. No crash when it starts right after Windows.",
+      "published": 1798126439,
+      "files": [
+        {
+          "path": "GalaxyDisplay.exe",
+          "size": 5479424,
+          "sha256": "20dfc804ae585f97cc7f87c70c6a37c4c33e484cc879993fc992ccac48c0a1dc"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 16572,
+          "sha256": "035b23dc15532115f080dcf182ca141666b1aa00c68cd3c98846ca80e74cd1e3"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 412426,
+          "sha256": "6fae5ad1dc9c676799abc45c9fb832aa7fa9a517240f3eaa39f71ee2a7ff4f64"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        },
+        {
+          "path": "licences/virtual-display-driver.txt",
+          "size": 1072,
+          "sha256": "c2285c867ddc9b88f43b4f8fa2c77a9eec66207166c1217b37353a2ccd62ac03"
+        }
+      ]
+    },
+    {
+      "app": "Files",
+      "platform": "windows-arm64",
+      "version": "0.6.1",
+      "dir": "Files/0.6.1",
+      "notes": "The window comes back by itself after a graphics driver update.",
+      "published": 1798126439,
+      "files": [
+        {
+          "path": "GalaxyFiles.exe",
+          "size": 7464960,
+          "sha256": "13b3e81fdd1e8f96fafa30a5fd83cc40a4e945de3a8aa583b2414d567738afbe"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 21692,
+          "sha256": "41275cf8b475fd59a443bd54c39b04c1e1fc1e270caee6061948a4197b8211ab"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 400703,
+          "sha256": "078f648fd2b3e2ae5858f6aa553052cce3a8672ea1829a66f9b8b32ab2df92f2"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        },
+        {
+          "path": "licences/unrar.txt",
+          "size": 1976,
+          "sha256": "6ecc1687808b7d66b24f874755abfed7464d9751ed0001cd4e8e5d9bf397ff8a"
+        }
+      ]
+    },
+    {
+      "app": "Gallery",
+      "platform": "windows-arm64",
+      "version": "0.3.2",
+      "dir": "Gallery/0.3.2",
+      "notes": "The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
+      "published": 1798126439,
+      "files": [
+        {
+          "path": "GalaxyGallery.exe",
+          "size": 5237760,
+          "sha256": "5204d23f2275e80a534fee17598651c2437ee454a06141f588ac12eae6313b61"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 12703,
+          "sha256": "145491d112cafd3d3f256ed355a2de41f9b4a4620a916b5515f0b38499ae6d4c"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 338092,
+          "sha256": "f491470d1d70a80d5c33a93556a164a62634ae6288ce7f70e075e5b71c6d5fc5"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        }
+      ]
+    },
+    {
+      "app": "Index",
+      "platform": "windows-arm64",
+      "version": "0.6.0",
+      "dir": "Index/0.6.0",
+      "notes": "",
+      "published": 1798055051,
+      "files": [
+        {
+          "path": "GalaxyIndex.exe",
+          "size": 8987136,
+          "sha256": "cd4f70f4005279d80049178c137d87e195b360cb65a84a781e8d98066ec33c7d"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 17535,
+          "sha256": "c5fb144592652b09b3adb6a935e7ae1330257d1492e8efe9fa1954bd0336fee4"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 387322,
+          "sha256": "4e10dc4fad49b820b4e0eab280c5339f20ff943485e10bf40dab776e17a31fc0"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        }
+      ]
+    },
+    {
+      "app": "Lounge",
+      "platform": "windows-arm64",
+      "version": "0.1.3",
+      "dir": "Lounge/0.1.3",
+      "notes": "Running calls no longer end when a page stops answering for a moment. Missing notifications and a missing tray icon are fixed. Opening Lounge right after closing it works.",
+      "published": 1798126439,
+      "files": [
+        {
+          "path": "GalaxyLounge.exe",
+          "size": 1021952,
+          "sha256": "7ee2647ec8444078ebb051e6581d17037d1012bab2d6e481a51b679e019d6bad"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 5451,
+          "sha256": "242a3d0557b2ca062ee37f271e14cf751b03d4fac6fbefb05ab98ef3b591c3db"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 146896,
+          "sha256": "181b2568164e3dcf4b4c0e623317d39a6a5a00ff8e442276bdbe5f66e9a1304f"
+        },
+        {
+          "path": "WebView2Loader.dll",
+          "size": 146536,
+          "sha256": "a0de1844933a10c898f833771a85f0ab9a0e3c745d4715f63d2d9730f9416025"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        }
+      ]
+    },
+    {
+      "app": "Mail",
+      "platform": "windows-arm64",
+      "version": "0.2.6",
+      "dir": "Mail/0.2.6",
+      "notes": "The window comes back by itself after a graphics driver update. Attaching files shows folder lists correctly and no longer downloads online-only files for a preview. Opens faster from the second start on.",
+      "published": 1798126439,
+      "files": [
+        {
+          "path": "GalaxyMail.exe",
+          "size": 8770560,
+          "sha256": "bf3e8a0f1f986ebe9ad8edb2104a6810ffa5b84ccf9dbea95c2ceecbd74da537"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 12317,
+          "sha256": "7087584ee6dc12b9161b7e7bb513a223f50ec3f49ed8b23accf03b38d89f1239"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 384538,
+          "sha256": "fb49ff79c60d96b0f83880f1aeac5c9be4db5f6220e46bb57dd6f90323e1f662"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        }
+      ]
+    },
+    {
+      "app": "Messenger",
+      "platform": "windows-arm64",
+      "version": "0.1.8",
+      "dir": "Messenger/0.1.8",
+      "notes": "Small clean-ups inside; it looks and works as before.",
+      "published": 1798126439,
+      "files": [
+        {
+          "path": "GalaxyMessenger.exe",
+          "size": 996864,
+          "sha256": "da1e10d2fdb1cd9dcc742a67e69677fa8621d9b78d91b626777048f1069f34ba"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 7918,
+          "sha256": "889ebe4d8d1220a2ae161653af01d722c1170f94a8be520aca5ba9c692a2413e"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 146896,
+          "sha256": "181b2568164e3dcf4b4c0e623317d39a6a5a00ff8e442276bdbe5f66e9a1304f"
+        },
+        {
+          "path": "WebView2Loader.dll",
+          "size": 146536,
+          "sha256": "a0de1844933a10c898f833771a85f0ab9a0e3c745d4715f63d2d9730f9416025"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        }
+      ]
+    },
+    {
+      "app": "Motion",
+      "platform": "windows-arm64",
+      "version": "0.3.1",
+      "dir": "Motion/0.3.1",
+      "notes": "Videos with a changing frame rate play correctly. Transitions downloaded in Cosmos Studio appear again. The window comes back by itself after a graphics driver update.",
+      "published": 1798126439,
+      "files": [
+        {
+          "path": "GalaxyMotion.exe",
+          "size": 8314880,
+          "sha256": "8389a432c835abb55eaabe5b6a5482156b192f49b3b978233a9e1af66d321166"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 16955,
+          "sha256": "c5506a8909c270ee42432a3c21783016332a48ae696c356edf63250ed82dc974"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 374504,
+          "sha256": "3926d133439e741b8484b571f6ea2e9a59a720379289b6b298369b38477cdb5c"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        }
+      ]
+    },
+    {
+      "app": "Music",
+      "platform": "windows-arm64",
+      "version": "0.1.4",
+      "dir": "Music/0.1.4",
+      "notes": "The tray icon no longer goes missing. The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
+      "published": 1798126440,
+      "files": [
+        {
+          "path": "GalaxyMusic.exe",
+          "size": 4728320,
+          "sha256": "ac07e9efe6f5a8855b2ceb4a95ce4f0b974a7a07dee9c353c1d58e3110ea6e7a"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 3618,
+          "sha256": "1372e1249b0ef03514ccbab5e47eda18356fbd4409ac2699af6827d8060b8e46"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 353427,
+          "sha256": "d4f74b4c48d2bada590563d5de166b13751169cb2e8fb315fa100a0208fd836a"
+        },
+        {
+          "path": "WebView2Loader.dll",
+          "size": 146536,
+          "sha256": "a0de1844933a10c898f833771a85f0ab9a0e3c745d4715f63d2d9730f9416025"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        }
+      ]
+    },
+    {
+      "app": "Photo",
+      "platform": "windows-arm64",
+      "version": "0.3.1",
+      "dir": "Photo/0.3.1",
+      "notes": "The window comes back by itself after a graphics driver update.",
+      "published": 1798126440,
+      "files": [
+        {
+          "path": "GalaxyPhoto.exe",
+          "size": 6557184,
+          "sha256": "343bd322b1776a9f7c603a527d6a424def6bf226fd1248f2c430ea31c94e1b93"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 18088,
+          "sha256": "cebb2f1507d78dfcf1ebef35dd2cd2aca0592c05076d87c36e1d20af9c1fb1d3"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 380756,
+          "sha256": "a10a65c6fe1c2abc01399d9d36b61e713c0ea211571fe4865477eaaca99bdbc5"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        }
+      ]
+    },
+    {
+      "app": "Play",
+      "platform": "windows-arm64",
+      "version": "0.2.8",
+      "dir": "Play/0.2.8",
+      "notes": "The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
+      "published": 1798126440,
+      "files": [
+        {
+          "path": "GalaxyPlay.exe",
+          "size": 6375424,
+          "sha256": "08d7ecc754ecc43570dcf60314f8102edc3a53ac27f8826cb8a209baf91ff432"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 11771,
+          "sha256": "bff9fcdd5cef368dd5c60d058f23d3d66141f72d014ed5e76556def5fdcc6418"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35530,
+          "sha256": "91dce0f5e08fded79f0eaecd83d8eef8611ed82dfdac4a0eedcbcdcb5f5eb3c8"
+        },
+        {
+          "path": "SOURCE.txt",
+          "size": 2526,
+          "sha256": "f5f984da063110cba08bdcc9554c4adc089594b63d7800ba318d05373d77517d"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 496156,
+          "sha256": "cf8221cd83891a029367ce4bea7c68487d83767e7602d198c55b1b29bd08b492"
+        },
+        {
+          "path": "THIRD-PARTY.txt",
+          "size": 5607,
+          "sha256": "a523d89bfc3e92fa4363f67b4d80cea50187af222bc8d697e5c858862cd63fc8"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        }
+      ]
+    },
+    {
+      "app": "Record",
+      "platform": "windows-arm64",
+      "version": "0.4.2",
+      "dir": "Record/0.4.2",
+      "notes": "Remembers whether you last used the small recorder or the big window. The big window has a button back to the small one. Opens faster from the second start on.",
+      "published": 1798126440,
+      "files": [
+        {
+          "path": "GalaxyRecord.exe",
+          "size": 7229440,
+          "sha256": "250d1c6c5cf619a5139422425c3a3608e05bda0bea1a7898d9831f58ce70d878"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 22250,
+          "sha256": "6c6b38bb9c3c9d17d2a46e95fab8a4bb7536d9ef564ed58ec6e5aea8ca2eebd4"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 304842,
+          "sha256": "7dfea95812bb341c9c627a87edf1c46e0af33a0aca32a00ffae1e47e5e06ad86"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        }
+      ]
+    },
+    {
+      "app": "Select",
+      "platform": "windows-arm64",
+      "version": "0.2.7",
+      "dir": "Select/0.2.7",
+      "notes": "Shift, Ctrl and Alt work inside its window. Opens faster, and no longer ends with an error when Windows gives it no picture of the screen.",
+      "published": 1798126440,
+      "files": [
+        {
+          "path": "GalaxySelect.exe",
+          "size": 3856896,
+          "sha256": "d06cc81d5c789ef805b4142aed11f9ac51f5e27e85314c5c01ba0a75a703e46d"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 8567,
+          "sha256": "4a3b0641423b5a204096bacd4e4b96f148a19defcb7b1d529c1e11fe218d08bd"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 194589,
+          "sha256": "ea72ed7da0a3cbb008b4ecd22a1238d324f4e32f79cc86a8cd0e3dfdc616ef26"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        }
+      ]
+    },
+    {
+      "app": "Settings",
+      "platform": "windows-arm64",
+      "version": "0.4.17",
+      "dir": "Settings/0.4.17",
+      "notes": "New switch Cosmos pointers under Bluetooth and devices, Mouse: black, rounded mouse pointers with a white edge. It is off until you turn it on, and turning it off brings your earlier pointers back. The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
+      "published": 1798126440,
+      "files": [
+        {
+          "path": "GalaxySettings.exe",
+          "size": 7014912,
+          "sha256": "bd6b74f4846fd7db378a5a7c09c011a7026bec3942eedb3013691862f7a2144a"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 30774,
+          "sha256": "3be8b0e6a7bb99d23543443eeb499b45447068da830bd268ff3eb82884f41cc3"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 338092,
+          "sha256": "f491470d1d70a80d5c33a93556a164a62634ae6288ce7f70e075e5b71c6d5fc5"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        }
+      ]
+    },
+    {
+      "app": "Share",
+      "platform": "windows-arm64",
+      "version": "0.2.10",
+      "dir": "Share/0.2.10",
+      "notes": "The history can't get lost if the PC goes off while it is being shortened. The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
+      "published": 1798126440,
+      "files": [
+        {
+          "path": "GalaxyShare.exe",
+          "size": 6879232,
+          "sha256": "961ee9832197d2961b72efeef0e47eb945ae04496094d6d1d801cce61d1cb5ac"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 13120,
+          "sha256": "97ad1e7e117afcb8e08969d59e99f27fb6c56ed04129cf6d6e0a58ae83bbe471"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 478094,
+          "sha256": "e17ec8e09ac60dddb23d1f2873ff2979834743e44e04cf84f17d1e60a3eb949f"
+        },
+        {
+          "path": "THIRD-PARTY-NOTICES.txt",
+          "size": 3324,
+          "sha256": "a5628ae8767c4b262756d482afe7d18af97515a54431c6c6e9c571507626d7f2"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        }
+      ]
+    },
+    {
+      "app": "Taskbar",
+      "platform": "windows-arm64",
+      "version": "0.3.31",
+      "dir": "Taskbar/0.3.31",
+      "notes": "New Alt+Tab with live previews, window snapping in Cosmos Shell, and faster startup programs. The record button opens the mode you used last. Fixes the taskbar ending when the Control Center was opened in the first minute after switching on.",
+      "published": 1798126440,
+      "files": [
+        {
+          "path": "GalaxyShellGuard.exe",
+          "size": 343552,
+          "sha256": "f7e7b270be09d4ed766588bf598a17dc5f481b1c07eca280ddf536368c168710"
+        },
+        {
+          "path": "GalaxyTaskbar.exe",
+          "size": 13025792,
+          "sha256": "6921e94d609d4760ae6d743396e64fe4d2959126629d2a9f3b8b2fe2f2d12f85"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 63036,
+          "sha256": "a041a36baa47780fc170c9f398875a216d7f712beffc7d519e93b024efb592d8"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 540105,
+          "sha256": "055770de449202d5f651e4bc2023166a9c8d0258b3a8e38595a210f251059eef"
+        },
+        {
+          "path": "THIRD-PARTY-NOTICES.txt",
+          "size": 3324,
+          "sha256": "a5628ae8767c4b262756d482afe7d18af97515a54431c6c6e9c571507626d7f2"
+        },
+        {
+          "path": "identity/AppxManifest.xml",
+          "size": 2244,
+          "sha256": "9e1f6218888c13fefc161f7bc8c4cf1eacb08ce6a76485de44bfaffb04495861"
+        },
+        {
+          "path": "identity/Assets/Square150x150Logo.png",
+          "size": 11225,
+          "sha256": "f066c1b8d15b49fdea1c70020e3842210de22cf7ef96542d9bdefba65d85ad10"
+        },
+        {
+          "path": "identity/Assets/Square44x44Logo.png",
+          "size": 7082,
+          "sha256": "99b0d3284955841c92358a4c4a01daf3f6da9373111300d96fcbcc997758ba8f"
+        },
+        {
+          "path": "identity/Assets/StoreLogo.png",
+          "size": 7404,
+          "sha256": "7ec1fdead99f6e42bc09029a45dc27dd3e663d8ddc2ae2d8a8b357fbb0757278"
+        },
+        {
+          "path": "identity/install-identity.ps1",
+          "size": 1693,
+          "sha256": "a185fe1c970fd2b1146c2ba9d7ecd0542654a004cfa779fdb8bd5e2334b9c831"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        }
+      ]
+    },
+    {
+      "app": "Tasks",
+      "platform": "windows-arm64",
+      "version": "0.4.2",
+      "dir": "Tasks/0.4.2",
+      "notes": "The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
+      "published": 1798126440,
+      "files": [
+        {
+          "path": "GalaxyTasks.exe",
+          "size": 4910592,
+          "sha256": "2385f670dd982bb551aa6c18adb44813922953715df9dc2b281757f42831a975"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 5066,
+          "sha256": "77e7dddee41a4062e84658bc0a40b4c8dc7247a7b7b23fdf0fd89dd97d7fdd4a"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 338092,
+          "sha256": "f491470d1d70a80d5c33a93556a164a62634ae6288ce7f70e075e5b71c6d5fc5"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        }
+      ]
+    },
+    {
+      "app": "Update",
+      "platform": "windows-arm64",
+      "version": "1.4.1",
+      "dir": "Update/1.4.1",
+      "notes": "The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
+      "published": 1798126440,
+      "files": [
+        {
+          "path": "GalaxyUpdate.com",
+          "size": 344064,
+          "sha256": "f9fd50a1dcda05668e078623ac0679924977093286d904474001f841595d6d66"
+        },
+        {
+          "path": "GalaxyUpdate.exe",
+          "size": 4915712,
+          "sha256": "5e881bce95d8e92ccae4655647b12c565580ab170068c253f44f7ca11defccf9"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 11563,
+          "sha256": "2797edc3c69fad0e4ac8119ab41649c55f588dfc3474cfa6a6a6e4115e5c16fd"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 338092,
+          "sha256": "f491470d1d70a80d5c33a93556a164a62634ae6288ce7f70e075e5b71c6d5fc5"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        }
+      ]
+    },
+    {
+      "app": "Video",
+      "platform": "windows-arm64",
+      "version": "1.6.2",
+      "dir": "Video/1.6.2",
+      "notes": "A transition that was only half saved is made again. Show in Explorer works for folders with spaces. The window comes back by itself after a graphics driver update.",
+      "published": 1798126440,
+      "files": [
+        {
+          "path": "GalaxyVideo.exe",
+          "size": 7221248,
+          "sha256": "1de27c75e11a02b8eb35cb8368f63563692cb6f2565a96f8578a6cc35a0befa8"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 18083,
+          "sha256": "e05c96c2e23e1b154dba216be1eefaf51ea68a110ac74478c848f86bb3741738"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 388164,
+          "sha256": "7d2d53e906933c983772988f52804fd8d7a33be19a5c10bbb9eb928bd005b640"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        }
+      ]
+    },
+    {
+      "app": "Write",
+      "platform": "windows-arm64",
+      "version": "0.1.3",
+      "dir": "Write/0.1.3",
+      "notes": "The window comes back by itself after a graphics driver update. Opens faster from the second start on. No crash when it starts right after Windows.",
+      "published": 1798126440,
+      "files": [
+        {
+          "path": "GalaxyWrite.exe",
+          "size": 13470720,
+          "sha256": "81e7c7f6fe1f7fdd18494711aba67449a224fc59014140a805a28ea2f010bb21"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 4350,
+          "sha256": "1df1ed9153b6f4bc7619b611467ef413f681a7f5b1595da82089440d85930524"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 889735,
+          "sha256": "59704202c399825a5483c8fafcfa4ca05a1b8dd2bfe290917406b0dbadac3bb7"
+        },
+        {
+          "path": "german/de.aff",
+          "size": 19199,
+          "sha256": "57fdd1b16aac2131003c91e0cf2a488becb970382a402a9ce089307301cb3ef0"
+        },
+        {
+          "path": "german/de.dic",
+          "size": 1118194,
+          "sha256": "b5c781a0cf6f285fb6b9b8ab02fbea104b987104a1efdda8a835837e89e3ec77"
+        },
+        {
+          "path": "german/de_rules.bin",
+          "size": 7346674,
+          "sha256": "ac10e41b422f6e6fc41d1223b1a9b5f67f1e3e2d7606c605705c07f65de5a88b"
+        },
+        {
+          "path": "german/de_tokenizer.bin",
+          "size": 5252213,
+          "sha256": "2fd86a4c7e48ce07fe1e08c262ef299430e6544558052a7b92ca127dd8cf3b58"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        },
+        {
+          "path": "licences/GPL-2.0.txt",
+          "size": 18092,
+          "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"
+        },
+        {
+          "path": "licences/GPL-3.0.txt",
+          "size": 35149,
+          "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+        },
+        {
+          "path": "licences/LGPL-2.1.txt",
+          "size": 26530,
+          "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551"
+        },
+        {
+          "path": "licences/LICENSE-german-dictionary.txt",
+          "size": 760,
+          "sha256": "03abf202c6e207d41f054083cafccbb174a30f6b330ea8dba3aeef0a279cb83e"
+        },
+        {
+          "path": "licences/README.txt",
+          "size": 1334,
+          "sha256": "7de45754bd29b8b23837590a49bdc8b4f525eb364da71b6b84f1d3eaed398f8d"
+        },
+        {
+          "path": "licences/harper-Apache-2.0.txt",
+          "size": 11345,
+          "sha256": "fbc8f1bffe04ab962340fabb1324d57d8b875070f67759d606516144ee53ac19"
+        },
+        {
+          "path": "licences/nlprule-MIT.txt",
+          "size": 1023,
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+        },
+        {
+          "path": "licences/spellbook-MPL-2.0.txt",
+          "size": 16726,
+          "sha256": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85"
+        }
+      ]
+    }
+  ]
+}

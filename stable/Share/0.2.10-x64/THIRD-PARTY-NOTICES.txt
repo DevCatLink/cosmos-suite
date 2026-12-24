@@ -1,0 +1,49 @@
+Cosmos Share — third-party notices
+==================================
+
+Cosmos Share is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License version 3 (see LICENSE.txt). It is GPL-3.0 because its Quick Share
+support is derived from rquickshare.
+
+Quick Share protocol implementation
+-----------------------------------
+* rquickshare — https://github.com/Martichou/rquickshare — Copyright (c) Martin André (Martichou)
+  and contributors — GPL-3.0.
+  What Cosmos Share uses: the protocol message flow and constants of core_lib (src/hdl/inbound.rs,
+  outbound.rs, utils.rs, mdns.rs, ble.rs/blea.rs): connection request / UKEY2 handshake /
+  paired-key frames / introduction / payload transfer, the HKDF salts and labels, the PIN
+  derivation, the mDNS instance-name and endpoint-info layout, and the Bluetooth service data
+  bytes. These were rewritten for blocking std threads on Windows (no tokio, no BlueZ/btleplug;
+  Bluetooth via WinRT; mDNS via mdns-sd from crates.io). No rquickshare source file is shipped
+  unchanged; the .proto files below are copied from its repository.
+* NearDrop — https://github.com/grishka/NearDrop — Copyright (c) Grishka — the original reverse
+  engineering of the protocol that rquickshare is based on (Unlicense).
+* Protocol buffer definitions (device_to_device_messages.proto, offline_wire_formats.proto,
+  securegcm.proto, securemessage.proto, ukey.proto, wire_format.proto) — Copyright The Chromium
+  Authors / Google LLC — BSD-3-Clause / Apache-2.0 as stated in each file. Compiled to Rust with
+  prost-build + protox.
+
+Rust crates linked into GalaxyShare.exe (licences as published on crates.io)
+---------------------------------------------------------------------------
+egui, epaint, egui-winit (MIT OR Apache-2.0) · winit (Apache-2.0) · windows, windows-core
+(MIT OR Apache-2.0) · rustls, rustls-webpki, rustls-pki-types (Apache-2.0 OR ISC OR MIT) ·
+ring (Apache-2.0 AND ISC, includes BoringSSL code under OpenSSL/ISC licences) · rcgen
+(MIT OR Apache-2.0) · p256, elliptic-curve, sha2, hmac, hkdf, aes, cbc (RustCrypto,
+MIT OR Apache-2.0) · prost (Apache-2.0) · mdns-sd (Apache-2.0 OR MIT) · qrcode (MIT OR Apache-2.0)
+· png (MIT OR Apache-2.0) · serde, serde_json (MIT OR Apache-2.0) · getrandom
+(MIT OR Apache-2.0).
+
+Cosmos Relay (Relay server) — built into Cosmos Share
+----------------------------------------------------
+* galaxy-relay (Cosmos Suite, GPL-3.0-only): end-to-end encrypted store-and-forward through your
+  relay server. Crates it adds: hpke (MIT OR Apache-2.0) · x25519-dalek, curve25519-dalek, subtle
+  (BSD-3-Clause) · chacha20poly1305, chacha20, poly1305 (RustCrypto, Apache-2.0 OR MIT) · base64
+  (MIT OR Apache-2.0) · webpki-roots (CDLA-Permissive-2.0, https://cdla.dev/permissive-2-0/; the
+  Mozilla root certificate list, used only to check the relay server's public HTTPS certificate).
+
+Fonts and icons are not bundled: Segoe UI and Segoe Fluent Icons are loaded from Windows.
+
+libunwind.dll — LLVM libunwind (Apache-2.0 WITH LLVM-exception), from the llvm-mingw toolchain.
+
+Source code: the complete corresponding source is the Cosmos Suite "share", "galaxy-link-proto"
+and "relay" (galaxy-relay) projects: https://github.com/DevCatLink/cosmos-suite (GPL-3.0 §6).

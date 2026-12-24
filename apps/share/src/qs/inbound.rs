@@ -155,13 +155,13 @@ fn handle(mut r: TcpStream) -> Result<(), String> {
                 }
                 _ => {}
             }
-            if let Some(id) = c.tid { if hub::lock().transfers.iter().any(|t| t.id == id && t.cancel.load(std::sync::atomic::Ordering::Relaxed)) {
+            if let Some(id) = c.tid && hub::lock().transfers.iter().any(|t| t.id == id && t.cancel.load(std::sync::atomic::Ordering::Relaxed)) {
                 let _ = c.respond(sh::connection_response_frame::Status::Reject);
                 let _ = c.send_offline(&disconnection());
                 c.cleanup_partials();
                 hub::finish(id, Status::Cancelled);
                 return Ok(());
-            } }
+            }
         }
         Ok(())
     })();
@@ -191,8 +191,8 @@ fn on_payload(c: &mut Conn, conn: &Arc<Mutex<Conn>>, peer: &str, pt: nc::Payload
             if buf.len() > MAX_FRAME { return Err("payload too large".into()); }
             if !last { return Ok(false); }
             let data = c.buffers.remove(&id).unwrap_or_default();
-            if let Some((tid_payload, kind, _)) = c.text.clone() {
-                if tid_payload == id {
+            if let Some((tid_payload, kind, _)) = c.text.clone()
+                && tid_payload == id {
                     let text = String::from_utf8_lossy(&data).trim_end_matches('\0').to_string();
                     let tid = c.tid.unwrap_or(0);
                     hub::update(tid, |t| { if let Some(x) = &mut t.text { x.1 = format_text(kind, &x.1, &text); } t.bytes = t.total; });
@@ -201,7 +201,6 @@ fn on_payload(c: &mut Conn, conn: &Arc<Mutex<Conn>>, peer: &str, pt: nc::Payload
                     let _ = c.send_offline(&disconnection());
                     return Ok(true);
                 }
-            }
             let f = sh::Frame::decode(&*data).map_err(bad)?;
             on_sharing(c, conn, peer, f)?;
             Ok(false)

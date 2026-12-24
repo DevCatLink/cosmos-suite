@@ -1,0 +1,21 @@
+[package]
+name = "galaxy-picker"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Cosmos Suite: the pop-up for choosing photos and videos, Cosmos Gallery's index and picture decoding with Windows' own codecs"
+
+[dependencies]
+egui = { version = "0.38.1", default-features = false }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+windows = { version = "0.101.0", features = [
+  "Win32_Foundation", "Win32_Graphics_Imaging", "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_Shell", "Win32_UI_Shell_Common",
+] }
+
+# a matter of style only; the code is written in this compact form on purpose
+[lints.clippy]
+collapsible_if = "allow"
+type_complexity = "allow"
+too_many_arguments = "allow"

@@ -48,9 +48,8 @@ pub fn apply_theme(ctx: &egui::Context) {
     for (name, file) in [("segoe", "SegUIVar.ttf"), ("segoe-old", "segoeui.ttf"), ("segoe-bold", "segoeuib.ttf"), ("icons", "SegoeIcons.ttf"), ("icons-mdl2", "segmdl2.ttf")] {
         if name == "icons-mdl2" && fonts.font_data.contains_key("icons") { continue; }
         if name == "segoe-old" {
-            if !fonts.font_data.contains_key("segoe") {
-                if let Ok(bytes) = std::fs::read(format!("C:\\Windows\\Fonts\\{file}")) { fonts.font_data.insert("segoe".into(), egui::FontData::from_owned(bytes).into()); }
-            }
+            if !fonts.font_data.contains_key("segoe")
+                && let Ok(bytes) = std::fs::read(format!("C:\\Windows\\Fonts\\{file}")) { fonts.font_data.insert("segoe".into(), egui::FontData::from_owned(bytes).into()); }
             continue;
         }
         if let Ok(bytes) = std::fs::read(format!("C:\\Windows\\Fonts\\{file}")) {

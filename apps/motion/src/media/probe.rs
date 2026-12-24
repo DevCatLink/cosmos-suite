@@ -115,6 +115,9 @@ fn real_fps(told: f64, mut times: Vec<f64>) -> f64 {
     let usual = |f: f64, tolerance: f64| FRAME_RATES.into_iter().chain([120.0, 240.0]).map(|u| (u, (f / u - 1.0).abs())).filter(|x| x.1 < tolerance)
         .min_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0);
     if (seen / told - 2.0).abs() < 0.12 { return usual(told * 2.0, 1e-4).unwrap_or(told * 2.0); }
+    // a changing frame rate: compare the averages
+    let average = gaps.len() as f64 / (times[times.len() - 1] - times[0]);
+    if (average / told - 2.0).abs() < 0.12 { return told * 2.0; }
     if (1.0..=240.0).contains(&told) { return told; }
     usual(seen, 0.04).unwrap_or(seen.clamp(1.0, 240.0))
 }

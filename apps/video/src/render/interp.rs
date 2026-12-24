@@ -10,7 +10,7 @@ use windows::Win32::Graphics::Direct3D::D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 
-use crate::gfx::compile_cached;
+use galaxy_gfx::compile_named;
 
 const SHADERS: &str = include_str!("interp.hlsl");
 /// Clips whose movement is kept at once (two overlap in a transition).
@@ -85,10 +85,10 @@ impl Code {
     pub fn compile() -> Result<Code, String> {
         let near = format!("#define R 2\n{SHADERS}");
         let wide = format!("#define R 3\n{SHADERS}");
-        let mut all = vec![compile_cached("smooth", &near, "vs", "vs_5_0")?];
+        let mut all = vec![compile_named("smooth", &near, "vs", "vs_5_0")?];
         for (i, (src, entry)) in [(&near, "ps_luma"), (&near, "ps_down"), (&near, "ps_grad"), (&near, "ps_search"), (&near, "ps_prop"), (&near, "ps_smooth"),
                              (&near, "ps_stat"), (&near, "ps_mid"), (&near, "ps_warp"), (&near, "ps_lk"), (&wide, "ps_lk")].into_iter().enumerate() {
-            all.push(compile_cached(if i == LK_WIDE { "smooth-wide" } else { "smooth" }, src, entry, "ps_5_0")?);
+            all.push(compile_named(if i == LK_WIDE { "smooth-wide" } else { "smooth" }, src, entry, "ps_5_0")?);
         }
         Ok(Code(all))
     }

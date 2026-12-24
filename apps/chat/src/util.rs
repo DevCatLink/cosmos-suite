@@ -9,6 +9,9 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{PCWSTR, w};
 
+/// Window class of the menus (common/webview/menu.rs).
+pub const MENU_CLASS: windows::core::PCWSTR = windows::core::w!("GalaxyStudio.Chat.Menu");
+
 pub fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
 
 /// %LOCALAPPDATA%\GalaxyStudio

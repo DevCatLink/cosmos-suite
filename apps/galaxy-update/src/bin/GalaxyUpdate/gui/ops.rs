@@ -298,6 +298,8 @@ pub fn register_runtime(data_dir: &Path) {
 // ---------------------------------------------------------------- notifications
 
 fn xml_escape(s: &str) -> String {
+    // control characters aren't allowed in XML: one of them and there would be no notification
+    let s: String = s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
 }
 

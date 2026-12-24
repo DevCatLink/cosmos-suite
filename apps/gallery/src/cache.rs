@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::SystemTime;
 
-use crate::picker::index;
+use galaxy_picker::index;
 
 fn files() -> Vec<(PathBuf, u64, SystemTime)> {
     let mut out = Vec::new();

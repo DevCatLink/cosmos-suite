@@ -11,19 +11,15 @@ mod app;
 mod assoc;
 mod autosave;
 mod export;
-mod gfx;
-mod gl;
 mod keymap;
 mod media;
 mod model;
 mod perf;
-#[allow(dead_code, clippy::all)] // shared module copied verbatim from Cosmos Gallery
-mod picker;
-mod power;
 mod prepare;
 mod render;
 mod ui;
 
+use galaxy_power as power;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -37,7 +33,7 @@ use winit::window::{Window, WindowId};
 use windows::Win32::Foundation::HWND;
 
 use app::{App, Ram, Res, RqStatus};
-use gfx::{Gfx, painter::Painter};
+use galaxy_gfx::{Gfx, painter::Painter};
 use render::cache::{CacheKey, FrameCache};
 
 const VIEWER_TEX: u64 = 1;
@@ -116,7 +112,8 @@ impl Runtime {
         let size = window.inner_size();
         perf::mark("window shown");
         let prepare::Graphics { device, painter, comp } = pre.graphics()?;
-        let gfx = Gfx::new(device, hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
+        let mut gfx = Gfx::with(device, hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
+        gfx.watch({ let w = window.clone(); move || w.request_redraw() });
         perf::mark("window surface");
         pre.media();
         let dec = media::decoder::DecoderPool::new(&gfx.device, &gfx.ctx);
@@ -224,7 +221,7 @@ impl Runtime {
         let out = self.cache.slot(&self.gfx.device, f, shown);
         let frame = render::Frame { proj: &app.proj, media: &app.media, export: false, scrub: app.scrubbing, transparent: false, checker: app.view.checker, roi: app.view.roi };
         // the cache owns `out`; render through a raw clone of its views
-        let target = gfx::RenderTarget { tex: out.tex.clone(), rtv: out.rtv.clone(), srv: out.srv.clone(), w: out.w, h: out.h };
+        let target = galaxy_gfx::RenderTarget { tex: out.tex.clone(), rtv: out.rtv.clone(), srv: out.srv.clone(), w: out.w, h: out.h };
         self.comp.render(&frame, &mut self.dec, comp, t, &target);
         !self.dec.incomplete
     }
@@ -246,9 +243,10 @@ impl Runtime {
             self.app.rq_progress = None;
         }
         self.dec.clear();
-        self.gfx.release_window();
-        let prepare::Graphics { device, painter, comp } = prepare::make_graphics()?;
-        let gfx = Gfx::new(device, self.hwnd, self.gfx.size.0, self.gfx.size.1).map_err(|e| e.to_string())?;
+        self.gfx.release();
+        let prepare::Graphics { device, painter, comp } = prepare::renew_graphics()?;
+        let mut gfx = Gfx::with(device, self.hwnd, self.gfx.size.0, self.gfx.size.1).map_err(|e| e.to_string())?;
+        gfx.watch({ let w = self.window.clone(); move || w.request_redraw() });
         self.dec = media::decoder::DecoderPool::new(&gfx.device, &gfx.ctx);
         (self.gfx, self.painter, self.comp) = (gfx, painter, comp);
         self.app.hw_decode = self.dec.hardware;
@@ -383,12 +381,14 @@ impl Runtime {
         self.app.scrubbing = false;
         let raw = self.state.take_egui_input(&self.window);
         let app = &mut self.app;
-        let out = self.egui.run_ui(raw, |ui| ui::draw(ui, app));
+        let mut out = self.egui.run_ui(raw, |ui| ui::draw(ui, app));
         self.state.handle_platform_output(&self.window, out.platform_output);
         let ppp = out.pixels_per_point;
         let prims = self.egui.tessellate(out.shapes, ppp);
-        self.painter.paint(&self.gfx.ctx, self.gfx.backbuffer(), self.gfx.size, ppp, &prims, &out.textures_delta);
-        self.lost = !self.gfx.present();
+        let rtv = self.gfx.backbuffer();
+        self.painter.paint(&self.gfx.ctx, rtv.as_ref(), self.gfx.size, ppp, &prims, &mut out.textures_delta);
+        if rtv.is_some() { self.gfx.present(); }
+        self.lost = self.gfx.lost();
         self.app.upd.frame(&self.egui); // the first call marks this version as started fine
         // automatic undo: commit once no gesture or text entry is in progress
         let busy_input = self.egui.input(|i| i.pointer.any_down()) || self.egui.egui_wants_keyboard_input();
@@ -577,7 +577,7 @@ impl ApplicationHandler for Handler {
 
 fn main() {
     perf::start();
-    gfx::shader_cache::init(app::data_dir().join("shaders"));
+    galaxy_gfx::shader_cache::init(app::data_dir().join("shaders"));
     let pre = prepare::begin();
     galaxy_update::app_start("Motion", env!("CARGO_PKG_VERSION"));
     unsafe {

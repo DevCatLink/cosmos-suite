@@ -7,19 +7,14 @@
 mod actions;
 mod app;
 mod elevate;
-mod gfx;
 mod perf;
-// Cosmos Gallery's shared media picker, copied verbatim (apps/gallery/src/picker): keep it identical
-// to the original, including the helpers only Gallery uses.
-#[allow(dead_code, clippy::all)]
-mod picker;
-mod power;
 mod pure;
 mod reg;
 mod sys;
 mod ui;
 mod undo;
 
+use galaxy_power as power;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -34,11 +29,16 @@ use winit::window::{Window, WindowId};
 use windows::Win32::Foundation::HWND;
 
 use app::App;
-use gfx::{Gfx, painter::Painter};
+use galaxy_gfx::{Gfx, Options, painter::Painter};
 
 /// Wakes the event loop when another thread (the live sampler, jobs) asks egui for a frame.
 static PROXY: OnceLock<EventLoopProxy<()>> = OnceLock::new();
 static WAKE_PENDING: AtomicBool = AtomicBool::new(false);
+
+/// Asks the event loop for a frame from any thread; many requests at once become one wake-up.
+fn wake() {
+    if !WAKE_PENDING.swap(true, Ordering::AcqRel) && let Some(p) = PROXY.get() { let _ = p.send_event(()); }
+}
 
 /// The view to reopen next time (apps/common/window_state view store, `view.json`).
 #[derive(serde::Serialize, serde::Deserialize, Default, PartialEq, Clone)]
@@ -100,15 +100,12 @@ impl Runtime {
         if ws.place(hwnd, false) { window.set_maximized(true); }
         window.set_visible(true);
         let size = window.inner_size();
-        let gfx = Gfx::new(hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
+        galaxy_gfx::shader_cache::init(crate::sys::shell::data_dir().join("shaders"));
+        let mut gfx = Gfx::new(Options::default(), hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
+        gfx.watch(wake);
         let painter = Painter::new(&gfx.device)?;
         let egui = egui::Context::default();
-        egui.set_request_repaint_callback(|info| {
-            // coalesced: one wake-up per burst of requests from other threads
-            if info.delay.is_zero() && !WAKE_PENDING.swap(true, Ordering::AcqRel) {
-                if let Some(p) = PROXY.get() { let _ = p.send_event(()); }
-            }
-        });
+        egui.set_request_repaint_callback(|info| if info.delay.is_zero() { wake(); });
         // other Cosmos apps announce settings changes with "GalaxyStudio.SettingsChanged" (sys/appcfg.rs)
         sys::appcfg::listen(hwnd, egui.clone());
         let state = egui_winit::State::new(egui.clone(), egui::ViewportId::ROOT, &window, Some(window.scale_factor() as f32), None, Some(MAX_TEX));
@@ -156,13 +153,14 @@ impl Runtime {
     fn renew_gfx(&mut self) -> bool {
         self.out = None; // first, as a window takes only one composition target
         let size = self.window.inner_size();
-        let Ok(gfx) = Gfx::new(self.hwnd, size.width, size.height) else { return false };
+        let Ok(mut gfx) = Gfx::again(Options::default(), self.hwnd, size.width, size.height) else { return false };
+        gfx.watch(wake);
         let Ok(painter) = Painter::new(&gfx.device) else { return false };
         self.app.translucent_ok = gfx.translucent_ok;
         self.app.gpu_name = gfx.adapter_name.clone();
         self.out = Some((gfx, painter));
         self.applied = None;
-        if let Some(p) = &mut self.app.picker { p.drop_textures(); }
+        if let Some(p) = &mut self.app.picker { p.forget_textures(); }
         // egui sends its letters only once; with another size limit it draws and sends them again
         self.max_tex = if self.max_tex == MAX_TEX { MAX_TEX - 1 } else { MAX_TEX };
         self.state.egui_input_mut().max_texture_side = Some(self.max_tex);
@@ -179,12 +177,12 @@ impl Runtime {
         if self.applied != Some((self.app.backdrop, self.app.palette)) { self.apply_look(); }
         let raw = self.state.take_egui_input(&self.window);
         let app = &mut self.app;
-        let out = self.egui.run_ui(raw, |ui| ui::draw(ui, app));
+        let mut out = self.egui.run_ui(raw, |ui| ui::draw(ui, app));
         self.state.handle_platform_output(&self.window, out.platform_output);
         let prims = self.egui.tessellate(out.shapes, out.pixels_per_point);
         if let Some((gfx, painter)) = &mut self.out {
             let rtv = gfx.backbuffer();
-            painter.paint(&gfx.ctx, rtv, gfx.size, out.pixels_per_point, &prims, &out.textures_delta);
+            painter.paint(&gfx.ctx, rtv.as_ref(), gfx.size, out.pixels_per_point, &prims, &mut out.textures_delta);
             if rtv.is_some() { gfx.present(); }
         }
         self.app.upd.frame(&self.egui); // first call = this version started fine

@@ -1,6 +1,6 @@
 [package]
 name = "galaxy-desktop"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 license = "GPL-3.0-only"
 build = "build.rs"
@@ -16,6 +16,7 @@ path = "src/main.rs"
 [dependencies]
 # auto-updates from the owner's server (Updates card in Settings, install on exit)
 galaxy_update = { path = "../galaxy-update", features = ["egui"] }
+galaxy-gfx = { path = "../common/gfx" }
 # on-device search (Search widget); starts GalaxyIndex.exe --serve on demand
 galaxy-index-client = { path = "../index/client" }
 egui = "0.38.1"

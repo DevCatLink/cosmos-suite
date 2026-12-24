@@ -73,11 +73,13 @@ unsafe extern "system" fn subclass(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
 struct Tray { added: bool, tip: String }
 static TRAY: Mutex<Tray> = Mutex::new(Tray { added: false, tip: String::new() });
 
+/// Loaded once: every LoadImageW makes a new icon that nobody would free.
 fn app_icon() -> HICON {
-    unsafe {
+    static ICON: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
+    HICON(*ICON.get_or_init(|| unsafe {
         let inst = windows::Win32::System::LibraryLoader::GetModuleHandleW(None).unwrap_or_default();
-        LoadImageW(Some(inst.into()), PCWSTR(1 as _), IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR).map(|h| HICON(h.0)).unwrap_or_default()
-    }
+        LoadImageW(Some(inst.into()), PCWSTR(1 as _), IMAGE_ICON, 32, 32, LR_DEFAULTCOLOR).map(|h| h.0 as isize).unwrap_or(0)
+    }) as _)
 }
 
 fn fill_tip(nid: &mut NOTIFYICONDATAW, tip: &str) {
@@ -101,7 +103,8 @@ pub fn tray(hwnd: HWND, show: bool, tip: &str) {
         if t.added {
             let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
         } else {
-            let _ = Shell_NotifyIconW(NIM_ADD, &nid);
+            // fails while Explorer is still starting; TaskbarCreated brings us back here
+            if !Shell_NotifyIconW(NIM_ADD, &nid).as_bool() { return; }
             nid.Anonymous.uVersion = NOTIFYICON_VERSION_4;
             let _ = Shell_NotifyIconW(NIM_SETVERSION, &nid);
             t.added = true;

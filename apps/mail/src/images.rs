@@ -55,7 +55,7 @@ fn load(src: Src) -> Result<(u32, u32, Vec<u8>), String> {
 }
 
 fn decode(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
-    use crate::picker::wic;
+    use galaxy_picker::wic;
     let d = wic::open_memory(bytes).map_err(|e| e.to_string())?;
     let frame = unsafe { d.GetFrame(0) }.map_err(|e| e.to_string())?;
     let bmp = wic::decode(&frame, 1600, 1600, wic::orientation(&frame)).map_err(|e| e.to_string())?;

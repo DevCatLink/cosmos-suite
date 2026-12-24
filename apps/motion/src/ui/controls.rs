@@ -197,12 +197,12 @@ fn layer_card(ui: &mut Ui, app: &mut App, id: u64) {
             ui.end_row();
 
             ui.label(RichText::new("Transition in").color(SUBTLE).size(13.0)).on_hover_text("GL Transition from the layers below into this layer at its in point");
-            let cur = trans.as_ref().map(|t| crate::gl::pretty(&t.name)).unwrap_or_else(|| "None".into());
+            let cur = trans.as_ref().map(|t| galaxy_transitions::pretty(&t.name)).unwrap_or_else(|| "None".into());
             let mut pick: Option<Option<String>> = None;
             egui::ComboBox::from_id_salt(("trans", id)).selected_text(cur).width(160.0).height(320.0).show_ui(ui, |ui| {
                 if ui.selectable_label(trans.is_none(), "None").clicked() { pick = Some(None); }
-                for e in crate::gl::all() {
-                    if ui.selectable_label(trans.as_ref().is_some_and(|t| t.name == e.meta.name), crate::gl::pretty(&e.meta.name)).clicked() { pick = Some(Some(e.meta.name.clone())); }
+                for e in galaxy_transitions::all().iter() {
+                    if ui.selectable_label(trans.as_ref().is_some_and(|t| t.name == e.meta.name), galaxy_transitions::pretty(&e.meta.name)).clicked() { pick = Some(Some(e.meta.name.clone())); }
                 }
             });
             if let Some(p) = pick {

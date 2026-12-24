@@ -783,10 +783,13 @@ dependencies = [
 
 [[package]]
 name = "galaxy-gallery"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "egui",
  "egui-winit",
+ "galaxy-gfx",
+ "galaxy-picker",
+ "galaxy-power",
  "galaxy-window-state",
  "galaxy_update",
  "serde",
@@ -796,6 +799,31 @@ dependencies = [
  "windows-core",
  "windows-future",
  "winit",
+]
+
+[[package]]
+name = "galaxy-gfx"
+version = "1.0.0"
+dependencies = [
+ "egui",
+ "windows",
+]
+
+[[package]]
+name = "galaxy-picker"
+version = "1.0.0"
+dependencies = [
+ "egui",
+ "serde",
+ "serde_json",
+ "windows",
+]
+
+[[package]]
+name = "galaxy-power"
+version = "1.0.0"
+dependencies = [
+ "windows",
 ]
 
 [[package]]
@@ -809,7 +837,7 @@ dependencies = [
 
 [[package]]
 name = "galaxy_update"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "ed25519-dalek",
  "egui",

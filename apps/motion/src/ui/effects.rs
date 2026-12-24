@@ -77,13 +77,13 @@ pub fn ui(ui: &mut Ui, app: &mut App) {
             }
         });
     }
-    let all = crate::gl::all();
+    let all = galaxy_transitions::all();
     let gl: Vec<_> = all.iter().filter(|e| hit(&e.meta.name) || hit("transition")).collect();
     egui::CollapsingHeader::new(bold(format!("GL Transitions ({})", all.len()), 14.0)).default_open(false).show(ui, |ui| {
         ui.label(RichText::new("Plays at the layer's in point, from the layers below into this one.").color(MUTED).size(12.0));
         ui.horizontal_wrapped(|ui| {
             for e in gl {
-                let r = chip(ui, &crate::gl::pretty(&e.meta.name), false).on_hover_text(if e.meta.author.is_empty() { String::new() } else { format!("by {}", e.meta.author) });
+                let r = chip(ui, &galaxy_transitions::pretty(&e.meta.name), false).on_hover_text(if e.meta.author.is_empty() { String::new() } else { format!("by {}", e.meta.author) });
                 r.dnd_set_drag_payload(DragItem::Transition(e.meta.name.clone()));
                 if r.clicked() {
                     for id in app.sel.clone() {

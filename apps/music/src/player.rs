@@ -68,7 +68,7 @@ impl Player {
         self.started = Some(std::time::Instant::now());
         self.on = true;
         let run = self.run;
-        let r = (|| unsafe {
+        let r = unsafe {
             let folder = crate::sys::data_dir().join("WebView2");
             let _ = std::fs::create_dir_all(&folder);
             let options = CoreWebView2EnvironmentOptions::default();
@@ -82,7 +82,7 @@ impl Player {
                 Ok(())
             }));
             CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &HSTRING::from(folder.as_os_str()), &options, &h)
-        })();
+        };
         if let Err(e) = r { push(Msg::Env(run, Err(e.message()))); }
     }
 

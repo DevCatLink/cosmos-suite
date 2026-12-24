@@ -6,7 +6,7 @@ use std::collections::{HashMap, VecDeque};
 
 use windows::Win32::Graphics::Direct3D11::ID3D11Device;
 
-use crate::gfx::RenderTarget;
+use galaxy_gfx::RenderTarget;
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct CacheKey {

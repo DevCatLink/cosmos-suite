@@ -300,7 +300,7 @@ fn index(ui: &mut Ui, app: &mut App) {
         let mut remove = None;
         row(ui, "Folders", if folders.is_empty() { "Documents, Downloads and Desktop (the default)." } else { "Searched for PDFs and documents." }, |ui| {
             undo_chip(ui, app, "cfg:Index:doc_folders");
-            if pill(ui, "Add folder…", false).clicked() { app.pick("index_folder", true, crate::picker::Filter::All); }
+            if pill(ui, "Add folder…", false).clicked() { app.pick("index_folder", true, galaxy_picker::Filter::All); }
         });
         for (i, f) in folders.iter().enumerate() {
             ui.horizontal(|ui| {

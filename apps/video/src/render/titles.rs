@@ -10,7 +10,7 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::IDXGISurface;
 use windows::core::{Interface, w};
 
-use crate::gfx::RenderTarget;
+use galaxy_gfx::RenderTarget;
 use crate::model::{Title, TitleStyle};
 
 pub struct TitleCache {

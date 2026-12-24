@@ -146,5 +146,10 @@ Bug fixes only; everything looks and works as before.
 - A deleted favourite is a favourite again when you restore it from the Recycle Bin.
 - Menus are narrower: they no longer cover half of the window.
 
+## What's new in 0.3.2
+
+- The window comes back by itself after a graphics driver update. Before, it could stay blank until something moved.
+- Opens faster from the second start on.
+
 ## What's new in 0.3.1
 - Short camera videos (.m2ts) that had no preview picture in the gallery now show their first picture.

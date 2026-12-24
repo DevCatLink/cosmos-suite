@@ -7,13 +7,11 @@
 
 mod app;
 mod fs;
-mod gfx;
 mod icons;
 mod index;
 mod keymap;
 mod live;
 mod perf;
-mod power;
 mod preview;
 mod settings;
 mod shell;
@@ -21,6 +19,7 @@ mod thumbs;
 mod ui;
 mod wic;
 
+use galaxy_power as power;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -36,7 +35,7 @@ use winit::window::{Window, WindowId};
 use windows::Win32::Foundation::HWND;
 
 use app::{App, Loc};
-use gfx::{Gfx, painter::Painter};
+use galaxy_gfx::{Gfx, Options, painter::Painter};
 
 // ---------------------------------------------------------------- waking the UI from workers
 
@@ -112,7 +111,8 @@ impl Runtime {
         };
         if ws.place(hwnd, false) { window.set_maximized(true); } // shown after the first frame
         let size = window.inner_size();
-        let gfx = Gfx::new(hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
+        let mut gfx = Gfx::new(Options::default(), hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
+        gfx.watch(wake);
         let painter = Painter::new(&gfx.device)?;
         let egui = egui::Context::default();
         ui::set_palette(app.settings.palette);
@@ -167,7 +167,7 @@ impl Runtime {
         let clear = self.painter.clear;
         let Ok(painter) = self.gfx.renew(self.hwnd).map_err(|e| e.to_string()).and_then(|_| Painter::new(&self.gfx.device)) else {
             // the driver may need a moment
-            self.gfx.lost = true;
+            self.gfx.release();
             wake_in(Duration::from_millis(500));
             return;
         };
@@ -203,7 +203,7 @@ impl Runtime {
         // before drawing, so a finished update check shows in this frame
         if self.shown { self.app.upd.frame(&self.egui); }
         let app = &mut self.app;
-        let out = self.egui.run_ui(raw, |ui| ui::draw(ui, app));
+        let mut out = self.egui.run_ui(raw, |ui| ui::draw(ui, app));
         // now, not at the next frame: there may be none until these thumbnails are ready
         self.app.thumbs.submit();
         self.state.handle_platform_output(&self.window, out.platform_output);
@@ -211,11 +211,10 @@ impl Runtime {
         self.app.ppp = ppp;
         shell::dnd::PPP.store(ppp.to_bits(), Ordering::Relaxed);
         let prims = self.egui.tessellate(out.shapes, ppp);
-        if let Some(rtv) = self.gfx.backbuffer().cloned() {
-            self.painter.paint(&self.gfx.ctx, &rtv, self.gfx.size, ppp, &prims, &out.textures_delta);
-            self.gfx.present();
-        }
-        if self.gfx.lost { self.new_device(); }
+        let rtv = self.gfx.backbuffer();
+        self.painter.paint(&self.gfx.ctx, rtv.as_ref(), self.gfx.size, ppp, &prims, &mut out.textures_delta);
+        if rtv.is_some() { self.gfx.present(); }
+        if self.gfx.lost() { self.new_device(); }
         if !self.shown {
             self.app.upd.frame(&self.egui); // first call = this version started fine
             self.shown = true;
@@ -351,7 +350,7 @@ fn main() {
     }
     // read the Segoe fonts from disk while the window and GPU are being created
     ui::preload_fonts();
-    gfx::shader_cache::init(settings::app_dir().join("shaders"));
+    galaxy_gfx::shader_cache::init(settings::app_dir().join("shaders"));
     shell::dark_menus();
     let start = parse_args();
     let el = match EventLoop::<()>::with_user_event().build() { Ok(e) => e, Err(e) => { fatal(&e.to_string()); return; } };

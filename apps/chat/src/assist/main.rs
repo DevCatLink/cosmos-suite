@@ -5,7 +5,7 @@
 //! Waiting for the hotkey it has no window on screen, no model loaded and no timer running.
 #![windows_subsystem = "windows"]
 
-#[path = "../draw.rs"] mod draw;
+#[path = "../../../common/webview/draw.rs"] mod draw;
 mod copilot;
 mod engine;
 #[path = "../helper.rs"] #[allow(dead_code)] mod helper; // the main window's half isn't used here

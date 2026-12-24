@@ -1,6 +1,6 @@
 # Cosmos Record
 
-Version 0.4.0: a big window with scenes, sources, a sound mixer, recording and live streaming. Since 0.2.2: One UI 9 look with the Screen recorder red, frosted toolbar and cards (matching Galaxy
+Version 0.4.1: a big window with scenes, sources, a sound mixer, recording and live streaming. Since 0.2.2: One UI 9 look with the Screen recorder red, frosted toolbar and cards (matching Galaxy
 Taskbar), a simpler result card, and built-in updates.
 
 Record your screen and take screenshots on your laptop or PC. It replaces Samsung's Screen
@@ -207,6 +207,12 @@ uses. Without `--perf` none of this runs.
   nothing until you restore them; closing the window ends the recording and saves it.
 - Settings are stored in `%LOCALAPPDATA%\GalaxyStudio\Record\settings.json`. The look (Solid, Mica, Acrylic) is
   shared by all Cosmos Suite apps.
+
+## What's new in 0.4.1
+
+- The window comes back by itself after a graphics driver update. Before, it could stay blank until something moved.
+- Opens faster from the second start on.
+- Opening the big window right after closing it works.
 
 ## What's new in 0.4.0
 - **Noise suppression** for the microphone: a switch in Settings, in the small recorder and in the big window. It takes

@@ -15,7 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::BOOL;
 use windows::core::{Interface, Result};
 
-use crate::gfx::Device;
+use galaxy_gfx::Device;
 use crate::imaging::Bgra;
 
 pub struct Shot { pub img: Bgra }

@@ -48,6 +48,12 @@ The folder `licences` has all texts and says where each part comes from.
 
 The German files are separate files that Cosmos Write only reads. Without the folder `german` it checks English only.
 
+## Version 0.1.3 (24 December 2026)
+
+- The window comes back by itself after a graphics driver update. Before, it could stay blank until something moved.
+- Opens faster from the second start on.
+- No crash when it starts right after Windows.
+
 ## Version 0.1.2 (22 December 2026)
 - A correction is only put in when the right word is really selected in the right box. Before, a program that was slow to answer could get it in the wrong place.
 - A password stays unread when "Show password" makes it visible.

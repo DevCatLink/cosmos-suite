@@ -12,7 +12,7 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::core::{HSTRING, IUnknown, Interface};
 
-use crate::gfx::RenderTarget;
+use galaxy_gfx::RenderTarget;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Format { H264, Hevc, Av1, Png, PngAlpha }
@@ -158,9 +158,9 @@ impl Nv12 {
         unsafe {
             let sup = device.CheckFormatSupport(DXGI_FORMAT_NV12).map_err(e)?;
             if sup & D3D11_FORMAT_SUPPORT_RENDER_TARGET.0 as u32 == 0 { return Err("NV12 render targets not supported".into()); }
-            let vsb = crate::gfx::compile(NV12_HLSL, "vs_nv12", "vs_5_0")?;
-            let yb = crate::gfx::compile(NV12_HLSL, "ps_y", "ps_5_0")?;
-            let uvb = crate::gfx::compile(NV12_HLSL, "ps_uv", "ps_5_0")?;
+            let vsb = galaxy_gfx::compile(NV12_HLSL, "vs_nv12", "vs_5_0")?;
+            let yb = galaxy_gfx::compile(NV12_HLSL, "ps_y", "ps_5_0")?;
+            let uvb = galaxy_gfx::compile(NV12_HLSL, "ps_uv", "ps_5_0")?;
             let (mut vs, mut ps_y, mut ps_uv) = (None, None, None);
             device.CreateVertexShader(&vsb, None, Some(&mut vs)).map_err(e)?;
             device.CreatePixelShader(&yb, None, Some(&mut ps_y)).map_err(e)?;

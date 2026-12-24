@@ -4,10 +4,12 @@
 
 mod app;
 mod config;
+#[path = "../../common/webview/draw.rs"]
 mod draw;
 mod events;
 mod helper;
 mod memory;
+#[path = "../../common/webview/menu.rs"]
 mod menu;
 mod perf;
 mod policy;
@@ -248,18 +250,27 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
     }
 }
 
-/// If Cosmos AI is already running, hand it our arguments and bring it to the front.
+/// If Cosmos AI is already running, hand it our arguments and bring it to the front. False: we are the
+/// only one, go on starting.
 fn forward_to_running(args: &[String]) -> bool {
     unsafe {
-        let _ = CreateMutexW(None, false, w!("GalaxyStudio.Chat.SingleInstance"));
-        if GetLastError() != ERROR_ALREADY_EXISTS { return false; }
-        let mut hwnd = FindWindowW(CLASS, None).ok();
-        for _ in 0..20 {
-            if hwnd.is_some() { break; }
-            std::thread::sleep(std::time::Duration::from_millis(100)); // first instance still starting
-            hwnd = FindWindowW(CLASS, None).ok();
+        // up to 3 s: the other one may still be starting (no window yet) or just quitting (then we take over)
+        for _ in 0..30 {
+            let mutex = CreateMutexW(None, false, w!("GalaxyStudio.Chat.SingleInstance"));
+            if GetLastError() != ERROR_ALREADY_EXISTS { return false; } // ours: held until the process ends
+            if let Ok(m) = mutex { let _ = CloseHandle(m); }
+            if let Ok(hwnd) = FindWindowW(CLASS, None) {
+                send_args(hwnd, args);
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        let Some(hwnd) = hwnd else { return true };
+        true
+    }
+}
+
+fn send_args(hwnd: HWND, args: &[String]) {
+    unsafe {
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
         let _ = AllowSetForegroundWindow(pid);
@@ -267,7 +278,6 @@ fn forward_to_running(args: &[String]) -> bool {
         let cds = COPYDATASTRUCT { dwData: COPYDATA_ARGS, cbData: (payload.len() * 2) as u32, lpData: payload.as_ptr() as _ };
         // with a time limit: if the running window hangs, this process must not hang with it
         SendMessageTimeoutW(hwnd, WM_COPYDATA, WPARAM(0), LPARAM(&cds as *const _ as isize), SMTO_ABORTIFHUNG, 5000, None);
-        true
     }
 }
 

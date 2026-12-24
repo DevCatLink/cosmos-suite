@@ -8,7 +8,7 @@ use egui::{Color32, Mesh, Rect, RichText, Sense, Shape, TextureId, Ui, Vec2, pos
 
 use super::*;
 use crate::app::{App, ImgTex};
-use crate::picker::index::{self, Kind};
+use galaxy_picker::index::{self, Kind};
 use crate::work::Level;
 
 thread_local! {

@@ -361,7 +361,14 @@ pub fn skeleton(ui: &mut Ui, rows: usize) {
 pub const FROST_EDGE: Color32 = Color32::from_rgba_premultiplied(20, 20, 20, 20);
 pub fn accent_bg() -> Color32 { pal().accent_bg }
 pub fn accent_text() -> Color32 { pal().accent_text }
-pub fn chunky_slider(ui: &mut Ui, value: &mut f32, range: std::ops::RangeInclusive<f32>, width: f32) -> egui::Response { slider(ui, value, range, width) }
+
+/// Our colours and widgets for the media picker.
+pub fn picker_look() -> galaxy_picker::Look {
+    galaxy_picker::Look {
+        window: bg(1), edge: FROST_EDGE, selected: accent_bg(), selected_text: accent_text(),
+        bold: |t, size| bold(t, size), slider,
+    }
+}
 
 /// Set the desktop wallpaper of every monitor (journaled with each monitor's previous picture, `prev`).
 pub fn set_wallpaper(app: &mut App, path: &str, prev: Vec<(String, String)>) {

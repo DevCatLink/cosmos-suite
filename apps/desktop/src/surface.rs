@@ -12,7 +12,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 
-use crate::gfx::{Device, Swap, painter::Painter};
+use galaxy_gfx::{Device, Swap, painter::Painter};
 use crate::textures::Textures;
 
 pub struct Surface {
@@ -60,7 +60,7 @@ impl Surface {
         crate::theme::apply_theme(&ctx);
         let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.0;
         Ok(Surface {
-            hwnd, swap: None, painter: Painter::new(&dev.device)?, ctx, events: Vec::new(), modifiers: Default::default(),
+            hwnd, swap: None, painter: Painter::see_through(&dev.device)?, ctx, events: Vec::new(), modifiers: Default::default(),
             pointer: None, repaint_at: Some(Instant::now()), scale, start: Instant::now(), tracking: false, down: false, focused: false,
             high_surrogate: None, wants_keyboard: false,
         })
@@ -195,9 +195,11 @@ impl Surface {
         }
         self.wants_keyboard = self.ctx.egui_wants_keyboard_input();
         let prims = self.ctx.tessellate(std::mem::take(&mut out.shapes), out.pixels_per_point);
-        self.painter.paint(&dev.ctx, swap.rtv().map(|r| (r, swap.size)), out.pixels_per_point, &prims, &out.textures_delta, &tex.srv);
-        out.textures_delta.clear();
-        if swap.rtv().is_some() { swap.present(); }
+        let rtv = swap.rtv(dev);
+        self.painter.paint_shared(&dev.ctx, rtv.as_ref(), swap.size, out.pixels_per_point, &prims, &mut out.textures_delta, &tex.srv);
+        // no waiting for the screen here: the main loop paces animation frames with DwmFlush, so several
+        // windows can animate at once
+        if rtv.is_some() { swap.present(false); }
         let delay = out.viewport_output.get(&egui::ViewportId::ROOT).map(|v| v.repaint_delay).unwrap_or(Duration::MAX);
         self.repaint_at = if delay < Duration::from_secs(3600) { Some(Instant::now() + delay) } else { None };
         t0.elapsed().as_secs_f32() * 1000.0

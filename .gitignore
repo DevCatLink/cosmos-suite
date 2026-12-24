@@ -12,3 +12,5 @@ update.json
 access.dat
 *.jks
 *.keystore
+# libraries: the lock file of the app counts
+apps/common/*/Cargo.lock

@@ -102,7 +102,7 @@ impl Chan {
         let answer = c.wants_write(); // key updates / alerts
         drop(c);
         // a busy writer takes them along
-        if answer { if let Ok(_out) = self.out.try_lock() { self.flush()?; } }
+        if answer && let Ok(_out) = self.out.try_lock() { self.flush()?; }
         Ok(closed)
     }
 

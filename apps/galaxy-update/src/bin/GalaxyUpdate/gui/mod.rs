@@ -3,7 +3,6 @@
 
 pub mod app;
 pub mod console;
-mod gfx;
 pub mod ops;
 mod perf;
 pub mod startmenu;
@@ -26,11 +25,16 @@ use winit::window::{Window, WindowId};
 use windows::Win32::Foundation::HWND;
 
 use app::{App, View};
-use gfx::{Gfx, painter::Painter};
+use galaxy_gfx::{Gfx, Options, painter::Painter};
 
 static PROXY: OnceLock<EventLoopProxy<()>> = OnceLock::new();
 static WAKE_PENDING: AtomicBool = AtomicBool::new(false);
 const APP_ID: &str = "Update";
+
+/// Asks the event loop for a frame from any thread; many requests at once become one wake-up.
+fn wake() {
+    if !WAKE_PENDING.swap(true, Ordering::AcqRel) && let Some(p) = PROXY.get() { let _ = p.send_event(()); }
+}
 
 struct Runtime {
     view: galaxy_window_state::view::Store<View>,
@@ -73,13 +77,12 @@ impl Runtime {
         if ws.place(hwnd, false) { window.set_maximized(true); }
         window.set_visible(true);
         let size = window.inner_size();
-        let gfx = Gfx::new(hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
+        galaxy_gfx::shader_cache::init(galaxy_update::status::dir(&galaxy_update::Paths::system()).join("shaders"));
+        let mut gfx = Gfx::new(Options::default(), hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
+        gfx.watch(wake);
         let painter = Painter::new(&gfx.device)?;
         let egui = egui::Context::default();
-        egui.set_request_repaint_callback(|info| {
-            // the workers ask for a frame: wake the event loop, coalesced
-            if info.delay.is_zero() && !WAKE_PENDING.swap(true, Ordering::AcqRel) && let Some(p) = PROXY.get() { let _ = p.send_event(()); }
-        });
+        egui.set_request_repaint_callback(|info| if info.delay.is_zero() { wake(); });
         let state = egui_winit::State::new(egui.clone(), egui::ViewportId::ROOT, &window, Some(window.scale_factor() as f32), None, Some(4096));
         theme::apply(&egui);
         let (view, last) = galaxy_window_state::view::Store::<View>::load(APP_ID);
@@ -122,14 +125,14 @@ impl Runtime {
         self.app.poll();
         let raw = self.state.take_egui_input(&self.window);
         let app = &mut self.app;
-        let out = self.egui.run_ui(raw, |ui| ui::draw(ui, app));
+        let mut out = self.egui.run_ui(raw, |ui| ui::draw(ui, app));
         self.state.handle_platform_output(&self.window, out.platform_output);
         let prims = self.egui.tessellate(out.shapes, out.pixels_per_point);
-        if let Some(rtv) = self.gfx.backbuffer().cloned() {
-            self.painter.paint(&self.gfx.ctx, &rtv, self.gfx.size, out.pixels_per_point, &prims, &out.textures_delta);
-            // the window comes back at once in a new process (not in a loop, if it's lost right away)
-            if !self.gfx.present() && self.started.elapsed() > Duration::from_secs(10) { self.app.restart_self = true; self.app.quit = true; }
-        }
+        let rtv = self.gfx.backbuffer();
+        self.painter.paint(&self.gfx.ctx, rtv.as_ref(), self.gfx.size, out.pixels_per_point, &prims, &mut out.textures_delta);
+        if rtv.is_some() { self.gfx.present(); }
+        // graphics device gone: the window comes back at once in a new process (not in a loop, if it's lost right away)
+        if self.gfx.lost() && self.started.elapsed() > Duration::from_secs(10) { self.app.restart_self = true; self.app.quit = true; }
         // first frame shown: this version of Cosmos Update starts fine (automatic rollback otherwise)
         if self.perf.frame(t0.elapsed().as_secs_f32() * 1000.0) { galaxy_update::mark_started_ok(APP_ID); }
         let delay = out.viewport_output.get(&egui::ViewportId::ROOT).map(|v| v.repaint_delay).unwrap_or(Duration::MAX);
@@ -185,7 +188,7 @@ impl ApplicationHandler for Handler {
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         let Some(rt) = &mut self.rt else { return };
         rt.view.update(&rt.app.view);
-        if rt.app.quit { rt.save_placement(); el.exit(); return; }
+        if rt.app.quit { rt.save_placement(); el.set_control_flow(ControlFlow::Poll); el.exit(); return; } // with Wait the loop would only end at the next message
         match rt.next_repaint {
             Some(t) if t <= Instant::now() => { rt.window.request_redraw(); el.set_control_flow(ControlFlow::Wait); }
             Some(t) => el.set_control_flow(ControlFlow::WaitUntil(t)),

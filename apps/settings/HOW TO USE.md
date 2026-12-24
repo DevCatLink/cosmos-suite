@@ -353,6 +353,11 @@ whenever a page opens or its window comes to the front, so changes made in the a
 * **Bluetooth & devices**: paired devices with Remove, mouse and keyboard settings.
 * Search knows all of them too ("Zeitzone", "Zwischenablage", "Maus", "deinstallieren", "nicht stören"…).
 
+## What's new in 0.4.16
+
+- The window comes back by itself after a graphics driver update. Before, it could stay blank until something moved.
+- Opens faster from the second start on.
+
 ## What's new in 0.4.15
 * Fixed: choosing another power mode (or undoing it) closed Cosmos Settings on ARM laptops.
 * The power mode shows your own choice even while energy saver is on, and Undo goes back to that choice.

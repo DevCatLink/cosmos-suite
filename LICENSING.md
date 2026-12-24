@@ -22,7 +22,7 @@ The source for the programs in the downloads is this repository at the commit na
 | enet, nanors (in moonlight-common-c) | MIT | in their folders |
 | German dictionary (`apps/write/german/de.dic`, `de.aff`) | GPL v2 or v3 | `apps/write/licences` |
 | German rules (`apps/write/german/*.bin`) | LGPL 2.1 | `apps/write/licences` |
-| gl-transitions (`apps/video/assets/gl`, `apps/motion/assets/gl`) | MIT | `LICENSE-gl-transitions` there |
+| gl-transitions (`apps/common/gl-transitions/assets`, used by Cosmos Studio and Motion) | MIT | `LICENSE-gl-transitions` there |
 | Virtual Display Driver (`apps/display/windows/assets/vdd`) | MIT | `LICENSE.txt` there |
 | llama.cpp (in the engine of Cosmos AI) | MIT | `apps/chat/LICENSES.txt` |
 | GenieX header (`apps/chat/engine/npu/geniex.h`) | BSD-3-Clause | `geniex-LICENSE.txt` there |

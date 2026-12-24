@@ -6,7 +6,6 @@
 
 mod bookmarks;
 mod code;
-mod gfx;
 mod model;
 mod net;
 mod new;
@@ -34,7 +33,7 @@ use winit::window::{Window, WindowId};
 
 use windows::Win32::Foundation::HWND;
 
-use gfx::{Gfx, painter::Painter};
+use galaxy_gfx::{Gfx, Options, painter::Painter};
 
 static PROXY: OnceLock<EventLoopProxy<()>> = OnceLock::new();
 static WAKE_PENDING: AtomicBool = AtomicBool::new(false);
@@ -79,7 +78,7 @@ impl Runtime {
             window.set_outer_position(winit::dpi::PhysicalPosition::new(mp.x + (ms.width as i32 - ws.width as i32) / 2, mp.y + (ms.height as i32 - ws.height as i32) / 2));
         }
         let size = window.inner_size();
-        let gfx = Gfx::new(hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
+        let gfx = Gfx::new(Options::default(), hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
         let painter = Painter::new(&gfx.device)?;
         let egui = egui::Context::default();
         egui.set_request_repaint_callback(|info| {
@@ -115,10 +114,10 @@ impl Runtime {
         let mut out = self.egui.run_ui(raw, |ui| ui::draw(ui, u));
         self.state.handle_platform_output(&self.window, out.platform_output);
         let prims = self.egui.tessellate(out.shapes, out.pixels_per_point);
-        if let Some(rtv) = self.gfx.backbuffer().cloned() {
-            self.painter.paint(&self.gfx.ctx, &rtv, self.gfx.size, out.pixels_per_point, &prims, &out.textures_delta);
+        let rtv = self.gfx.backbuffer();
+        self.painter.paint(&self.gfx.ctx, rtv.as_ref(), self.gfx.size, out.pixels_per_point, &prims, &mut out.textures_delta);
+        if rtv.is_some() {
             self.gfx.present();
-            out.textures_delta.clear(); // handed to the painter above
         }
         let delay = out.viewport_output.get(&egui::ViewportId::ROOT).map(|v| v.repaint_delay).unwrap_or(Duration::MAX);
         self.next_repaint = if delay.is_zero() { Some(Instant::now()) } else if delay < Duration::from_secs(3600) { Some(Instant::now() + delay) } else { None };

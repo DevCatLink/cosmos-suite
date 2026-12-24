@@ -17,7 +17,7 @@ use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{Window, WindowId};
 
-use crate::gfx::{Gfx, painter::Painter};
+use galaxy_gfx::{Gfx, painter::Painter};
 use crate::theme::*;
 use crate::win::config::{self, APP, Config};
 use crate::win::{background, host::Host, perf::Perf};
@@ -27,6 +27,11 @@ const SAMPLE: &str = "now add a grammar checker that scans life what i am tippin
 
 static PROXY: OnceLock<EventLoopProxy<()>> = OnceLock::new();
 static WAKE: AtomicBool = AtomicBool::new(false);
+
+/// Asks the event loop for a frame from any thread; many requests at once become one wake-up.
+fn wake() {
+    if !WAKE.swap(true, Ordering::AcqRel) && let Some(p) = PROXY.get() { let _ = p.send_event(()); }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Page { Home, Apps, Words }
@@ -73,7 +78,7 @@ impl App {
             }
         });
         App { page: Page::Home, cfg: Config::load(), autostart: config::autostart(), upd: galaxy_update::ui::Updater::new(APP, env!("CARGO_PKG_VERSION")), quit: false,
-            text: SAMPLE.into(), found: None, asked: None, changed: Instant::now() - Duration::from_secs(1), ask, answers, new_app: String::new(), new_word: String::new(),
+            text: SAMPLE.into(), found: None, asked: None, changed: Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or_else(Instant::now), ask, answers, new_app: String::new(), new_word: String::new(),
             translucent: false, look: load_look() }
     }
 
@@ -285,7 +290,7 @@ fn try_it(ui: &mut Ui, app: &mut App) {
     if let Some((s, n, f)) = fix.filter(|_| !changed) {
         let c: Vec<char> = app.text.chars().collect();
         app.text = c[..s].iter().collect::<String>() + &f + &c[s + n..].iter().collect::<String>();
-        app.changed = Instant::now() - Duration::from_secs(1);
+        app.changed = Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or_else(Instant::now);
     } else if changed { app.changed = Instant::now(); }
     // ask after a short pause in typing, once per text and setting
     let q = (app.text.clone(), app.cfg.check.clone());
@@ -375,11 +380,13 @@ impl Runtime {
         if ws.place(hwnd, false) { window.set_maximized(true); }
         window.set_visible(true);
         let size = window.inner_size();
-        let gfx = Gfx::new(hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
+        galaxy_gfx::shader_cache::init(crate::win::config::dir().join("shaders"));
+        let mut gfx = Gfx::new(Default::default(), hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
+        gfx.watch(wake);
         let painter = Painter::new(&gfx.device)?;
         let egui = egui::Context::default();
         // the checker's thread and the updater ask for a frame: wake the event loop, once
-        egui.set_request_repaint_callback(|i| if i.delay.is_zero() && !WAKE.swap(true, Ordering::AcqRel) && let Some(p) = PROXY.get() { let _ = p.send_event(()); });
+        egui.set_request_repaint_callback(|i| if i.delay.is_zero() { wake(); });
         let state = egui_winit::State::new(egui.clone(), egui::ViewportId::ROOT, &window, Some(window.scale_factor() as f32), None, Some(4096));
         let mut app = App::new(&egui);
         app.translucent = gfx.translucent_ok;
@@ -415,13 +422,13 @@ impl Runtime {
         if self.applied != Some(self.app.look) { self.apply_look(); }
         let raw = self.state.take_egui_input(&self.window);
         let app = &mut self.app;
-        let out = self.egui.run_ui(raw, |ui| draw(ui, app));
+        let mut out = self.egui.run_ui(raw, |ui| draw(ui, app));
         self.state.handle_platform_output(&self.window, out.platform_output);
         let prims = self.egui.tessellate(out.shapes, out.pixels_per_point);
-        if let Some(rtv) = self.gfx.backbuffer().cloned() {
-            self.painter.paint(&self.gfx.ctx, &rtv, self.gfx.size, out.pixels_per_point, &prims, &out.textures_delta);
-            self.lost = !self.gfx.present();
-        }
+        let rtv = self.gfx.backbuffer();
+        self.painter.paint(&self.gfx.ctx, rtv.as_ref(), self.gfx.size, out.pixels_per_point, &prims, &mut out.textures_delta);
+        if rtv.is_some() { self.gfx.present(); }
+        self.lost = self.gfx.lost();
         self.app.upd.frame(&self.egui); // the first call marks this version as working
         self.first_ms.get_or_insert(self.start.elapsed().as_secs_f32() * 1000.0);
         self.frames = (self.frames.0 + 1, self.frames.1.max(t.elapsed().as_secs_f32() * 1000.0));

@@ -969,6 +969,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "galaxy-gfx"
+version = "1.0.0"
+dependencies = [
+ "egui",
+ "windows",
+]
+
+[[package]]
 name = "galaxy-link-proto"
 version = "0.1.0"
 dependencies = [
@@ -978,6 +986,13 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "galaxy-power"
+version = "1.0.0"
+dependencies = [
+ "windows",
 ]
 
 [[package]]
@@ -999,14 +1014,16 @@ dependencies = [
 
 [[package]]
 name = "galaxy-share"
-version = "0.2.9"
+version = "0.2.10"
 dependencies = [
  "aes",
  "cbc",
  "egui",
  "egui-winit",
  "galaxy-device-info",
+ "galaxy-gfx",
  "galaxy-link-proto",
+ "galaxy-power",
  "galaxy-relay",
  "galaxy-window-state",
  "getrandom 0.4.4",

@@ -59,7 +59,7 @@ pub fn trusted() -> Vec<TrustedPeer> { trust().as_ref().map(|t| t.peers.clone())
 pub fn unpair(id: &str) {
     if let Some(s) = session::current().filter(|s| s.tablet.id == id) { let _ = s.send(&Msg::Unpair); session::end(&s); }
     let mut g = trust();
-    if let Some(t) = g.as_mut() { if t.revoke(id) { save_trust(t); } }
+    if let Some(t) = g.as_mut() && t.revoke(id) { save_trust(t); }
     drop(g);
     state::wake();
 }

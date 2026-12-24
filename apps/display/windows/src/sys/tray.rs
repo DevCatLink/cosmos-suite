@@ -40,7 +40,7 @@ pub fn create() {
         let Ok(h) = CreateWindowExW(WS_EX_TOOLWINDOW, CLASS, w!("Cosmos Display"), WS_POPUP, 0, 0, 0, 0, None, None, Some(hinst.into()), None) else { return };
         HWND_MSG.store(h.0 as isize, Ordering::Relaxed);
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")) as isize, Ordering::Relaxed);
-        add_icon();
+        add_icon("Cosmos Display");
     }
     set_hotkey(state::lock().settings.hotkey);
 }
@@ -58,21 +58,27 @@ fn icon_data() -> NOTIFYICONDATAW {
     let mut d = NOTIFYICONDATAW { cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32, hWnd: hwnd(), uID: 1, ..Default::default() };
     d.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
     d.uCallbackMessage = WM_TRAY;
-    unsafe {
+    d.hIcon = icon();
+    d
+}
+
+/// Loaded once: every LoadImageW makes a new icon that nobody would free.
+fn icon() -> HICON {
+    static ICON: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
+    HICON(*ICON.get_or_init(|| unsafe {
         let hinst = GetModuleHandleW(None).unwrap_or_default();
         let cx = GetSystemMetrics(SM_CXSMICON);
-        d.hIcon = LoadImageW(Some(hinst.into()), PCWSTR(1 as _), IMAGE_ICON, cx, cx, LR_DEFAULTCOLOR).map(|h| HICON(h.0)).unwrap_or_default();
-    }
-    d
+        LoadImageW(Some(hinst.into()), PCWSTR(1 as _), IMAGE_ICON, cx, cx, LR_DEFAULTCOLOR).map(|h| h.0 as isize).unwrap_or(0)
+    }) as _)
 }
 
 fn set_tip_text(d: &mut NOTIFYICONDATAW, s: &str) {
     for (i, c) in s.encode_utf16().take(127).chain(Some(0)).enumerate() { d.szTip[i] = c; }
 }
 
-fn add_icon() {
+fn add_icon(tip: &str) {
     let mut d = icon_data();
-    set_tip_text(&mut d, "Cosmos Display");
+    set_tip_text(&mut d, tip);
     unsafe {
         let _ = Shell_NotifyIconW(NIM_ADD, &d);
         d.uVersion = NOTIFYICON_VERSION_4;
@@ -85,7 +91,8 @@ pub fn set_tip(s: &str) {
     let mut d = icon_data();
     d.uFlags = NIF_TIP | NIF_SHOWTIP;
     set_tip_text(&mut d, s);
-    unsafe { let _ = Shell_NotifyIconW(NIM_MODIFY, &d); }
+    // not there: Explorer was still busy when it was added (right after signing in)
+    if !unsafe { Shell_NotifyIconW(NIM_MODIFY, &d) }.as_bool() { add_icon(s); }
 }
 
 pub fn remove() {
@@ -154,7 +161,7 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             }
             LRESULT(1)
         }
-        m if m as isize == TASKBAR_CREATED.load(Ordering::Relaxed) && m != 0 => { add_icon(); LRESULT(0) }
+        m if m as isize == TASKBAR_CREATED.load(Ordering::Relaxed) && m != 0 => { add_icon("Cosmos Display"); LRESULT(0) }
         _ => unsafe { DefWindowProcW(h, msg, wp, lp) },
     }
 }

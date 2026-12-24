@@ -11,8 +11,8 @@ use windows::Win32::System::Com::*;
 use windows::core::Interface;
 
 use crate::media::{Grabber, Player};
-use crate::picker::index::{self, Kind};
-use crate::picker::wic;
+use galaxy_picker::index::{self, Kind};
+use galaxy_picker::wic;
 
 #[test]
 #[ignore = "needs a folder of samples and Windows' codecs"]

@@ -6,12 +6,17 @@
 
 mod app;
 mod config;
+#[path = "../../common/webview/draw.rs"]
+mod draw;
 mod events;
 mod look;
+#[path = "../../common/webview/menu.rs"]
+#[allow(dead_code)] // no account rows here
 mod menu;
 mod notify;
 mod perf;
 mod policy;
+#[path = "../../common/webview/recover.rs"]
 mod recover;
 mod sheet;
 mod theme;

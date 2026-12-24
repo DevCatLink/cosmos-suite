@@ -67,9 +67,8 @@ impl Drop for Event { fn drop(&mut self) { unsafe { let _ = CloseHandle(self.0);
 
 /// Wait for an overlapped operation; `timeout_ms` None = forever. Returns bytes transferred.
 unsafe fn finish(pipe: HANDLE, ov: &mut OVERLAPPED, started: windows::core::Result<()>, timeout_ms: Option<u32>) -> Option<u32> { unsafe {
-    if let Err(e) = started {
-        if e.code() != ERROR_IO_PENDING.to_hresult() { return None; }
-    }
+    if let Err(e) = started
+        && e.code() != ERROR_IO_PENDING.to_hresult() { return None; }
     if let Some(ms) = timeout_ms {
         if WaitForSingleObject(ov.hEvent, ms) != WAIT_OBJECT_0 {
             let _ = CancelIoEx(pipe, Some(ov));
@@ -181,7 +180,7 @@ fn snapshot(c: &Client, topics: &[String]) {
         (state(&s), s.phone.notifs.clone(), s.phone.media.clone(), s.calendar.as_msg(), s.phone.battery.map(|b| (b, s.phone.charging)))
     };
     if has("state") { write(c, &proto::state_line(&state)); }
-    if has("battery") { if let Some((percent, charging)) = bat { write(c, &proto::event_line(&Msg::Battery { percent, charging }, None)); } }
+    if has("battery") && let Some((percent, charging)) = bat { write(c, &proto::event_line(&Msg::Battery { percent, charging }, None)); }
     if has("notif") {
         for n in notifs.iter().rev() {
             let m = Msg::Notif { key: n.key.clone(), app: n.app.clone(), title: n.title.clone(), text: n.text.clone(), len: None, actions: n.actions.clone(), when_ms: None, category: n.category.clone(),
@@ -189,13 +188,12 @@ fn snapshot(c: &Client, topics: &[String]) {
             write(c, &proto::event_line(&m, n.icon.as_deref().map(|v| v.as_slice())));
         }
     }
-    if has("media") {
-        if let Some(m) = media {
+    if has("media")
+        && let Some(m) = media {
             let msg = m.raw.clone().unwrap_or(Msg::Media { title: m.title, artist: m.artist, playing: m.playing, app: Some(m.app), album: String::new(), pos_ms: None, dur_ms: None,
                 actions: Vec::new(), len: None, art_id: None, label: None, icon_key: None });
             write(c, &proto::event_line(&msg, m.art.as_deref().map(|v| v.as_slice())));
         }
-    }
     if has("cal") { write(c, &proto::event_line(&cal, None)); }
 }
 

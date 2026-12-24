@@ -80,7 +80,7 @@ def main(platform, app, out):
     if app in WEBVIEW2:
         parts.append(f"WebView2Loader.dll (Microsoft)\n    BSD style; https://aka.ms/webview2; text {cite([read(os.path.join(docs, 'webview2.txt'))])}")
     if app in GL:
-        parts.append(f"gl-transitions\n    MIT; https://gl-transitions.com; text {cite([read(os.path.join(ROOT, 'apps', app, 'assets/gl/LICENSE-gl-transitions'))])}")
+        parts.append(f"gl-transitions\n    MIT; https://gl-transitions.com; text {cite([read(os.path.join(ROOT, 'apps/common/gl-transitions/assets/LICENSE-gl-transitions'))])}")
     missing = []
     for (name, version), p in sorted(crates(platform, app).items()):
         licence = p["license"] or "see text"

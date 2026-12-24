@@ -8,6 +8,7 @@
 //! Per pass: [clone/heal offset map] -> develop -> for each layer: [mask] [paint] blend -> output.
 
 pub mod export;
+mod texture;
 
 use std::collections::HashMap;
 use std::thread::JoinHandle;
@@ -21,7 +22,8 @@ use windows::core::PCSTR;
 use crate::color::{self, Aff, CamColor};
 use crate::decode::{Decoded, Pixels};
 use crate::doc::*;
-use crate::gfx::{Target, compile, texture};
+use galaxy_gfx::compile;
+use texture::{Target, texture};
 
 const SHADERS: &str = include_str!("shaders.hlsl");
 

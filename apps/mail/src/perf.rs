@@ -1,7 +1,7 @@
 //! Performance log for testing on the device: start with `--perf` (or env GALAXY_PERF=1) and one JSON
 //! line per second is appended to %LOCALAPPDATA%\GalaxyStudio\Mail\perf.jsonl:
 //! `{"t","start_ms","frame_avg_ms","frame_p95_ms","frames","ws_mb","cpu_pct","open_msg_ms","list_ms","rows"}`.
-//! Frame time = CPU time to build and submit a frame. CPU % is of the whole machine (8 cores).
+//! Frame time = CPU time to build and submit a frame. CPU % is of the whole machine.
 //! open_msg_ms = click on a message → its body parsed and laid out (cached bodies; network excluded,
 //! reported separately as fetch_ms when the body had to be downloaded).
 
@@ -58,7 +58,8 @@ impl Perf {
         let dt = self.last.elapsed().as_secs_f64();
         if dt < 1.0 { return; }
         let cpu = cpu_100ns();
-        let cpu_pct = (cpu - self.last_cpu) as f64 / 1e7 / dt / 8.0 * 100.0;
+        let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(8) as f64;
+        let cpu_pct = (cpu - self.last_cpu) as f64 / 1e7 / dt / cores * 100.0;
         let mut f = self.frames.clone();
         f.sort_by(|a, b| a.total_cmp(b));
         let p95 = f.get(((f.len() as f32 * 0.95) as usize).min(f.len().saturating_sub(1))).copied().unwrap_or(0.0);

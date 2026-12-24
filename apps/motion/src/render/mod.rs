@@ -15,7 +15,7 @@ use windows::Win32::Graphics::Direct3D::D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT};
 
-use crate::gfx::{RenderTarget, compile};
+use galaxy_gfx::{RenderTarget, compile};
 use crate::media::decoder::DecoderPool;
 use crate::media::{Kind, Media};
 use crate::model::*;
@@ -73,7 +73,7 @@ pub struct Compositor {
     pool: Vec<Slot>,
     vs_gl: ID3D11VertexShader,
     gl_cb: ID3D11Buffer,
-    gl_ps: HashMap<String, Option<(ID3D11PixelShader, crate::gl::Meta)>>,
+    gl_ps: HashMap<String, Option<(ID3D11PixelShader, galaxy_transitions::Meta)>>,
     /// Text layer bounds in layer space, measured while drawing (for the viewer's handles).
     pub text_bounds: HashMap<u64, [f32; 4]>,
     /// Scissor for top-level targets (region of interest) and the size it applies to.
@@ -706,7 +706,7 @@ impl Compositor {
     /// GL Transition `name` from pool texture `from` to `to` into a new texture.
     fn gl_pass(&mut self, name: &str, from: usize, to: usize, progress: f32, ratio: f32) -> Option<usize> {
         if !self.gl_ps.contains_key(name) {
-            let ps = crate::gl::get(name).and_then(|e| match crate::gl::bytecode(&e) {
+            let ps = galaxy_transitions::get(name).and_then(|e| match galaxy_transitions::bytecode(&e) {
                 Ok(bc) => {
                     let mut ps = None;
                     unsafe { self.device.CreatePixelShader(&bc, None, Some(&mut ps)).ok()?; }
@@ -717,7 +717,7 @@ impl Compositor {
             self.gl_ps.insert(name.to_string(), ps);
         }
         let (ps, bytes) = match self.gl_ps.get(name) {
-            Some(Some((ps, meta))) => (ps.clone(), crate::gl::uniforms(meta, progress.clamp(0.0, 1.0), ratio)),
+            Some(Some((ps, meta))) => (ps.clone(), galaxy_transitions::uniforms(meta, progress.clamp(0.0, 1.0), ratio)),
             _ => return None,
         };
         let (w, h) = self.size(to);

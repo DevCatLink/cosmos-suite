@@ -12,7 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, PostMessageW, WM_CL
 use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR};
 
 use crate::export::{Codec, Export, Settings};
-use crate::gfx::RenderTarget;
+use galaxy_gfx::RenderTarget;
 use crate::media::{Library, decoder::DecoderPool};
 use crate::model::*;
 use crate::render::Compositor;

@@ -58,3 +58,9 @@ If Spotify refuses the sign-in later, check on that page under **User Management
 
 Everything is stored in `%LOCALAPPDATA%\GalaxyStudio\Music\`. The sign-in there is encrypted for your Windows account.
 **Sign out** in Settings removes it together with the saved covers and lists.
+
+## What's new in 0.1.4
+
+- If Windows is too busy to show the tray icon, Music tries again. Before, the icon could be missing.
+- The window comes back by itself after a graphics driver update. Before, it could stay blank until something moved.
+- Opens faster from the second start on.

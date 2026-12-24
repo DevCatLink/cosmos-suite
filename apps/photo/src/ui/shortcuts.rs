@@ -52,10 +52,10 @@ pub fn run_simple(action: &str, app: &mut App) {
         "next_photo" => app.step_photo(1),
         "perf_hud" => app.perf_hud = !app.perf_hud,
         "settings" => app.settings_open = !app.settings_open,
-        "open" => app.picker = Some((crate::picker::Picker::open(crate::picker::Filter::Photos, true), crate::app::PickFor::Open)),
+        "open" => app.picker = Some((galaxy_picker::Picker::open(galaxy_picker::Filter::Photos, true), crate::app::PickFor::Open)),
         "save" => { app.flush_save_now(); }
         "export" => if app.path.is_some() { app.export.open = true; },
-        "place_image" => app.picker = Some((crate::picker::Picker::open(crate::picker::Filter::Photos, false), crate::app::PickFor::Place)),
+        "place_image" => app.picker = Some((galaxy_picker::Picker::open(galaxy_picker::Filter::Photos, false), crate::app::PickFor::Place)),
         "export_now" => if app.path.is_some() { app.export_request = Some(ExportRequest::Current(app.export.settings.clone())); },
         _ => {}
     }

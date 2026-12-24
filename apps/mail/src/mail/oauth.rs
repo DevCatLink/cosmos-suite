@@ -170,13 +170,12 @@ pub fn forget(account: &str) { cache().lock().unwrap().remove(account); }
 /// A valid access token for the account, refreshing (and storing a rotated refresh token) when needed.
 /// Error `.1` = the user has to sign in again; false when offline or the sign-in server has a problem.
 pub fn access_token(account: &str, p: Provider, client: &Client) -> Result<String, (String, bool)> {
-    if let Some((t, exp)) = cache().lock().unwrap().get(account) {
-        if *exp > now() { return Ok(t.clone()); }
-    }
+    if let Some((t, exp)) = cache().lock().unwrap().get(account)
+        && *exp > now() { return Ok(t.clone()); }
     let target = super::creds::target(account, "refresh");
     let rt = super::creds::load(&target).ok_or(("Sign in again (no saved sign-in for this account).".to_string(), true))?;
     let t = refresh(p, client, &rt).map_err(|(e, refused)| (if refused { format!("Sign in again: {e}") } else { format!("Can't reach the {} sign-in: {e}", p.name()) }, refused))?;
-    if let Some(new_rt) = &t.refresh { if new_rt != &rt { let _ = super::creds::store(&target, account, new_rt); } }
+    if let Some(new_rt) = &t.refresh && new_rt != &rt { let _ = super::creds::store(&target, account, new_rt); }
     remember(account, &t.access, t.expires_in);
     Ok(t.access)
 }

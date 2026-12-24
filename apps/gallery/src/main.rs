@@ -13,7 +13,6 @@ mod collections;
 mod exif;
 #[cfg(test)]
 mod formats;
-mod gfx;
 mod index_client;
 mod junk;
 mod keymap;
@@ -21,8 +20,6 @@ mod log;
 mod media;
 mod nowbar;
 mod perf;
-mod picker;
-mod power;
 mod scan;
 mod scanall;
 mod shortcuts;
@@ -30,6 +27,7 @@ mod sys;
 mod ui;
 mod work;
 
+use galaxy_power as power;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -44,8 +42,8 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::Media::MediaFoundation::{IMFDXGIDeviceManager, MF_VERSION, MFSTARTUP_FULL, MFCreateDXGIDeviceManager, MFStartup};
 
 use app::{App, Backdrop, ImgTex};
-use gfx::{Gfx, painter::Painter};
-use picker::index::Kind;
+use galaxy_gfx::{Gfx, Options, painter::Painter};
+use galaxy_picker::index::Kind;
 use work::{ImgDone, ImgJob, Level, Pool, ThumbDone, ThumbJob};
 
 // texture id namespaces (egui user textures)
@@ -120,7 +118,9 @@ impl Runtime {
         if ws.place(hwnd, true) { window.set_maximized(true); }
         window.set_visible(true);
         let size = window.inner_size();
-        let gfx = Gfx::new(hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
+        galaxy_gfx::shader_cache::init(galaxy_picker::index::app_dir().join("shaders"));
+        let mut gfx = Gfx::new(Options { video: true, fast: true, ..Default::default() }, hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
+        { let p = proxy.clone(); gfx.watch(move || { let _ = p.send_event(()); }); }
         let painter = Painter::new(&gfx.device)?;
         let egui = egui::Context::default();
         // wake the event loop when another thread asks egui for a repaint (picker loader)
@@ -377,10 +377,10 @@ impl Runtime {
     fn renew_gpu(&mut self) -> bool {
         self.app.gpu_reset();
         self.manager = None;
-        let r = self.gfx.recreate(self.hwnd).map_err(|e| e.to_string()).and_then(|_| Painter::new(&self.gfx.device));
+        let r = self.gfx.renew(self.hwnd).map_err(|e| e.to_string()).and_then(|_| Painter::new(&self.gfx.device));
         match r {
             Ok(p) => self.painter = p,
-            Err(e) => { log::line(&format!("graphics device lost, not back yet: {e}")); return false; }
+            Err(e) => { self.gfx.release(); log::line(&format!("graphics device lost, not back yet: {e}")); return false; }
         }
         log::line("graphics device lost and made again");
         // the clear colour belongs to the painter; egui sends its font texture only once, so hand it over again
@@ -421,15 +421,16 @@ impl Runtime {
 
         let raw = self.state.take_egui_input(&self.window);
         let app = &mut self.app;
-        let out = self.egui.run_ui(raw, |ui| ui::draw(ui, app));
+        let mut out = self.egui.run_ui(raw, |ui| ui::draw(ui, app));
         self.state.handle_platform_output(&self.window, out.platform_output);
         let ppp = out.pixels_per_point;
         let prims = self.egui.tessellate(out.shapes, ppp);
         // free textures the UI let go of (after this frame's draw lists were built)
         for id in std::mem::take(&mut self.app.to_free) { self.painter.free_user_texture(id); }
         if self.app.player.as_ref().is_some_and(|p| p.path.is_none()) && self.app.video_tex.is_none() { self.painter.free_user_texture(TEX_VIDEO); }
-        self.painter.paint(&self.gfx.ctx, self.gfx.backbuffer(), self.gfx.size, ppp, &prims, &out.textures_delta);
-        self.gfx.present();
+        let rtv = self.gfx.backbuffer();
+        self.painter.paint(&self.gfx.ctx, rtv.as_ref(), self.gfx.size, ppp, &prims, &mut out.textures_delta);
+        if rtv.is_some() { self.gfx.present(); }
         self.app.upd.frame(&self.egui); // first call = this version started fine
         self.dispatch();
         self.app.trim_thumbs();

@@ -271,7 +271,7 @@ impl Grid {
                     out.request_focus();
                     *focused = true;
                     // select the name without its extension, like Explorer
-                    let stem = if it.folder { text.chars().count() } else { text.rfind('.').map(|i| text[..i].chars().count()).unwrap_or(text.chars().count()) };
+                    let stem = if it.folder { text.chars().count() } else { text.rfind('.').filter(|i| *i > 0).map(|i| text[..i].chars().count()).unwrap_or(text.chars().count()) };
                     let mut st = egui::text_edit::TextEditState::load(ui.ctx(), out.id).unwrap_or_default();
                     st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(stem))));
                     st.store(ui.ctx(), out.id);

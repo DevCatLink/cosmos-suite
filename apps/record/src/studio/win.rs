@@ -28,7 +28,8 @@ use super::model::{Kind, Scene, Studio, first_rect};
 use super::rtmp::Phase;
 use super::ui::{self, Act, Lists, View};
 use super::{find, secret};
-use crate::gfx::{Device, surface::Surface};
+use galaxy_gfx::Device;
+use crate::surface::Surface;
 use crate::live::{Live, Look, Mode, Who};
 use crate::{shell, sys};
 
@@ -92,18 +93,20 @@ pub fn live_action(id: &str, action: &str) {
 
 pub fn main() {
     unsafe {
-        let mutex = CreateMutexW(None, false, w!("Local\\GalaxyStudio.Record.Studio"));
-        if GetLastError() == ERROR_ALREADY_EXISTS {
-            for _ in 0..60 {
-                if let Some(h) = running() {
-                    if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); }
-                    let _ = SetForegroundWindow(h);
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(50));
+        // up to 3 s: the open window may still be starting, or just be closing (then we take over)
+        let mut mutex = None;
+        for _ in 0..60 {
+            let m = CreateMutexW(None, false, w!("Local\\GalaxyStudio.Record.Studio"));
+            if GetLastError() != ERROR_ALREADY_EXISTS { mutex = Some(m); break; }
+            if let Ok(m) = m { let _ = CloseHandle(m); }
+            if let Some(h) = running() {
+                if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); }
+                let _ = SetForegroundWindow(h);
+                return;
             }
-            return;
+            std::thread::sleep(Duration::from_millis(50));
         }
+        let Some(mutex) = mutex else { return };
         let _ = shell::SetCurrentProcessExplicitAppUserModelID(w!("GalaxyStudio.Record"));
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let _ = MFStartup(MF_VERSION, MFSTARTUP_FULL);
@@ -131,7 +134,8 @@ fn create() -> Result<(), String> {
             hbrBackground: HBRUSH(GetStockObject(BLACK_BRUSH).0), lpszClassName: CLASS, ..Default::default()
         };
         RegisterClassExW(&wc);
-        let dev = Device::new().map_err(text)?;
+        galaxy_gfx::shader_cache::init(crate::config::dir().join("shaders"));
+        let dev = Device::new(crate::GRAPHICS).map_err(text)?;
         let displays = find::displays();
         let main = displays.iter().find(|d| d.main).or(displays.first());
         let (tier, tall) = (chip(&dev.dxgi).1, main.is_some_and(|d| d.h >= 1440));
@@ -283,7 +287,7 @@ impl Win {
     /// The graphics driver restarted: this window needs a new device too, not only the engine.
     fn check_device(&mut self) {
         if !self.dev.lost() { return; }
-        let Ok(dev) = Device::new() else { return };
+        let Ok(dev) = Device::hardware(crate::GRAPHICS) else { return };
         if self.surf.renew(&dev).is_err() { return; }
         self.dev = dev;
         self.tex.clear();

@@ -1,7 +1,7 @@
 //! Keyboard shortcuts: maps keymap actions to app actions, depending on what is on screen.
 
 use crate::app::{App, Source};
-use crate::picker::index::Kind;
+use galaxy_picker::index::Kind;
 use crate::scan;
 
 pub fn handle(ctx: &egui::Context, app: &mut App) {
@@ -21,7 +21,7 @@ pub fn run(action: &str, app: &mut App) {
     match action {
         "settings" => app.settings_open = !app.settings_open,
         "perf_hud" => app.perf_hud = !app.perf_hud,
-        "open" => app.picker = Some(crate::picker::Picker::open(crate::picker::Filter::All, true)),
+        "open" => app.picker = Some(galaxy_picker::Picker::open(galaxy_picker::Filter::All, true).styled(crate::ui::picker_look())),
         "fullscreen" => app.fullscreen = !app.fullscreen,
         "rescan" => { let _ = app.scanner.tx.send(scan::Cmd::Rescan { roots: None, urgent: true }); app.toast("Looking for new photos and videos…"); }
         "search" if !in_viewer => app.focus_search = true,

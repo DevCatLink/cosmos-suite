@@ -139,7 +139,7 @@ pub fn page(ui: &mut Ui, app: &mut App) {
                 let name = std::path::Path::new(&video).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "No video chosen".into());
                 row(ui, "Video", &name, |ui| {
                     undo_chip(ui, app, "cfg:Desktop:wallpaper.video");
-                    if pill(ui, "Choose…", false).clicked() { app.pick("desktop_video", false, crate::picker::Filter::Videos); }
+                    if pill(ui, "Choose…", false).clicked() { app.pick("desktop_video", false, galaxy_picker::Filter::Videos); }
                 });
                 sep(ui);
                 cfg_switch(ui, app, F, "wallpaper.pause_on_battery", "Pause on battery", "Plays only while plugged in. It also pauses behind maximized windows.", true);

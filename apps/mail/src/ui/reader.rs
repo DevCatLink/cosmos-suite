@@ -67,12 +67,11 @@ impl Open {
 
     /// The engine stored a body we were waiting for.
     pub fn body_ready(&mut self, id: i64, db: &Db) {
-        if let Some(m) = self.msgs.iter_mut().find(|m| m.msg.id == id) {
-            if let Some(raw) = db.body(id) {
+        if let Some(m) = self.msgs.iter_mut().find(|m| m.msg.id == id)
+            && let Some(raw) = db.body(id) {
                 m.body = Some(render(&raw));
                 m.loading = false;
             }
-        }
     }
 
     pub fn body_failed(&mut self, id: i64, err: String) {
@@ -127,9 +126,8 @@ pub fn ui(ui: &mut Ui, app: &mut App) {
                 if ui.button(format!("{}   Move to…", ic::MOVE)).clicked() { act = Some("move"); ui.close(); }
                 if ui.button(format!("{}   Mark as spam", ic::SPAM)).clicked() { act = Some("spam"); ui.close(); }
                 let unsub = app.open.as_ref().and_then(|o| o.msgs.last()).and_then(|m| m.body.as_ref()).and_then(|b| b.body.list_unsubscribe.clone());
-                if let Some(u) = unsub.filter(|u| u.starts_with("https://")) {
-                    if ui.button(format!("{}   Unsubscribe (opens the sender's page)", ic::CLOSE)).clicked() { crate::sys::open_uri(&u); ui.close(); }
-                }
+                if let Some(u) = unsub.filter(|u| u.starts_with("https://"))
+                    && ui.button(format!("{}   Unsubscribe (opens the sender's page)", ic::CLOSE)).clicked() { crate::sys::open_uri(&u); ui.close(); }
             });
             if icon_button(ui, ic::DELETE, "Delete").clicked() { act = Some("delete"); }
             if icon_button(ui, ic::ARCHIVE, "Archive (E)").clicked() { act = Some("archive"); }
@@ -267,9 +265,8 @@ fn message_card(ui: &mut Ui, app: &mut App, i: usize) -> Option<CardAct> {
         let msgid = m.msg.id;
         for bi in 0..end {
             let top = ui.cursor().top();
-            if let Some(h) = r.heights[bi] {
-                if top + h < clip.top() - 200.0 || top > clip.bottom() + 200.0 { ui.add_space(h); continue; }
-            }
+            if let Some(h) = r.heights[bi]
+                && (top + h < clip.top() - 200.0 || top > clip.bottom() + 200.0) { ui.add_space(h); continue; }
             if let Some(a) = block(ui, &r.doc.blocks[bi], &r.doc.links, &r.body, images, m.images_on, msgid) { out = Some(a); }
             r.heights[bi] = Some(ui.cursor().top() - top);
         }

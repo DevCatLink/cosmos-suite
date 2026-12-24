@@ -1,6 +1,6 @@
 [package]
 name = "galaxy-share"
-version = "0.2.9"
+version = "0.2.10"
 edition = "2024"
 license = "GPL-3.0-only"
 build = "build.rs"
@@ -18,6 +18,8 @@ galaxy-device-info = { path = "../common/device_info" }
 galaxy-window-state = { path = "../common/window_state" }
 galaxy-link-proto = { path = "../galaxy-link-proto" }
 galaxy-relay = { path = "../relay/galaxy-relay" } # GALAXY RELAY HOOK
+galaxy-gfx = { path = "../common/gfx" }
+galaxy-power = { path = "../common/power" }
 egui = "0.38.1"
 egui-winit = "0.38.1"
 serde = { version = "1.0.230", features = ["derive"] }

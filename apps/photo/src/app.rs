@@ -246,7 +246,7 @@ pub struct App {
     pub export: ExportUi,
     pub export_request: Option<ExportRequest>,
     /// The Cosmos Studio picker (gallery-style pop-up with "Use Windows dialog…") and what it's for.
-    pub picker: Option<(crate::picker::Picker, PickFor)>,
+    pub picker: Option<(galaxy_picker::Picker, PickFor)>,
     /// An image chosen to be placed as a layer (the runtime loads it to learn its size).
     pub place_request: Option<PathBuf>,
     /// Hand the finished export to this app.

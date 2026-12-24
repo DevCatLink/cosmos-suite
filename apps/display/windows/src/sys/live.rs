@@ -47,7 +47,7 @@ pub fn action(id: &str, action: &str) {
     if id != ID { return; }
     match action {
         "connect" => { if !crate::stream::is_running() { super::tray::toggle_async(); } }
-        "disconnect" => { if crate::stream::is_running() { super::tray::toggle_async(); } }
+        "disconnect" if crate::stream::is_running() => { super::tray::toggle_async(); }
         _ => {}
     }
 }

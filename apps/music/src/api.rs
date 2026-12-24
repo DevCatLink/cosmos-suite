@@ -128,7 +128,7 @@ impl Client {
     }
 
     fn call(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, Error> {
-        if let Some(t) = *self.0.quiet.lock().unwrap() { if t > Instant::now() { return Err(Error::Wait((t - Instant::now()).as_secs() + 1)); } }
+        if let Some(t) = *self.0.quiet.lock().unwrap() && t > Instant::now() { return Err(Error::Wait((t - Instant::now()).as_secs() + 1)); }
         let bytes = body.map(|b| b.to_string().into_bytes()).unwrap_or_default();
         let what = path.split('?').next().unwrap_or("");
         let mut refused = None;
@@ -314,9 +314,8 @@ impl Api {
     }
     pub fn check_saved(&self, uri: &str) {
         let uri = uri.to_string();
-        self.once(format!("saved {uri}"), move |c| if let Ok(v) = c.get(&format!("/me/library/contains?uris={}", http::encode(&uri))) {
-            if let Some(b) = v[0].as_bool() { c.send(Ev::Saved(vec![(uri, b)])); }
-        });
+        self.once(format!("saved {uri}"), move |c| if let Ok(v) = c.get(&format!("/me/library/contains?uris={}", http::encode(&uri)))
+            && let Some(b) = v[0].as_bool() { c.send(Ev::Saved(vec![(uri, b)])); });
     }
     /// For the player on this PC, which asks for a token whenever it needs one.
     pub fn token(&self) { self.once("token".into(), |c| if let Ok(t) = c.access(None) { c.send(Ev::Token(t)); }); }
@@ -342,9 +341,8 @@ impl Api {
             for wait in [400, 800, 1600, 0] {
                 let mut r = c.call("PUT", &path, body.clone());
                 // refused because of what should be played, not because of the device
-                if matches!(&r, Err(Error::Status(400 | 404, why)) if !why.to_lowercase().contains("device")) {
-                    if let Some(f) = fallback.take() { body = Some(f); r = c.call("PUT", &path, body.clone()); }
-                }
+                if matches!(&r, Err(Error::Status(400 | 404, why)) if !why.to_lowercase().contains("device"))
+                    && let Some(f) = fallback.take() { body = Some(f); r = c.call("PUT", &path, body.clone()); }
                 match r {
                     Ok(_) => return,
                     Err(Error::Status(404, _)) if fresh && wait > 0 => std::thread::sleep(Duration::from_millis(wait)),

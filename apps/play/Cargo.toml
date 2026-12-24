@@ -1,6 +1,6 @@
 [package]
 name = "galaxy-play"
-version = "0.2.7"
+version = "0.2.8"
 edition = "2024"
 license = "GPL-3.0-or-later"
 description = "Cosmos Play: a Moonlight game-streaming client for Sunshine / GameStream hosts (Cosmos Suite)"
@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 galaxy-window-state = { path = "../common/window_state" }
 galaxy-device-info = { path = "../common/device_info" }
+galaxy-gfx = { path = "../common/gfx" }
 egui = "0.38.1"
 egui-winit = "0.38.1"
 winit = "0.30.13"

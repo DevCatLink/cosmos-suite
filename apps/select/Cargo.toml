@@ -1,6 +1,6 @@
 [package]
 name = "galaxy-select"
-version = "0.2.6"
+version = "0.2.7"
 edition = "2024"
 license = "GPL-3.0-only"
 build = "build.rs"
@@ -19,6 +19,7 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 # reopens the Settings window where it was left (shared by every Cosmos app)
 galaxy-window-state = { path = "../common/window_state" }
+galaxy-gfx = { path = "../common/gfx" }
 # pure-Rust QR finder + decoder; the `img` feature (image crate) is not needed: we feed greyscale ourselves
 rqrr = { version = "0.10", default-features = false }
 windows = { version = "0.101.0", features = [

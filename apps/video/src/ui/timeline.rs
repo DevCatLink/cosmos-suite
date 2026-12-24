@@ -292,8 +292,8 @@ pub fn ui(ui: &mut Ui, app: &mut App) {
                     painter.text(cr.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, "reading audio…", FontId::proportional(11.0), Color32::WHITE);
                 }
             }
-        let fade_in = (c.fade_in > 0.0).then(|| (c.fade_in, c.fade_in_gl.as_deref().map(crate::gl::pretty).unwrap_or_else(|| c.fade_in_kind.name().to_string())));
-        let fade_out = (c.fade_out > 0.0).then(|| (c.fade_out, c.fade_out_gl.as_deref().map(crate::gl::pretty).unwrap_or_else(|| c.fade_out_kind.name().to_string())));
+        let fade_in = (c.fade_in > 0.0).then(|| (c.fade_in, c.fade_in_gl.as_deref().map(galaxy_transitions::pretty).unwrap_or_else(|| c.fade_in_kind.name().to_string())));
+        let fade_out = (c.fade_out > 0.0).then(|| (c.fade_out, c.fade_out_gl.as_deref().map(galaxy_transitions::pretty).unwrap_or_else(|| c.fade_out_kind.name().to_string())));
         // label
         let name = match c.kind {
             ClipKind::Title => format!("T  {}", c.title.as_ref().map(|t| t.text.as_str()).unwrap_or("")),
@@ -659,7 +659,7 @@ pub fn ui(ui: &mut Ui, app: &mut App) {
                 // drop preview: a transition shows where it will land (the nearer edge of the clip)
                 let tr_name = match &*item {
                     DragItem::Transition(k) => Some((k.name().to_string(), if *k == crate::model::FadeKind::Typewriter { 1.2 } else { 0.6 })),
-                    DragItem::GlTransition(n) => Some((crate::gl::pretty(n), 1.0)),
+                    DragItem::GlTransition(n) => Some((galaxy_transitions::pretty(n), 1.0)),
                     _ => None,
                 };
                 if let Some((tname, tdur)) = tr_name {

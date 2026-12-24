@@ -52,6 +52,13 @@ fn parse(s: &str) -> Option<Cmd> {
     })
 }
 
+/// Test build: the graphics device counts as lost at the next question ...
+#[cfg(feature = "selftest")]
+pub static TEST_LOST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// ... and so many tries to make a new one fail.
+#[cfg(feature = "selftest")]
+pub static TEST_FAIL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 static COMMANDS: Mutex<Vec<Cmd>> = Mutex::new(Vec::new());
 pub fn take() -> Vec<Cmd> { std::mem::take(&mut *COMMANDS.lock().unwrap()) }
 
@@ -64,8 +71,8 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         // test build: "lost:<n>" = the graphics device is gone, and the next n tries to make a new one fail
         #[cfg(feature = "selftest")]
         if let Some(n) = std::str::from_utf8(bytes).ok().and_then(|s| s.trim_end_matches('\0').strip_prefix("lost:")?.parse().ok()) {
-            crate::gfx::TEST_FAIL.store(n, std::sync::atomic::Ordering::Relaxed);
-            crate::gfx::TEST_LOST.store(true, std::sync::atomic::Ordering::Relaxed);
+            TEST_FAIL.store(n, std::sync::atomic::Ordering::Relaxed);
+            TEST_LOST.store(true, std::sync::atomic::Ordering::Relaxed);
             crate::notify::wake();
             return LRESULT(1);
         }
@@ -142,7 +149,7 @@ fn state(app: &mut App) -> Value {
     let mut devices = vec![json!({"id": HERE, "name": "This PC", "type": "computer"})];
     let others = app.devices.iter().filter(|d| !d.id.is_empty() && !d.restricted && Some(&d.id) != mine.as_ref());
     devices.extend(others.map(|d| json!({"id": d.id, "name": d.name, "type": kind(&d.kind)})));
-    if let Some(o) = &app.on { if !app.devices.iter().any(|d| d.id == o.id) { devices.push(json!({"id": o.id, "name": o.name, "type": kind(&o.kind)})); } }
+    if let Some(o) = &app.on && !app.devices.iter().any(|d| d.id == o.id) { devices.push(json!({"id": o.id, "name": o.name, "type": kind(&o.kind)})); }
     let next: Vec<Track> = app.queue.iter().take(QUEUE).cloned().collect();
     let queue: Vec<Value> = next.iter().map(|t| {
         let mut v = json!({"uri": t.uri, "title": t.name, "artist": t.artist_line()});

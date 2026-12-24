@@ -7,6 +7,8 @@ use windows::core::{PCWSTR, w};
 
 pub const APP: &str = "Lounge";
 pub const AUMID: &str = "GalaxyStudio.Lounge";
+/// Window class of the menus (common/webview/menu.rs).
+pub const MENU_CLASS: windows::core::PCWSTR = windows::core::w!("GalaxyStudio.Lounge.Menu");
 pub const APP_NAME: &str = "Cosmos Lounge";
 
 pub fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
@@ -76,10 +78,12 @@ pub fn reveal(path: &Path) {
 
 /// Files that would run code when opened: the download toast offers only "Show in folder" for them.
 pub fn is_runnable(path: &Path) -> bool {
-    const RUN: [&str; 24] = ["exe", "msi", "msix", "msixbundle", "appx", "appinstaller", "bat", "cmd", "com", "scr", "ps1", "psm1",
-        "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "lnk", "reg", "pif", "cpl", "jar"];
-    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-    ext.is_empty() || RUN.contains(&ext.as_str()) || ext == "msc" || ext == "url"
+    const RUN: [&str; 45] = ["exe", "msi", "msix", "msixbundle", "appx", "appinstaller", "bat", "cmd", "com", "scr", "ps1", "psm1",
+        "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "lnk", "reg", "pif", "cpl", "jar",
+        "msc", "url", "msp", "mst", "appxbundle", "application", "appref-ms", "settingcontent-ms", "vb", "ws", "sct", "scf", "inf",
+        "chm", "jnlp", "py", "pyw", "xll", "iso", "vhd", "vhdx"];
+    let ext = path.extension().map(|e| e.to_string_lossy().trim_end().to_ascii_lowercase()).unwrap_or_default();
+    ext.is_empty() || RUN.contains(&ext.as_str())
 }
 
 /// The file name part of a path, for messages.
@@ -127,6 +131,11 @@ mod tests {
         assert_eq!(unread_from_title("(3) Discord | @Someone"), 3);
         assert_eq!(unread_from_title("(a) Discord"), 0);
         assert_eq!(unread_from_title(""), 0);
+    }
+    #[test]
+    fn programs() {
+        for f in ["a.exe", "a.EXE ", "a", "a.", "a.pdf.lnk", "a.msc", "a.iso"] { assert!(is_runnable(Path::new(f)), "{f}"); }
+        for f in ["a.pdf", "a.jpg", "a.exe.txt", "a.docx"] { assert!(!is_runnable(Path::new(f)), "{f}"); }
     }
     #[test]
     fn paths() {

@@ -153,13 +153,12 @@ fn rows(ui: &mut Ui, app: &mut App) {
             }
             if can_older {
                 let r = Rect::from_min_size(origin + vec2(0.0, y + 10.0), vec2(w, 40.0));
-                if ui.put(r, egui::Button::new(RichText::new("Load older messages").size(13.0).color(accent_text())).fill(bg(3)).corner_radius(PILL)).clicked() {
-                    if let Some(f) = app.scope_folder().cloned() {
+                if ui.put(r, egui::Button::new(RichText::new("Load older messages").size(13.0).color(accent_text())).fill(bg(3)).corner_radius(PILL)).clicked()
+                    && let Some(f) = app.scope_folder().cloned() {
                         if app.metered { app.toast("Loading older headers (small download)…"); }
                         app.engine.load_older(&f);
                         app.list_limit += 500;
                     }
-                }
             }
         });
     app.layout = layout;

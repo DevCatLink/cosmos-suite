@@ -1,6 +1,6 @@
 [package]
 name = "galaxy-studio-setup"
-version = "1.2.0"
+version = "1.2.1"
 edition = "2024"
 license = "GPL-3.0-only"
 description = "Cosmos Suite setup for x64 PCs: installs, modifies and removes the Cosmos apps for this user (no admin)"
@@ -15,6 +15,7 @@ path = "src/main.rs"
 selftest = []
 
 [dependencies]
+galaxy-gfx = { path = "../common/gfx" }
 # Config defaults and paths of the update system, so the desktop checks the same server
 galaxy_update = { path = "../galaxy-update" }
 egui = "0.38.1"

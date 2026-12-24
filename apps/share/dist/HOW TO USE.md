@@ -179,6 +179,13 @@ based on rquickshare by Martichou and NearDrop by grishka; see `THIRD-PARTY-NOTI
   behind them shows through.
 - **Relay server**: a waiting file you change before it is sent goes out with its new content.
 
+## What's new in 0.2.10
+
+- The window comes back by itself after a graphics driver update. Before, it could stay blank until something moved.
+- Opens faster from the second start on.
+- The history can't get lost any more if the PC goes off while it is being shortened.
+- The tray icon no longer uses up a little more memory with every change of its text.
+
 ## What's new in 0.2.9
 - Ready for the Galaxy Book4 Edge: phones see the laptop's real model name. Settings brought over
   from a Galaxy Book S take the new laptop's name too; a name you chose yourself stays.

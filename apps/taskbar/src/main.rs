@@ -11,7 +11,7 @@
 #![windows_subsystem = "windows"]
 
 /// The version shown and reported to Cosmos Update (four parts for hotfixes; Cargo needs semver).
-pub const VERSION: &str = "0.3.28";
+pub const VERSION: &str = "0.3.30";
 
 mod app;
 mod appbar;
@@ -48,6 +48,8 @@ mod settings_index;
 mod shell;
 mod shelldesk;
 mod shellmode;
+mod snap;
+mod snap_logic;
 mod sound;
 mod speedtest;
 mod buds;
@@ -287,12 +289,13 @@ fn main() {
         menu: create(POPUP_CLASS, w!(""), WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP, WS_POPUP, KIND_MENU)?,
         launcher: create(POPUP_CLASS, w!("Cosmos launcher"), WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP, WS_POPUP, KIND_LAUNCHER)?,
         start: create(POPUP_CLASS, w!("Cosmos Start"), WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOREDIRECTIONBITMAP, WS_POPUP, KIND_LAUNCHER)?,
+        switcher: create(POPUP_CLASS, w!(""), tool | WS_EX_NOREDIRECTIONBITMAP, WS_POPUP, KIND_PEEK)?,
         banner: create(POPUP_CLASS, w!(""), tool | WS_EX_NOREDIRECTIONBITMAP, WS_POPUP, KIND_PEEK)?,
         tray,
     }))();
     let Some(windows) = windows else { return safety::message("Cosmos Taskbar couldn't create its windows.", true) };
     unsafe { let _ = SetLayeredWindowAttributes(windows.guard, COLORREF(0), 1, LWA_ALPHA); }
-    for h in [windows.peek, windows.menu, windows.launcher, windows.banner, windows.start] { app::apply_backdrop(h, None, false, false); }
+    for h in [windows.peek, windows.menu, windows.launcher, windows.banner, windows.start, windows.switcher] { app::apply_backdrop(h, None, false, false); }
 
     if shell_child {
         let desktop = shelldesk::create();

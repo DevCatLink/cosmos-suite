@@ -109,8 +109,13 @@ const T_PANEL_HELD: usize = 20;
 const T_WORKAREA: usize = 21;
 /// Look for full-screen apps again: a window may change its frame a moment after its size.
 const T_FULL: usize = 22;
+/// The Alt+Tab switcher is open.
+const T_SWITCH: usize = 23;
 
-pub struct Windows { pub bar: HWND, pub guard: HWND, pub peek: HWND, pub menu: HWND, pub launcher: HWND, pub banner: HWND, pub start: HWND, pub tray: Option<HWND> }
+pub struct Windows { pub bar: HWND, pub guard: HWND, pub peek: HWND, pub menu: HWND, pub launcher: HWND, pub banner: HWND, pub start: HWND, pub switcher: HWND, pub tray: Option<HWND> }
+
+#[path = "switcher.rs"]
+mod switcher;
 
 enum PeekKind { Tooltip(String), Preview { key: String, layout: peek::Layout, anchor: Rect } }
 
@@ -137,6 +142,7 @@ pub struct App {
     bar_state: bar::State,
     hover: Option<(Hit, Rect)>,
     peek_kind: Option<PeekKind>,
+    switcher: switcher::Switcher,
     thumbs: Vec<isize>,
     menu_open: Option<Menu>,
     /// Auto-hide slide: 0 = hidden below the screen, 1 = shown.
@@ -269,7 +275,7 @@ pub struct App {
     /// When the second screen's status was read; when its monitors were; a switch just pressed
     /// (Cosmos Display needs a moment to report it).
     display_read: Instant,
-    monitors_read: Instant,
+    monitors_read: Option<Instant>,
     display_want: Option<(Instant, bool)>,
     /// Notification panel height (points): (shown now, animating from, to, start).
     notif_h: (f32, f32, f32, Instant),
@@ -440,6 +446,7 @@ impl App {
         let mut banner = Surface::make_glass_surface(&dev, w.banner, "banner", false)?;
         banner.live_blur = true;
         let start = Surface::make_glass_surface(&dev, w.start, "start", true)?;
+        let switcher = switcher::Switcher::new(Surface::make_glass_surface(&dev, w.switcher, "switcher", false)?);
         steps.push(("windows", started.elapsed().as_millis()));
         let cfg = Config::load();
         if cfg.safe_mode { crate::modules::set_safe(); }
@@ -456,7 +463,7 @@ impl App {
             volume: Volume::new(WM_VOLUME),
             dev, bar, peek, menu, settings: None, guard: w.guard, cfg, look, geo: Geo::default(),
             tasks: Tasks::default(), hooks, clock: Clock::now(), power: power::read(), net: Net::Offline, vol: None,
-            bar_state: Default::default(), hover: None, peek_kind: None, thumbs: Vec::new(), menu_open: None,
+            bar_state: Default::default(), hover: None, peek_kind: None, switcher, thumbs: Vec::new(), menu_open: None,
             slide: 1.0, slide_anim: None, fullscreen: false, full_logs: 0,
             taskbar_created: unsafe { RegisterWindowMessageW(windows::core::w!("TaskbarCreated")) },
             started: Instant::now(),
@@ -473,7 +480,7 @@ impl App {
             control: crate::control::Control::start(w.bar, WM_CONTROL), cc_state: Default::default(), panel_mode: PanelMode::Notifications,
             networks: Vec::new(), dark: crate::control::dark_mode(), battery: Default::default(),
             peek_glide: None, peek_fade: None, peek_alpha: 1.0, appbar_settle: Some(Instant::now() + std::time::Duration::from_secs(3)), search_h: 360.0, activating: None,
-            notif_h: (420.0, 420.0, 420.0, Instant::now()), display_view: None, display_read: Instant::now(), monitors_read: Instant::now(), display_want: None, sound_view: None, buds_open: false, bt_read: Instant::now(), others: Vec::new(), popup_host: None, wa_tries: 0, wa_wait: false, no_tray_host: false,
+            notif_h: (420.0, 420.0, 420.0, Instant::now()), display_view: None, display_read: Instant::now(), monitors_read: Some(Instant::now()), display_want: None, sound_view: None, buds_open: false, bt_read: Instant::now(), others: Vec::new(), popup_host: None, wa_tries: 0, wa_wait: false, no_tray_host: false,
             start, start_open: false, start_host: None, start_prev: None, last_front: None, win_tapped: None, start_closed: None, stock_looks: 0, popup_opened: Instant::now(), bar_pressed: None, panel_outside: false, start_h: 560.0, start_grow: (560.0, 560.0, Instant::now()), start_anchor: Rect::NOTHING, start_page_h: 560.0, start_state: Default::default(), start_data: crate::startmenu::StartData::new(), start_loaded_at: None,
             settings_msg: unsafe { RegisterWindowMessageW(windows::core::w!("GalaxyStudio.SettingsChanged")) },
             spotify: crate::spotify::Spotify::start(w.bar, WM_SPOTIFY), spotify_title: String::new(), art_tex: Vec::new(), art_next: 1 << 60,
@@ -508,6 +515,7 @@ impl App {
         set_timer(w.bar, T_UPDATE, 6 * 3_600_000); // the rules allow at most one check a day
         if crate::shellmode::active() {
             register_shell_hotkeys(w.bar);
+            crate::snap::start();
             // nobody else starts the startup programs without Explorer
             crate::startup::run_once_per_sign_in();
             // (as soon as the bar is drawn: until then there are no icons and widgets)
@@ -536,7 +544,7 @@ impl App {
     }
 
     fn configure_keys(&self) {
-        crate::keys::configure(self.bar.hwnd, self.cfg.rctrl_select && self.select_available(), self.cfg.print_select && self.select_available(), crate::keys::logging(), self.cfg.alt_space, self.cfg.galaxy_start, self.own_notifications && self.panel_hotkey != "Win+N");
+        crate::keys::configure(self.bar.hwnd, self.cfg.rctrl_select && self.select_available(), self.cfg.print_select && self.select_available(), crate::keys::logging(), self.cfg.alt_space, self.cfg.galaxy_start, self.own_notifications && self.panel_hotkey != "Win+N", self.cfg.alt_tab);
     }
 
     /// Our banners and list instead of Windows': only while we can really read Windows' list, so
@@ -574,7 +582,7 @@ impl App {
     }
 
     fn own(&self) -> Vec<HWND> {
-        let mut v = vec![self.bar.hwnd, self.peek.hwnd, self.menu.hwnd, self.guard, self.launch.hwnd, self.start.hwnd];
+        let mut v = vec![self.bar.hwnd, self.peek.hwnd, self.menu.hwnd, self.guard, self.launch.hwnd, self.start.hwnd, self.switcher.hwnd()];
         if let Some(s) = &self.settings { v.push(s.hwnd); }
         v.extend(self.others.iter().map(|b| b.hwnd()));
         v
@@ -622,7 +630,7 @@ impl App {
             if !on { "solid" } else if accent && bar_ok { "accent" } else { "hostbackdrop" }, a as f32 / 255.0, crate::glass::method().name(),
             self.cfg.glass_tint.map(|t| format!(", glass_tint override {t:.2}")).unwrap_or_default()));
         if was_on != on {
-            for s in [&mut self.bar, &mut self.peek, &mut self.menu, &mut self.launch, &mut self.start, &mut self.banner] { crate::ui::apply_visuals(&s.ctx); s.request(); }
+            for s in [&mut self.bar, &mut self.peek, &mut self.menu, &mut self.launch, &mut self.start, &mut self.banner, self.switcher.surface()] { crate::ui::apply_visuals(&s.ctx); s.request(); }
             if let Some(p) = &mut self.panel { crate::ui::apply_visuals(&p.ctx); p.request(); }
             self.place();
         }
@@ -1059,15 +1067,7 @@ impl App {
         let layout = peek::layout(&srcs, max_w);
         let s = self.place_peek(layout.size, anchor);
         for ((t, it), src) in self.thumbs.iter().zip(&layout.items).zip(&srcs) {
-            // fill the hole exactly: crop the source to the hole's aspect ratio (top-anchored)
-            let (sw, sh) = src.2;
-            let ha = it.hole.width() / it.hole.height();
-            let rc_src = if sw / sh > ha {
-                let cw = sh * ha;
-                RECT { left: ((sw - cw) / 2.0) as i32, top: 0, right: ((sw + cw) / 2.0) as i32, bottom: sh as i32 }
-            } else {
-                RECT { left: 0, top: 0, right: sw as i32, bottom: (sw / ha) as i32 }
-            };
+            let rc_src = switcher::crop(src.2, it.hole.width() / it.hole.height());
             let props = DWM_THUMBNAIL_PROPERTIES {
                 dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY,
                 rcDestination: rect_px(it.hole, s), rcSource: rc_src, opacity: if animate { 0 } else { 255 }, fVisible: true.into(), fSourceClientAreaOnly: false.into(),
@@ -2657,7 +2657,7 @@ impl App {
             self.dark = crate::control::dark_mode();
             self.battery = crate::control::battery();
             self.vol = self.volume.read();
-            self.monitors_read = Instant::now() - std::time::Duration::from_secs(60);
+            self.monitors_read = None;
             self.refresh_display(true);
         }
         self.hide_banner();
@@ -2945,7 +2945,7 @@ impl App {
             },
             C::OpenList(ui::control::List::Wifi) => { self.network.scan(); self.networks = self.network.networks(); }
             C::OpenList(ui::control::List::Bluetooth) => { self.bt_read = Instant::now(); self.control.load_bt_devices(); }
-            C::OpenList(ui::control::List::Display) => { crate::display::refresh(); self.monitors_read = Instant::now() - std::time::Duration::from_secs(60); self.refresh_display(true); }
+            C::OpenList(ui::control::List::Display) => { crate::display::refresh(); self.monitors_read = None; self.refresh_display(true); }
             C::DisplayConnect(id) => self.display_switch(true, &id),
             C::DisplayDisconnect => self.display_switch(false, ""),
             C::Perf(m) => self.set_perf(m),
@@ -3168,7 +3168,7 @@ impl App {
                 },
                 S::ShellMode(false) => { crate::shellmode::disable(); crate::modules::log("shell: Explorer is the shell again from the next sign-in"); safety::message_async("Explorer will be the Windows shell again from your next sign-in.", false); }
                 S::WindowsCenter => { self.save_cfg(); self.apply_notifications(); }
-                S::KeyLog(on) => crate::keys::configure(self.bar.hwnd, self.cfg.rctrl_select && self.select_available(), self.cfg.print_select && self.select_available(), on, self.cfg.alt_space, self.cfg.galaxy_start, self.own_notifications && self.panel_hotkey != "Win+N"),
+                S::KeyLog(on) => crate::keys::configure(self.bar.hwnd, self.cfg.rctrl_select && self.select_available(), self.cfg.print_select && self.select_available(), on, self.cfg.alt_space, self.cfg.galaxy_start, self.own_notifications && self.panel_hotkey != "Win+N", self.cfg.alt_tab),
                 S::HostSelect(on) => {
                     self.cfg.host_select = on;
                     self.save_cfg();
@@ -3263,7 +3263,7 @@ impl App {
     /// Read the second screen again; the popup asks once more while it is open.
     fn refresh_display(&mut self, monitors: bool) {
         let mut d = self.read_display();
-        d.monitors = match &self.display_view { Some(v) if !monitors || self.monitors_read.elapsed().as_secs() < 2 => v.monitors.clone(), _ => { self.monitors_read = Instant::now(); crate::display::monitors() } };
+        d.monitors = match &self.display_view { Some(v) if !monitors || self.monitors_read.is_some_and(|t| t.elapsed().as_secs() < 2) => v.monitors.clone(), _ => { self.monitors_read = Some(Instant::now()); crate::display::monitors() } };
         // a press shows at once, until Cosmos Display reports it or 2 s passed
         if let (Some((at, on)), Some(s)) = (self.display_want, &mut d.status) {
             let is = s.on();
@@ -3354,7 +3354,7 @@ impl App {
     /// suite.json changed (here or in another Cosmos Studio app): re-theme everything.
     fn apply_look(&mut self) {
         ui::set_palette(self.look.palette_index());
-        for s in [&mut self.bar, &mut self.peek, &mut self.menu, &mut self.launch, &mut self.start, &mut self.banner].into_iter().chain(self.settings.as_mut()).chain(self.panel.as_mut()).chain(self.others.iter_mut().map(|b| &mut b.surf)) {
+        for s in [&mut self.bar, &mut self.peek, &mut self.menu, &mut self.launch, &mut self.start, &mut self.banner, self.switcher.surface()].into_iter().chain(self.settings.as_mut()).chain(self.panel.as_mut()).chain(self.others.iter_mut().map(|b| &mut b.surf)) {
             ui::apply_visuals(&s.ctx);
             s.request();
         }
@@ -3397,6 +3397,7 @@ impl App {
         }
         if h == self.menu.hwnd && self.menu.on_message(msg, w, l) { return Some(LRESULT(0)); }
         if h == self.launch.hwnd && self.launch.on_message(msg, w, l) { return Some(LRESULT(0)); }
+        if h == self.switcher.hwnd() && self.switcher.surface().on_message(msg, w, l) { return Some(LRESULT(0)); }
         if h == self.start.hwnd && self.start.on_message(msg, w, l) { return Some(LRESULT(0)); }
         if h == self.banner.hwnd && self.banner.on_message(msg, w, l) {
             if msg == WM_MOUSEMOVE { kill_timer(self.bar.hwnd, T_BANNER); }
@@ -3458,7 +3459,7 @@ impl App {
         match msg {
             WM_REFRESH => {
                 let f = hooks::take();
-                if f & hooks::LIST != 0 { self.rebuild(); }
+                if f & hooks::LIST != 0 { self.rebuild(); self.switch_changed(); }
                 else if f & hooks::ACTIVE != 0 { self.tasks.update_active(); self.bar.request(); self.peek.request(); }
                 // simple bars: the active window's indicator, and windows that moved to another monitor
                 if f & (hooks::ACTIVE | hooks::MOVED) != 0 && !self.others.is_empty() {
@@ -3701,6 +3702,7 @@ impl App {
                     }
                 } else if let Some(p) = &mut self.panel { p.focus_events(true); }
             }
+            crate::keys::WM_SWITCH => if let Some(a) = crate::keys_logic::SwitchAct::ALL.get(w.0) { self.switch_key(*a); },
             crate::keys::WM_RCTRL_TAP => self.run_select(),
             crate::keys::WM_KEYLOG => { if let Some(s) = &mut self.settings { s.request(); } }
             WM_APPCOMMAND => crate::keys::log("window", crate::keys::appcommand_name(((l.0 >> 16) & 0x0fff) as u32)),
@@ -3776,6 +3778,7 @@ impl App {
                 let n = unsafe { GetClassNameW(fg, &mut cls) } as usize;
                 if String::from_utf16_lossy(&cls[..n]) == "Shell_TrayWnd" { shell::press_enter(); }
             }
+            T_SWITCH => self.switch_timer(),
             T_REPLACE => { kill_timer(bar, T_REPLACE); self.place(); }
             T_WORKAREA => {
                 kill_timer(bar, T_WORKAREA);
@@ -3886,6 +3889,7 @@ impl App {
         if self.bar.due() { self.draw_bar(); }
         if !self.others.is_empty() { crate::hang::mark("draw:other-screens"); self.draw_others(); }
         if self.peek_kind.is_some() && self.peek.due() { crate::hang::mark("draw:peek"); self.draw_peek(); }
+        if self.switcher.repaint_at().is_some_and(|t| t <= Instant::now()) { crate::hang::mark("draw:switcher"); self.draw_switcher(); }
         if (self.menu_open.is_some() || self.tray_open || self.now_open) && self.menu.due() { crate::hang::mark("draw:menu"); self.draw_menu(); }
         if self.settings.as_ref().is_some_and(|s| s.due()) { crate::hang::mark("draw:settings"); self.draw_settings(); }
         if (self.launcher_open || self.launch.closing()) && self.launch.due() { crate::hang::mark("draw:search"); self.draw_launcher(); }
@@ -3901,6 +3905,7 @@ impl App {
             self.panel.as_ref().filter(|p| self.panel_open || p.closing()), (self.banner_item.is_some() || self.osd.is_some()).then_some(&self.banner)]
             .into_iter().flatten().filter_map(|s| s.repaint_at).min();
         if let Some(t) = self.others.iter().filter_map(|b| b.surf.repaint_at).min() { next = Some(next.map_or(t, |n| n.min(t))); }
+        if let Some(t) = self.switcher.repaint_at() { next = Some(next.map_or(t, |n| n.min(t))); }
         if sliding { next = Some(Instant::now()); }
         next
     }
@@ -3909,7 +3914,7 @@ impl App {
     /// one again. False = not possible yet (the driver is still coming up).
     fn renew_gfx(&mut self) -> bool {
         let Ok(dev) = Device::new() else { return false };
-        let all = [&mut self.bar, &mut self.peek, &mut self.menu, &mut self.launch, &mut self.start, &mut self.banner].into_iter()
+        let all = [&mut self.bar, &mut self.peek, &mut self.menu, &mut self.launch, &mut self.start, &mut self.banner, self.switcher.surface()].into_iter()
             .chain(self.settings.as_mut()).chain(self.panel.as_mut()).chain(self.others.iter_mut().map(|b| &mut b.surf));
         for s in all { if s.renew(&dev).is_err() { return false; } }
         self.dev = dev;
@@ -4108,7 +4113,7 @@ impl App {
         // pins and order as they are now (e.g. a drag that never reported its end)
         self.save_cfg();
         if crate::shellmode::active() { crate::shellmode::set_work_area(appbar::primary_monitor()); }
-        crate::keys::configure(self.bar.hwnd, false, false, false, false, false, false);
+        crate::keys::configure(self.bar.hwnd, false, false, false, false, false, false, false);
         self.unregister_thumbs();
         crate::trayhost::set(false, self.bar.hwnd);
         self.appbar.remove();

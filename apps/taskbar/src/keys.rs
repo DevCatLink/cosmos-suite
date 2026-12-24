@@ -3,7 +3,8 @@
 //!
 //! The low-level keyboard hook only *observes*, with exceptions: a lone Win press (kept from
 //! Windows so its Start can't open, given back when another key follows), Win+N while our notification center replaces Windows', Print on its own (Windows would open its
-//! Snipping Tool; Alt+, Ctrl+, Shift+ and Win+Print pass), and the Space of Left Alt+Space
+//! Snipping Tool; Alt+, Ctrl+, Shift+ and Win+Print pass), Alt+Tab and every key pressed while our
+//! switcher is open, Win+arrow in shell mode (snap.rs), and the Space of Left Alt+Space
 //! (and its key-up) is swallowed (decided in keys_logic.rs: Windows' own Alt flag and the real
 //! key states must agree, so a missed Alt key-up can never turn a plain Space into Alt+Space), so the foreground app's window menu doesn't open as well. Right
 //! Alt / AltGr+Space, Ctrl+Alt+Space and Win combinations pass untouched. Alt+Space isn't taken while
@@ -33,6 +34,8 @@ pub const WM_KEYLOG: u32 = WM_APP + 21;
 pub const WM_WIN_TAP: u32 = WM_APP + 22;
 /// Left Alt+Space: toggle the search.
 pub const WM_ALT_SPACE: u32 = WM_APP + 23;
+/// A key of the Alt+Tab switcher; WPARAM: its place in `SwitchAct::ALL`.
+pub const WM_SWITCH: u32 = WM_APP + 25;
 /// Win+N while our notification center replaces Windows'.
 pub const WM_WIN_N: u32 = WM_APP + 24;
 
@@ -70,6 +73,12 @@ struct State {
     /// Win+N opens our notification center instead of Windows'.
     win_n: bool,
     n_taken: bool,
+    /// Win+arrow (shell mode): the arrow keys we kept from Windows, one bit each.
+    arrows: u8,
+    /// Our Alt+Tab replaces Windows'; it is open; the presses it kept (their releases follow them).
+    alt_tab: bool,
+    switching: bool,
+    switch_taken: [u64; 4],
     /// Right Ctrl pressed and nothing else since.
     armed: Option<Instant>,
     log: VecDeque<LogEntry>,
@@ -77,7 +86,7 @@ struct State {
 
 /// Shared by the hook's thread and the UI thread; held only for moments, never across a call that
 /// can run the hook again.
-static ST: Mutex<State> = Mutex::new(State { rctrl: false, print: false, print_taken: false, win: false, win_start: false, win_held: false, win_armed: false, win_kept: false, win_right: false, win_seen: None, logging: false, alt_space: false, lalt: false, space_taken: false, win_n: false, n_taken: false, armed: None, log: VecDeque::new() });
+static ST: Mutex<State> = Mutex::new(State { rctrl: false, print: false, print_taken: false, win: false, win_start: false, win_held: false, win_armed: false, win_kept: false, win_right: false, win_seen: None, logging: false, alt_space: false, lalt: false, space_taken: false, win_n: false, n_taken: false, arrows: 0, alt_tab: false, switching: false, switch_taken: [0; 4], armed: None, log: VecDeque::new() });
 
 /// The state, also after a panic in the hook (which is caught there).
 fn state() -> MutexGuard<'static, State> { ST.lock().unwrap_or_else(|e| e.into_inner()) }
@@ -159,7 +168,7 @@ fn post(msg: u32) { unsafe { let _ = PostMessageW(Some(HWND(TARGET.load(Ordering
 /// What one hook call decided (acted on only after the state's borrow has ended: SendInput runs
 /// this same hook again, synchronously, for the injected keys; 0.3.4 crashed exactly there).
 #[derive(Default)]
-struct Decision { tap: bool, print: bool, win_tap: bool, replay: Option<bool>, lock: bool, alt_space: bool, win_n: bool, swallow: bool, entry: Option<String> }
+struct Decision { tap: bool, print: bool, win_tap: bool, replay: Option<bool>, lock: bool, alt_space: bool, win_n: bool, snap: Option<(crate::snap_logic::Key, bool)>, switch: Option<(crate::keys_logic::SwitchAct, bool)>, swallow: bool, entry: Option<String> }
 
 thread_local! {
     /// The hook body is running (a panic in it is caught there, see `catching`).
@@ -208,7 +217,26 @@ unsafe fn hook_body(w: WPARAM, l: LPARAM) -> bool {
         // Left Alt: resynced from the real key state on every event, so a missed key-up can't
         // leave it stuck (only the current event's own key lags in GetAsyncKeyState here)
         s.lalt = if k.vkCode == VK_LMENU.0 as u32 { down } else { held(VK_LMENU) };
-        if s.alt_space && k.vkCode == VK_SPACE.0 as u32 {
+        if s.alt_tab && k.vkCode < 256 {
+            use crate::keys_logic::{SwitchKey, switch_event};
+            let (word, bit) = (k.vkCode as usize / 64, 1u64 << (k.vkCode % 64));
+            // (this event's own key lags in the real key state)
+            let own = |vk: VIRTUAL_KEY| if k.vkCode == vk.0 as u32 { down } else { held(vk) };
+            if s.switching || down && k.vkCode == VK_TAB.0 as u32 || s.switch_taken[word] & bit != 0 {
+                let sk = SwitchKey {
+                    vk: k.vkCode, down, injected, alt: own(VK_LMENU) || own(VK_RMENU), shift: held(VK_SHIFT),
+                    other: held(VK_CONTROL) || held(VK_LWIN) || held(VK_RWIN) || (s.win_kept && s.win_seen.is_some_and(|t| t.elapsed().as_millis() <= WIN_STALE_MS)),
+                };
+                let was = s.switching;
+                let (open, keep, act) = switch_event(was, sk, remote_in_front);
+                s.switching = open;
+                if down { if keep { s.switch_taken[word] |= bit; } else { s.switch_taken[word] &= !bit; } }
+                else if s.switch_taken[word] & bit != 0 { s.switch_taken[word] &= !bit; d.swallow = true; }
+                d.swallow |= keep;
+                d.switch = act.map(|a| (a, open && !was));
+            }
+        }
+        if s.alt_space && !d.swallow && k.vkCode == VK_SPACE.0 as u32 {
             use crate::keys_logic::{SpaceAct, SpaceDown, space_event};
             let mut sd = SpaceDown {
                 injected, alt_flag: k.flags.0 & LLKHF_ALTDOWN.0 != 0, lalt: held(VK_LMENU), ralt: held(VK_RMENU),
@@ -233,6 +261,21 @@ unsafe fn hook_body(w: WPARAM, l: LPARAM) -> bool {
             s.n_taken = taken;
             d.swallow |= swallow;
             d.win_n = open;
+        }
+        if (0x25..=0x28).contains(&k.vkCode) && (s.arrows != 0 || down && s.win_start && crate::shellmode::active()) {
+            use crate::snap_logic::Key;
+            let bit = 1u8 << (k.vkCode - 0x25);
+            // (a Win press we kept from Windows counts too, and each arrow shows that it is still held)
+            let win = held(VK_LWIN) || held(VK_RWIN) || (s.win_kept && s.win_seen.is_some_and(|t| t.elapsed().as_millis() <= WIN_STALE_MS));
+            let key = [Key::Left, Key::Up, Key::Right, Key::Down][(k.vkCode - 0x25) as usize];
+            let shift = held(VK_SHIFT);
+            let other = held(VK_CONTROL) || held(VK_MENU) || shift && matches!(key, Key::Up | Key::Down);
+            let theirs = down && win && !other && (!crate::snap::on() || remote_in_front());
+            let (swallow, act, taken) = crate::snap_logic::arrow_event(down, win, other, injected, theirs, s.arrows & bit != 0);
+            s.arrows = if taken { s.arrows | bit } else { s.arrows & !bit };
+            if swallow && down && s.win_kept { s.win_seen = Some(Instant::now()); }
+            d.swallow |= swallow;
+            if act { d.snap = Some((key, shift)); }
         }
         if s.print && k.vkCode == VK_SNAPSHOT.0 as u32 {
             // (a Win press we kept from Windows counts too)
@@ -308,6 +351,16 @@ unsafe fn hook_body(w: WPARAM, l: LPARAM) -> bool {
         send_spare();
         post(WM_WIN_N);
     }
+    if let Some((act, opened)) = d.switch {
+        // (as below: releasing Alt alone would put the app in front into its menu bar)
+        if opened { send_spare(); }
+        let n = crate::keys_logic::SwitchAct::ALL.iter().position(|a| *a == act).unwrap_or(0);
+        unsafe { let _ = PostMessageW(Some(HWND(TARGET.load(Ordering::Relaxed) as _)), WM_SWITCH, WPARAM(n), LPARAM(0)); }
+    }
+    if let Some((key, shift)) = d.snap {
+        send_spare();
+        crate::snap::press(key, shift);
+    }
     if d.alt_space {
         // a harmless unassigned key between Alt's press and release, so releasing Alt alone
         // doesn't focus the app's menu bar (the trick PowerToys uses)
@@ -316,6 +369,11 @@ unsafe fn hook_body(w: WPARAM, l: LPARAM) -> bool {
     }
     d.swallow
 }
+
+/// The switcher closed by itself (a click, Alt's release was missed): the keys are free again.
+pub fn switch_closed() { state().switching = false; }
+
+pub fn alt_held() -> bool { held(VK_MENU) }
 
 /// One of this process's own windows has the keyboard (the open Start menu, search, a panel).
 fn own_in_front() -> bool {
@@ -398,7 +456,7 @@ pub fn start_thread() {
 }
 
 /// Install or remove the hook to match what is wanted.
-pub fn configure(target: HWND, rctrl: bool, print: bool, logging: bool, alt_space: bool, win_start: bool, win_n: bool) {
+pub fn configure(target: HWND, rctrl: bool, print: bool, logging: bool, alt_space: bool, win_start: bool, win_n: bool, alt_tab: bool) {
     TARGET.store(target.0 as isize, Ordering::Relaxed);
     let want = {
         let mut s = state();
@@ -409,13 +467,15 @@ pub fn configure(target: HWND, rctrl: bool, print: bool, logging: bool, alt_spac
         if !alt_space { s.space_taken = false; }
         s.win_n = win_n;
         if !win_n { s.n_taken = false; }
+        s.alt_tab = alt_tab;
+        if !alt_tab { s.switching = false; s.switch_taken = [0; 4]; }
         // with Windows' app host its Start could still open: keep a lone Win from it as well
         s.win = crate::shellmode::active() && !crate::shellmode::host_is_shell();
         s.win_start = win_start || crate::shellmode::active();
         if !s.win_start && !s.win { s.win_armed = false; s.win_held = false; s.win_kept = false; }
         if logging && !s.logging { s.log.clear(); }
         s.logging = logging;
-        rctrl || print || logging || s.win || alt_space || s.win_start || win_n
+        rctrl || print || logging || s.win || alt_space || s.win_start || win_n || alt_tab
     };
     WANT.store(want, Ordering::SeqCst);
     start_thread();

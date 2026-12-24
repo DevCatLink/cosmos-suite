@@ -312,6 +312,15 @@ impl Tasks {
     /// The window of a group that was used last.
     pub fn mru_in(&self, g: &Group) -> Option<isize> { self.mru.iter().copied().find(|h| g.windows.iter().any(|w| w.hwnd == *h)) }
 
+    /// The window used last first; those never in front since we started follow in their order on
+    /// the screen (front to back).
+    pub fn sort_by_use<T>(&self, v: &mut [T], hwnd: impl Fn(&T) -> isize) {
+        unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL { unsafe { (*(l.0 as *mut Vec<isize>)).push(h.0 as isize); } BOOL(1) }
+        let mut z: Vec<isize> = self.mru.clone();
+        unsafe { let _ = EnumWindows(Some(each), LPARAM(&mut z as *mut _ as isize)); }
+        v.sort_by_cached_key(|w| z.iter().position(|h| *h == hwnd(w)).unwrap_or(usize::MAX));
+    }
+
     /// Drag and drop of an unpinned group: it takes `target`'s place in the session order.
     pub fn move_unpinned(&mut self, key: &str, target: &str) {
         let (Some(from), Some(to)) = (self.order.iter().position(|k| k == key), self.order.iter().position(|k| k == target)) else { return };

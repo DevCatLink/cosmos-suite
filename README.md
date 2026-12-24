@@ -12,6 +12,7 @@ Free and open source, for x64 PCs and Snapdragon laptops.
 > [!IMPORTANT]
 > This release is brand new. The x64 programs were only started in Wine so far, not yet on a real Windows PC, and the
 > ARM64 programs haven't been started at all. Try it on a PC where a hiccup doesn't hurt.
+> Taskbar, Desktop, Files, Settings and Tasks also run on Windows 10 22H2: see [docs/WINDOWS-10.md](docs/WINDOWS-10.md).
 
 ## A look inside
 
@@ -104,7 +105,8 @@ On Linux, with Rust 1.97 or newer and [llvm-mingw](https://github.com/mstorsjo/l
     tools/build-all.sh x64            # every app for x64
     tools/build-all.sh arm64 files    # only Cosmos Files, for ARM64
 
-The programs end up in `out/x64` and `out/arm64`. More, including the on-device AI engine, the setup and the
+The programs end up in `out/x64` and `out/arm64`. On Windows itself, `tools\build-windows.ps1` builds the x64
+Taskbar, Desktop, Files, Settings and Tasks with the same toolchain. More, including the on-device AI engine, the setup and the
 Android apps, is in [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Licences

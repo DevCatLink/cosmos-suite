@@ -9,6 +9,20 @@ x64 programs are built for `x86-64-v3` (AVX2), ARM64 programs for Cortex-A76 (Sn
 Programs built for one certain processor (`target-cpu` in `.cargo/config.toml`) are a little faster, but may not
 start on others.
 
+## On Windows
+
+`tools\build-windows.ps1` does the same for x64 on Windows itself, with the Windows build of llvm-mingw (UCRT,
+`llvm-mingw-*-ucrt-x86_64`) and Python for the licence list:
+
+    rustup component add rust-src
+    tools\build-windows.ps1 -LlvmMingw C:\llvm-mingw                    # Taskbar, Desktop, Files, Settings, Tasks
+    tools\build-windows.ps1 -LlvmMingw C:\llvm-mingw -Apps desktop -Test
+
+It sets the compiler and linker paths that `.cargo/config.toml` gives for `/opt/llvm-mingw`, and links the C runtime
+in (`crt-static`), so no `libunwind.dll` is needed beside the programs. The results land in `out\x64`, like with
+`build-all.sh`. Apps that need extra files or have other program names (Share, Play, Write, AI and a few more) aren't
+covered yet: it says so and stops.
+
 ## The on-device engine of Cosmos AI
 
 The writing helper needs `GalaxyAIEngine.exe`, which is llama.cpp with a small front end. Take the source from the

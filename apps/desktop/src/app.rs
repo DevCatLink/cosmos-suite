@@ -91,13 +91,15 @@ const M_HANDLER: u32 = 1000;
 const NO_EXPLORER_AFTER: Duration = Duration::from_secs(8);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Watch { Suite, Mail, Recent, Desktop }
+enum Watch { Suite, Mail, Recent, Desktop, Downloads }
 
 pub struct App {
     dev: Device,
     tex: Textures,
     hub: HWND,
     parent: Option<HWND>,
+    /// AddClipboardFormatListener is on (a Clipboard widget exists).
+    clip_listening: bool,
     screens: Vec<Screen>,
     monitors: Vec<Monitor>,
     settings: Option<Surface>,
@@ -135,6 +137,12 @@ pub struct App {
     next_sys: Option<Instant>,
     recent_dirty: bool,
     recent_at: Option<Instant>,
+    /// Downloads widget: its folder changed / when it was last read (at most once a minute).
+    downloads_dirty: bool,
+    downloads_at: Option<Instant>,
+    /// Internet widget: next ping round (every 5 s while seen), on its own thread.
+    next_ping: Option<Instant>,
+    ping: Worker,
     save_at: Option<Instant>,
     cover_at: Option<Instant>,
     grid_at: Option<Instant>,
@@ -215,13 +223,14 @@ impl App {
         // a previous run that died with our icons hidden: give Explorer's icons back
         if !cfg.icon_grid && safety::icons_hidden_by_us() && layer::defview().is_some() { safety::restore_explorer_icons(false); }
         let mut app = App {
-            dev, tex: Textures::default(), hub, parent, screens: Vec::new(), monitors: Vec::new(), settings: None, st: Default::default(),
+            dev, tex: Textures::default(), hub, parent, clip_listening: false, screens: Vec::new(), monitors: Vec::new(), settings: None, st: Default::default(),
             wall: None, cfg, look, data, grid: Grid::default(), edit: Default::default(),
             net: Worker::new("net", false), local: Worker::new("local", false), icons: Worker::new("icons", true), search: Worker::new("search", false), files: Worker::new("files", false), media: Media::start(),
             _hooks: cover::Hooks::install(hub), perf, perf_at: None,
             taskbar_created: unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) },
             settings_changed: unsafe { RegisterWindowMessageW(w!("GalaxyStudio.SettingsChanged")) },
             shell_watch: 0, no_explorer: false, no_defview_since: None, shell_at: None, watches: Vec::new(), next_weather: Some(Instant::now()), next_sys: None, recent_dirty: true, recent_at: None,
+            downloads_dirty: true, downloads_at: None, next_ping: None, ping: Worker::new("ping", false),
             save_at: None, cover_at: Some(Instant::now()), grid_at: None, rebuild_at: None, rewatch_at: None, gpu_at: None, modal: None, autostart: safety::autostart_enabled(),
             quitting: false, grid_px: 0,
             no_cover_check: std::env::args().any(|a| a == "--no-cover-check"), idle_trim_at: None,
@@ -559,6 +568,10 @@ impl App {
                 self.grid_at = Some(Instant::now() + Duration::from_millis(250));
                 return Some(LRESULT(0));
             }
+            WM_CLIPBOARDUPDATE if k == KIND_HUB => {
+                if self.clip_listening && let Some(t) = widgets::clipboard::read_text(self.hub) { self.data.clips.push(&t); self.repaint_all(); }
+                return Some(LRESULT(0));
+            }
             WM_REBUILD => { self.rebuild_at = Some(Instant::now() + Duration::from_millis(300)); return Some(LRESULT(0)); }
             WM_CMD => { self.command(w.0); return Some(LRESULT(0)); }
             WM_DISPLAYCHANGE => { self.rebuild_at = Some(Instant::now() + Duration::from_millis(500)); return None; }
@@ -699,6 +712,7 @@ impl App {
             self.data.search.retain(|id, _| ids.contains(id));
             self.trim_search_icons();
             if self.cfg.widgets.iter().any(|w| w.kind == Kind::Recent) { self.recent_dirty = true; }
+            if self.cfg.widgets.iter().any(|w| w.kind == Kind::Downloads) { (self.downloads_dirty, self.downloads_at) = (true, None); }
             self.rewatch();
             self.save_soon();
         } else if pending {
@@ -735,6 +749,7 @@ impl App {
             Watch::Suite => self.reload_look(),
             Watch::Mail => { self.data.mail_unread = widgets::apps::read_unread(); self.repaint_all(); }
             Watch::Recent => self.recent_dirty = true,
+            Watch::Downloads => self.downloads_dirty = true,
             Watch::Desktop => { self.grid.invalidate_icons(); self.grid_at.get_or_insert(Instant::now() + Duration::from_millis(700)); }
         }
     }
@@ -751,10 +766,33 @@ impl App {
         let has = |k: Kind| self.cfg.widgets.iter().any(|w| w.kind == k);
         if has(Kind::Mail) && let Some(h) = watch_dir(&suite.join("Mail")) { self.watches.push((h, Watch::Mail)); }
         if has(Kind::Recent) && let Some(h) = widgets::recent::folder().and_then(|f| watch_dir(&f)) { self.watches.push((h, Watch::Recent)); }
+        if let Some(h) = self.downloads_dir().and_then(|f| watch_dir(&f)) { self.watches.push((h, Watch::Downloads)); }
         if self.no_explorer {
             for d in shell::desktop_folders() {
                 if let Some(h) = watch_for(&d, FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME) { self.watches.push((h, Watch::Desktop)); }
             }
+        }
+    }
+
+    /// The folder the (first) Downloads widget shows.
+    fn downloads_dir(&self) -> Option<std::path::PathBuf> {
+        self.cfg.widgets.iter().find(|w| w.kind == Kind::Downloads).and_then(|w| widgets::downloads::folder(&w.opts.folder))
+    }
+
+    /// Icons of files shown by the Recent or Downloads widget stay; the rest are freed.
+    fn trim_file_icons(&mut self) {
+        let keep: Vec<String> = self.data.recent.iter().map(|i| widgets::recent::icon_key(&i.path))
+            .chain(self.data.downloads.iter().map(|i| widgets::recent::icon_key(&i.path))).collect();
+        let gone: Vec<String> = self.data.icons.keys().filter(|k| k.starts_with("file:") && !keep.contains(k)).cloned().collect();
+        for k in gone { let t = self.data.icons.remove(&k); self.tex.free(t); }
+    }
+
+    fn want_file_icons(&mut self, paths: Vec<std::path::PathBuf>) {
+        for path in paths {
+            let key = widgets::recent::icon_key(&path);
+            if self.data.icons.contains_key(&key) { continue; }
+            let p = path.to_string_lossy().to_string();
+            self.icons.run(move || jobs::send(Update::Icon { key, img: crate::shellicon::from_path(&p, 32, false) }));
         }
     }
 
@@ -801,18 +839,17 @@ impl App {
                     self.data.art = img.and_then(|i| self.tex.upload(&self.dev, &i));
                 }
                 Update::Recent(items) => {
-                    for it in &items {
-                        let key = widgets::recent::icon_key(&it.path);
-                        if self.data.icons.contains_key(&key) { continue; }
-                        let p = it.path.to_string_lossy().to_string();
-                        self.icons.run(move || jobs::send(Update::Icon { key, img: crate::shellicon::from_path(&p, 32, false) }));
-                    }
-                    // bounded: forget icons of files that left the list
-                    let keep: Vec<String> = items.iter().map(|i| widgets::recent::icon_key(&i.path)).collect();
-                    let gone: Vec<String> = self.data.icons.keys().filter(|k| k.starts_with("file:") && !keep.contains(k)).cloned().collect();
-                    for k in gone { let t = self.data.icons.remove(&k); self.tex.free(t); }
+                    self.want_file_icons(items.iter().map(|i| i.path.clone()).collect());
                     self.data.recent = items;
+                    // bounded: forget icons of files that left both lists
+                    self.trim_file_icons();
                 }
+                Update::Downloads(items) => {
+                    self.want_file_icons(items.iter().map(|i| i.path.clone()).collect());
+                    self.data.downloads = items;
+                    self.trim_file_icons();
+                }
+                Update::Ping { router, net } => self.data.ping.push(router, net),
                 Update::Search { id, seq, r } => self.on_search(id, seq, r),
                 Update::Brightness(b) => self.data.toggles.brightness = b,
                 Update::Radios(r) => self.data.toggles.radios = r,
@@ -896,6 +933,24 @@ impl App {
         }
     }
 
+    /// Listen to the clipboard only while a Clipboard widget exists; the history goes with the last one.
+    fn sync_clip_listener(&mut self) {
+        use windows::Win32::System::DataExchange::{AddClipboardFormatListener, RemoveClipboardFormatListener};
+        let want = self.cfg.widgets.iter().any(|w| w.kind == Kind::Clipboard);
+        if want == self.clip_listening { return; }
+        unsafe {
+            if want {
+                self.clip_listening = AddClipboardFormatListener(self.hub).is_ok();
+                // what is on the clipboard now is the first entry
+                if self.clip_listening && let Some(t) = widgets::clipboard::read_text(self.hub) { self.data.clips.push(&t); }
+            } else {
+                let _ = RemoveClipboardFormatListener(self.hub);
+                self.clip_listening = false;
+                self.data.clips.clear();
+            }
+        }
+    }
+
     fn save_soon(&mut self) { self.save_at = Some(Instant::now() + Duration::from_millis(800)); }
 
     // ------------------------------------------------------------ timing
@@ -927,6 +982,13 @@ impl App {
         // (couldn't be written, disk full: again in a while)
         if due(self.save_at) { self.save_at = if self.cfg.save() { None } else { Some(now + Duration::from_secs(30)) }; }
         if self.popup_close { self.close_popup(); }
+        self.sync_clip_listener();
+        // focus timers end on time whether they are seen or not
+        if widgets::timer::tick_all(&mut self.cfg.widgets, crate::util::now_ms()) {
+            widgets::timer::beep();
+            self.save_soon();
+            for s in &mut self.screens { s.surface.request(); }
+        }
         let want_px = self.screens.first().map(|s| (self.cfg.icon_size as f32 * s.surface.scale).round() as u32);
         if self.icons_on() && want_px.is_some_and(|p| p != self.grid_px) {
             self.reload_grid(); // icon size or DPI changed: sharp icons at the new size
@@ -955,6 +1017,21 @@ impl App {
             self.recent_at = Some(now);
             self.files.run(widgets::recent::scan);
         }
+        // downloads: on change, at most once a minute, while visible
+        if self.downloads_dirty && visible(Kind::Downloads, self) && self.downloads_at.is_none_or(|t| now.duration_since(t).as_secs() >= 60) {
+            self.downloads_dirty = false;
+            self.downloads_at = Some(now);
+            if let Some(dir) = self.downloads_dir() {
+                self.files.run(move || jobs::send(Update::Downloads(widgets::downloads::scan(&dir, 12))));
+            } else { self.data.downloads.clear(); }
+        }
+        // internet: one ping round every 5 s while visible (its own thread: a lost answer waits 1 s)
+        if visible(Kind::Internet, self) {
+            if self.next_ping.is_none_or(|t| t <= now) {
+                self.next_ping = Some(now + Duration::from_secs(5));
+                self.ping.run(|| { let (router, net) = widgets::internet::ping_once(); jobs::send(Update::Ping { router, net }); });
+            }
+        } else { self.next_ping = None; }
         // photo frames: next picture when due (only visible ones)
         let photo_ids: Vec<WidgetCfg> = self.cfg.widgets.iter().filter(|w| w.kind == Kind::Photo).cloned().collect();
         for w in photo_ids {
@@ -979,12 +1056,17 @@ impl App {
         if due(self.idle_trim_at) { self.idle_trim_at = None; trim_working_set(); }
 
         // next wake-up
-        let mut next: Vec<Option<Instant>> = vec![self.gpu_at, self.rebuild_at, self.rewatch_at, self.cover_at, self.shell_at, self.grid_at, self.save_at, self.perf_at, self.next_sys, self.idle_trim_at];
+        let mut next: Vec<Option<Instant>> = vec![self.gpu_at, self.rebuild_at, self.rewatch_at, self.cover_at, self.shell_at, self.grid_at, self.save_at, self.perf_at, self.next_sys, self.idle_trim_at, self.next_ping];
+        // a change seen while the minute isn't over yet is read when it is
+        if self.downloads_dirty && let Some(t) = self.downloads_at && visible(Kind::Downloads, self) { next.push(Some(t + Duration::from_secs(60))); }
         if self.weather_wanted() && !self.data.power.saver { next.push(self.next_weather); }
+        if let Some(end) = widgets::timer::next_end(&self.cfg.widgets) {
+            next.push(Some(now + Duration::from_millis((end - crate::util::now_ms()).clamp(0, 86_400_000) as u64)));
+        }
         for s in &mut self.screens {
             if s.covered { continue; }
             // clocks redraw on the minute (or second), and so does the calendar: events end, days change
-            let clocks: Vec<&WidgetCfg> = self.cfg.widgets.iter().filter(|w| matches!(w.kind, Kind::Clock | Kind::WeatherClock | Kind::Agenda) && desk::on_monitor(w, &s.mon, &self.monitors)).collect();
+            let clocks: Vec<&WidgetCfg> = self.cfg.widgets.iter().filter(|w| matches!(w.kind, Kind::Clock | Kind::WeatherClock | Kind::Agenda | Kind::Month | Kind::Countdown) && desk::on_monitor(w, &s.mon, &self.monitors)).collect();
             if !clocks.is_empty() {
                 let secs = clocks.iter().any(|w| w.opts.seconds);
                 s.surface.request_at(now + Duration::from_millis(widgets::clock::ms_to_next(secs)));
@@ -1135,6 +1217,13 @@ impl App {
         }
     }
 
+    /// A Downloads widget's folder changed: read the new folder now and watch it instead of the old one.
+    fn downloads_changed(&mut self) {
+        (self.downloads_dirty, self.downloads_at) = (true, None);
+        self.data.downloads.clear();
+        self.rewatch();
+    }
+
     fn add_widget(&mut self, k: Kind) {
         let Some(s) = self.screens.first() else { return };
         let mon = s.mon.clone();
@@ -1151,6 +1240,7 @@ impl App {
         if k.has_weather() && self.cfg.weather.place.is_empty() && !self.cfg.weather.use_windows_location { self.open_settings(Some(Page::Weather), None); }
         if k.has_weather() { self.next_weather = Some(Instant::now()); }
         if k == Kind::Recent { self.recent_dirty = true; }
+        if k == Kind::Downloads { (self.downloads_dirty, self.downloads_at) = (true, None); }
         self.edit.gallery = false;
         self.after_widgets_changed();
     }
@@ -1173,6 +1263,13 @@ impl App {
         match a {
             Action::Open(s) => { util::open(&s, None); }
             Action::Sibling(stem, args) => { util::run_sibling(stem, &args); }
+            Action::CopyClip(i) => if let Some(t) = self.data.clips.items.get(i).map(|c| c.text.clone()) {
+                self.data.clips.copied_by_us(&t);
+                util::set_clipboard_text(&t);
+                self.repaint_all();
+            },
+            Action::CopyText(t) => util::set_clipboard_text(&t),
+            Action::ClearClips => { self.data.clips.clear(); self.repaint_all(); }
             Action::Media(c) => self.media.cmd(c),
             Action::PhoneMedia(c) => crate::link::command(serde_json::json!({"t": "media_cmd", "cmd": c})),
             Action::RingPhone => crate::link::command(serde_json::json!({"t": "find_phone"})),
@@ -1421,9 +1518,10 @@ impl App {
         match r {
             ModalRes::Menu(true) => self.grid.start_rename(),
             ModalRes::Folder(id, Some(f)) => {
-                if let Some(w) = self.cfg.widgets.iter_mut().find(|w| w.id == id) { w.opts.folder = f; }
+                let kind = self.cfg.widgets.iter_mut().find(|w| w.id == id).map(|w| { w.opts.folder = f; w.kind });
                 self.save_soon();
-                self.request_photo(id);
+                if kind == Some(Kind::Photo) { self.request_photo(id); }
+                if kind == Some(Kind::Downloads) { self.downloads_changed(); }
             }
             ModalRes::Dragged => if let Some(s) = self.screens.first_mut() { s.surface.release_pointer(); },
             ModalRes::Video(Some(v)) => { self.cfg.wallpaper.video = v; self.save_soon(); self.apply_wallpaper(); }
@@ -1459,6 +1557,7 @@ impl App {
             S::Look(l) => { l.save(); self.reload_look(); }
             S::Add(k) => self.add_widget(k),
             S::Remove(id) => self.remove_widget(id),
+            S::Downloads => self.downloads_changed(),
             S::Weather => self.next_weather = Some(Instant::now()),
             S::Photo(id) => self.request_photo(id),
         }

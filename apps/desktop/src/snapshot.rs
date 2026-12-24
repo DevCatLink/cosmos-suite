@@ -7,9 +7,13 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 /// Draw `f` into a `w`×`h` RGBA8 image over a wallpaper-like gradient (pixels_per_point 1).
-pub fn render(w: u32, h: u32, mut f: impl FnMut(&mut egui::Ui)) -> Vec<u8> {
+pub fn render(w: u32, h: u32, f: impl FnMut(&mut egui::Ui)) -> Vec<u8> { render_with(w, h, |_| {}, f) }
+
+/// `render`, with `setup` run on the context first (to put a widget's state in egui memory).
+pub fn render_with(w: u32, h: u32, setup: impl FnOnce(&egui::Context), mut f: impl FnMut(&mut egui::Ui)) -> Vec<u8> {
     let ctx = egui::Context::default();
     crate::theme::apply_theme(&ctx);
+    setup(&ctx);
     let mut tex: HashMap<egui::TextureId, (usize, usize, Vec<egui::Color32>)> = HashMap::new();
     let mut prims = Vec::new();
     // the first frame loads the fonts; the second is the one drawn
@@ -150,13 +154,16 @@ fn crc32(b: &[u8]) -> u32 {
 
 /// One widget as on the desktop: its card (if it has one) and content at `w`×`h` cells
 /// (108 px cells, 12 px gaps), with 16 px of wallpaper around it. Returns (width, height, rgba).
-pub fn widget(cfg: &mut crate::config::WidgetCfg, d: &mut crate::widgets::Data) -> (u32, u32, Vec<u8>) {
+pub fn widget(cfg: &mut crate::config::WidgetCfg, d: &mut crate::widgets::Data) -> (u32, u32, Vec<u8>) { widget_with(cfg, d, |_| {}) }
+
+/// `widget`, with `setup` run on the context first.
+pub fn widget_with(cfg: &mut crate::config::WidgetCfg, d: &mut crate::widgets::Data, setup: impl FnOnce(&egui::Context)) -> (u32, u32, Vec<u8>) {
     let span = |n: u8| n as f32 * 108.0 + (n.max(1) - 1) as f32 * crate::cells::GAP;
     let (cw, ch) = (span(cfg.w), span(cfg.h));
     let (iw, ih) = ((cw + 32.0) as u32, (ch + 32.0) as u32);
     let rect = egui::Rect::from_min_size(egui::pos2(16.0, 16.0), egui::vec2(cw, ch));
     let mut out = Vec::new();
-    let img = render(iw, ih, |ui| {
+    let img = render_with(iw, ih, setup, |ui| {
         if cfg.kind.has_card() { crate::widgets::card(ui, rect); }
         crate::widgets::draw(ui, rect, cfg, d, &mut out);
     });
@@ -210,5 +217,60 @@ mod tests {
             let p = save(name, iw, ih, &img);
             assert!(p.exists());
         }
+    }
+    #[test]
+    fn every_kind_draws() {
+        // every kind at its default size, with nothing loaded yet: no panic, and something drawn
+        let mut d = crate::widgets::Data::default();
+        for k in crate::config::Kind::ALL {
+            let (w, h) = k.default_size();
+            let mut c = cfg(k, w, h);
+            let (_, _, img) = widget(&mut c, &mut d);
+            let lit = img.chunks(4).filter(|p| p[0] > 150 && p[1] > 150 && p[2] > 150).count();
+            assert!(lit > 0 || !k.has_card(), "{:?} drew nothing", k);
+        }
+    }
+
+    /// The nine new widgets with sample content, side by side in one picture (widgets-all.png).
+    #[test]
+    fn contact_sheet() {
+        use crate::config::Kind;
+        let now = crate::util::now_ms();
+        let mut d = crate::widgets::Data::default();
+        for (t, ms) in [(12, 14), (11, 13), (13, 15), (12, 16), (14, 13), (12, 14)] { d.ping.push(Some(Some(t / 10)), Some(ms)); }
+        for c in ["https://example.com/notes", "Meeting at 14:00, room 2", "1 240 × 19 %"] { d.clips.push(c); }
+        let dl = std::path::PathBuf::from(r"C:\Users\x\Downloads");
+        d.downloads = [("Invoice-2026-12.pdf", 182_000, 3), ("cosmos-suite.zip", 48_200_000, 40), ("Setup-Moonlight.exe", 64_500_000, 300)].iter()
+            .map(|(n, sz, min)| crate::widgets::downloads::Item { path: dl.join(n), name: n.to_string(), size: *sz, modified_ms: now - min * 60_000 }).collect();
+        let mut sheet: Vec<(u32, u32, Vec<u8>)> = Vec::new();
+        for k in [Kind::Month, Kind::Timer, Kind::Todo, Kind::Countdown, Kind::Calc, Kind::Links, Kind::Internet, Kind::Downloads, Kind::Clipboard] {
+            let (w, h) = k.default_size();
+            let mut c = cfg(k, w, h);
+            match k {
+                Kind::Todo => { for t in ["Call the tax office", "Buy milk", "Back up the NAS"] { crate::widgets::todo::add(&mut c.opts.todos, t); } }
+                Kind::Countdown => { c.opts.text = "Holiday".into(); c.opts.date = "2027-01-06".into(); }
+                Kind::Timer => c.opts.timer = Some(crate::widgets::timer::TimerState::start(2, now - 7 * 60_000)),
+                Kind::Links => { for (n, t) in [("Mail", "mail.example.com"), ("GitHub", "github.com"), ("Projects", "D:\\Projects")] { crate::widgets::links::add(&mut c.opts.links, n, t).unwrap(); } }
+                _ => {}
+            }
+            sheet.push(widget(&mut c, &mut d));
+        }
+        // two columns, rows as tall as their tallest picture
+        let (cw, gap) = (sheet.iter().map(|s| s.0).max().unwrap(), 8u32);
+        let rows: Vec<u32> = sheet.chunks(2).map(|r| r.iter().map(|s| s.1).max().unwrap()).collect();
+        let (w, h) = (cw * 2 + gap, rows.iter().sum::<u32>() + gap * (rows.len() as u32 - 1));
+        let mut out = vec![0u8; (w * h * 4) as usize];
+        let mut y0 = 0;
+        for (ri, pair) in sheet.chunks(2).enumerate() {
+            for (ci, (iw, ih, img)) in pair.iter().enumerate() {
+                let x0 = ci as u32 * (cw + gap);
+                for y in 0..*ih { for x in 0..*iw {
+                    let (s, t) = (((y * iw + x) * 4) as usize, (((y0 + y) * w + x0 + x) * 4) as usize);
+                    out[t..t + 4].copy_from_slice(&img[s..s + 4]);
+                } }
+            }
+            y0 += rows[ri] + gap;
+        }
+        assert!(save("widgets-all", w, h, &out).exists());
     }
 }

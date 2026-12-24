@@ -7,14 +7,23 @@
 
 pub mod apps;
 pub mod battery;
+pub mod calc;
+pub mod clipboard;
 pub mod clock;
+pub mod countdown;
+pub mod downloads;
+pub mod internet;
+pub mod links;
 pub mod media;
+pub mod month;
 pub mod notes;
 pub mod photo;
 pub mod recent;
 pub mod search;
 pub mod sensors;
 pub mod sysmon;
+pub mod timer;
+pub mod todo;
 pub mod toggles;
 pub mod weather;
 pub mod weather_clock;
@@ -61,6 +70,12 @@ pub struct Data {
     pub icons: HashMap<String, Tex>,
     /// Connection is metered (phone hotspot): fewer downloads, "Using phone data" chip.
     pub metered: bool,
+    /// Downloads widget: newest files of its folder.
+    pub downloads: Vec<downloads::Item>,
+    /// Clipboard history (memory only).
+    pub clips: clipboard::Clips,
+    /// Internet widget: ping samples.
+    pub ping: internet::Ping,
 }
 
 /// What a widget asks the app to do (handled after the frame).
@@ -86,6 +101,11 @@ pub enum Action {
     Menu(u32),
     /// Open the in-app settings (optionally on a widget's options).
     Settings(Option<u32>),
+    /// Copy clipboard-history entry i again / forget the history.
+    CopyClip(usize),
+    /// Put text on the clipboard (calculator answers).
+    CopyText(String),
+    ClearClips,
 }
 
 /// Can this widget be shown now? (Phone/Calendar need Cosmos Share's pipe, Mail needs Cosmos Mail,
@@ -133,6 +153,15 @@ pub fn draw(ui: &mut Ui, rect: Rect, w: &mut WidgetCfg, d: &mut Data, out: &mut 
         Kind::Agenda => draw_agenda(ui, inner, w, d, out),
         Kind::Recent => recent::draw(ui, inner, w, d, out),
         Kind::Search => search::draw(ui, inner, w, d, out),
+        Kind::Month => month::draw(ui, inner, w, d, out),
+        Kind::Countdown => countdown::draw(ui, inner, w, d, out),
+        Kind::Timer => timer::draw(ui, inner, w, out),
+        Kind::Todo => todo::draw(ui, inner, w, out),
+        Kind::Downloads => downloads::draw(ui, inner, w, d, out),
+        Kind::Clipboard => clipboard::draw(ui, inner, w, d, out),
+        Kind::Internet => internet::draw(ui, inner, w, d, out),
+        Kind::Calc => calc::draw(ui, inner, w, out),
+        Kind::Links => links::draw(ui, inner, w, out),
     }
 }
 

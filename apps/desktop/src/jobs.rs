@@ -32,6 +32,10 @@ pub enum Update {
     /// A shell or app icon (grid items, launcher, recent files).
     Icon { key: String, img: Option<Image> },
     Perf(&'static str, f32),
+    /// Newest files of the Downloads widget's folder.
+    Downloads(Vec<crate::widgets::downloads::Item>),
+    /// One ping round: the router's answer (None = no router known) and the internet's, in ms.
+    Ping { router: Option<Option<u32>>, net: Option<u32> },
 }
 
 static HUB: AtomicIsize = AtomicIsize::new(0);

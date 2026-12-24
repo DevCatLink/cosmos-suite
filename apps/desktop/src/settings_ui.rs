@@ -53,6 +53,19 @@ pub enum Out {
     Remove(u32),
     Weather,
     Photo(u32),
+    /// A Downloads widget's folder changed: list and watch the new one.
+    Downloads,
+}
+
+/// What a change to one widget's options asks of the desktop.
+pub fn after_change(kind: Kind, id: u32, before: &crate::config::Opts, after: &crate::config::Opts) -> Vec<Out> {
+    let mut out = Vec::new();
+    if after == before { return out; }
+    out.push(Out::Save);
+    let folder = after.folder != before.folder;
+    if kind == Kind::Photo && (after.photo_source != before.photo_source || folder) { out.push(Out::Photo(id)); }
+    if kind == Kind::Downloads && folder { out.push(Out::Downloads); }
+    out
 }
 
 pub fn ui(ui: &mut Ui, st: &mut State, cfg: &mut Config, data: &Data, look: &SuiteLook, autostart: bool, out: &mut Vec<Out>) {
@@ -170,14 +183,40 @@ fn widget_options(ui: &mut Ui, st: &mut State, w: &mut crate::config::WidgetCfg,
                     theme::segmented(ui, &mut w.opts.interval_min, &[(5, "5 min"), (15, "15 min"), (60, "1 h"), (0, "Only on tap")]);
                 });
             }
+            Kind::Downloads => {
+                ui.horizontal(|ui| {
+                    ui.label(if w.opts.folder.is_empty() { "Your Downloads folder".to_string() } else { w.opts.folder.clone() });
+                    if theme::pill(ui, "Choose…").clicked() { out.push(Out::PickFolder(w.id)); }
+                    if !w.opts.folder.is_empty() && theme::pill(ui, "Use Downloads").clicked() { w.opts.folder.clear(); }
+                });
+            }
+            Kind::Links => {
+                let mut remove = None;
+                for (i, l) in w.opts.links.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(&l.name);
+                        ui.label(RichText::new(&l.target).color(p.muted).small());
+                        if theme::pill(ui, "Remove").clicked() { remove = Some(i); }
+                    });
+                }
+                if let Some(i) = remove { w.opts.links.remove(i); }
+                if w.opts.links.is_empty() { ui.label(RichText::new("No links yet: add them with + on the widget.").color(p.muted)); }
+            }
+            Kind::Countdown => {
+                ui.horizontal(|ui| { ui.label("Name"); ui.add(egui::TextEdit::singleline(&mut w.opts.text).hint_text("New Year").desired_width(220.0)); });
+                ui.horizontal(|ui| {
+                    ui.label("Date");
+                    ui.add(egui::TextEdit::singleline(&mut w.opts.date).hint_text("2027-01-01").desired_width(120.0));
+                    if !w.opts.date.trim().is_empty() && crate::widgets::countdown::parse_date(&w.opts.date).is_none() {
+                        ui.label(RichText::new("Year-month-day, e.g. 2027-01-01").color(theme::ATTN));
+                    }
+                });
+            }
             Kind::Weather | Kind::WeatherClock => { ui.label(RichText::new("Place and units: see the Weather page.").color(p.muted)); }
             _ => { ui.label(RichText::new("Resize it in edit mode (drag the ↘ handle).").color(p.muted)); }
         }
     });
-    if w.opts != before {
-        out.push(Out::Save);
-        if w.kind == Kind::Photo && (w.opts.photo_source != before.photo_source || w.opts.folder != before.folder) { out.push(Out::Photo(w.id)); }
-    }
+    out.extend(after_change(w.kind, w.id, &before, &w.opts));
 }
 
 fn icons_page(ui: &mut Ui, no_explorer: bool, cfg: &mut Config, out: &mut Vec<Out>) {
@@ -331,4 +370,22 @@ fn about_page(ui: &mut Ui, st: &mut State, data: &Data, out: &mut Vec<Out>) {
     upd.controller().tick();
     // Cosmos Update draws its own card; "Restart to update" quits the desktop, which installs on exit
     if upd.settings_card(ui) { out.push(Out::Quit); }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_downloads_folder_refreshes_the_list() {
+        let before = crate::config::Opts::default();
+        let mut after = before.clone();
+        after.folder = "D:\\Downloads".into();
+        let o = after_change(Kind::Downloads, 7, &before, &after);
+        assert!(o.iter().any(|x| matches!(x, Out::Save)));
+        assert!(o.iter().any(|x| matches!(x, Out::Downloads)), "the widget must list and watch the new folder");
+        assert!(after_change(Kind::Downloads, 7, &after, &after).is_empty());
+        let o = after_change(Kind::Photo, 7, &before, &after);
+        assert!(o.iter().any(|x| matches!(x, Out::Photo(7))) && !o.iter().any(|x| matches!(x, Out::Downloads)));
+    }
 }

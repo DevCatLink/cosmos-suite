@@ -69,6 +69,8 @@ pub const FROST_TINT: Color32 = Color32::from_rgb(0x0b, 0x0b, 0x0f);
 pub fn edge() -> Color32 { Color32::from_white_alpha(20) }
 pub const DANGER: Color32 = Color32::from_rgb(0xff, 0x5a, 0x52);
 pub const GOOD: Color32 = Color32::from_rgb(0x3d, 0xdc, 0x84);
+/// One attention colour for the newer widgets (holidays, a timer's end, a shortened clipboard copy).
+pub const ATTN: Color32 = Color32::from_rgb(0xff, 0xad, 0x5c);
 pub const DISABLED: Color32 = Color32::from_rgb(0x5c, 0x5c, 0x60);
 
 /// Segoe Fluent Icons code points.

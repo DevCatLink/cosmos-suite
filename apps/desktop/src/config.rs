@@ -12,17 +12,22 @@ use crate::util::{data_dir, read_retry, suite_dir, write_atomic};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, Hash)]
 #[serde(rename_all = "lowercase")]
-pub enum Kind { Clock, Weather, Battery, Phone, Media, System, Notes, Photo, Toggles, Apps, Mail, Agenda, Recent, Search, WeatherClock }
+pub enum Kind { Clock, Weather, Battery, Phone, Media, System, Notes, Photo, Toggles, Apps, Mail, Agenda, Recent, Search, WeatherClock,
+    Month, Timer, Todo, Clipboard, Downloads, Countdown, Internet, Calc, Links }
 
 impl Kind {
-    pub const ALL: [Kind; 15] = [Kind::WeatherClock, Kind::Clock, Kind::Weather, Kind::Battery, Kind::Phone, Kind::Media, Kind::System, Kind::Notes,
-        Kind::Photo, Kind::Toggles, Kind::Apps, Kind::Agenda, Kind::Mail, Kind::Recent, Kind::Search];
+    pub const ALL: [Kind; 24] = [Kind::WeatherClock, Kind::Clock, Kind::Weather, Kind::Battery, Kind::Phone, Kind::Media, Kind::System, Kind::Notes,
+        Kind::Photo, Kind::Toggles, Kind::Apps, Kind::Agenda, Kind::Mail, Kind::Recent, Kind::Search,
+        Kind::Month, Kind::Timer, Kind::Todo, Kind::Countdown, Kind::Calc, Kind::Links, Kind::Internet, Kind::Downloads, Kind::Clipboard];
     pub fn name(self) -> &'static str {
         match self {
             Kind::Clock => "Clock", Kind::Weather => "Weather", Kind::Battery => "Battery", Kind::Phone => "Phone",
             Kind::Media => "Now playing", Kind::System => "System monitor", Kind::Notes => "Notes", Kind::Photo => "Photo frame",
             Kind::Toggles => "Quick toggles", Kind::Apps => "Cosmos apps", Kind::Mail => "Mail", Kind::Agenda => "Calendar",
             Kind::Recent => "Recent files", Kind::Search => "Search", Kind::WeatherClock => "Weather and clock",
+            Kind::Calc => "Calculator", Kind::Links => "Quick links", Kind::Month => "Month", Kind::Timer => "Focus timer", Kind::Todo => "To-do",
+            Kind::Clipboard => "Clipboard", Kind::Downloads => "Downloads", Kind::Countdown => "Countdown",
+            Kind::Internet => "Internet",
         }
     }
     /// It shows the weather, so the forecast has to be fetched.
@@ -30,11 +35,16 @@ impl Kind {
     /// Drawn on a card (else straight on the wallpaper).
     pub fn has_card(self) -> bool { self != Kind::WeatherClock }
     /// Not known to 0.2.4 and older, which would reset the whole layout over it.
-    fn is_new(self) -> bool { matches!(self, Kind::Search | Kind::WeatherClock) }
+    fn is_new(self) -> bool {
+        matches!(self, Kind::Search | Kind::WeatherClock | Kind::Month | Kind::Timer | Kind::Todo
+            | Kind::Clipboard | Kind::Downloads | Kind::Countdown | Kind::Internet | Kind::Calc | Kind::Links)
+    }
     /// Default size in grid cells.
     pub fn default_size(self) -> (u8, u8) {
         match self {
-            Kind::Clock | Kind::Weather | Kind::Media | Kind::Apps | Kind::Agenda | Kind::Recent | Kind::System | Kind::Search | Kind::WeatherClock => (4, 2),
+            Kind::Clock | Kind::Weather | Kind::Media | Kind::Apps | Kind::Agenda | Kind::Recent | Kind::System | Kind::Search | Kind::WeatherClock
+            | Kind::Timer | Kind::Internet | Kind::Calc | Kind::Links => (4, 2),
+            Kind::Month | Kind::Todo | Kind::Clipboard | Kind::Downloads => (4, 3),
             _ => (2, 2),
         }
     }
@@ -50,6 +60,9 @@ impl Kind {
             Kind::Search => ((3, 2), (6, 6)),
             Kind::WeatherClock => ((3, 2), (8, 4)),
             Kind::Apps => ((2, 1), (8, 4)),
+            Kind::Month | Kind::Todo | Kind::Clipboard | Kind::Downloads => ((2, 2), (6, 6)),
+            Kind::Links => ((2, 1), (8, 4)),
+            Kind::Timer | Kind::Countdown | Kind::Internet | Kind::Calc => ((2, 2), (6, 4)),
             _ => ((2, 1), (6, 4)),
         }
     }
@@ -75,6 +88,14 @@ pub struct Opts {
     #[serde(default)] pub folder: String,
     /// Minutes between photos (0 = only on tap).
     #[serde(default = "d_interval")] pub interval_min: u32,
+    /// Countdown target "YYYY-MM-DD".
+    #[serde(default, skip_serializing_if = "String::is_empty")] pub date: String,
+    /// Focus timer state (absolute end time, survives restarts).
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub timer: Option<crate::widgets::timer::TimerState>,
+    /// To-do items.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub todos: Vec<crate::widgets::todo::Todo>,
+    /// Quick links.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub links: Vec<crate::widgets::links::Link>,
 }
 fn d_interval() -> u32 { 15 }
 
@@ -306,5 +327,19 @@ mod tests {
         assert!(Config::parse(b"").is_err());
         assert!(Config::parse(&[0; 300]).is_err());
         assert!(Config::parse(br#"{"widgets":[{"id":1"#).is_err());
+    }
+    #[test]
+    fn new_kinds_are_kept_apart() {
+        // the nine new kinds, then two unknown ones
+        let names = ["month", "timer", "todo", "clipboard", "downloads", "countdown", "internet", "calc", "links", "drives", "busy"];
+        let list: Vec<String> = names.iter().enumerate().map(|(i, k)| format!(r#"{{"id":{},"kind":"{k}","w":2,"h":2}}"#, i + 1)).collect();
+        let c = Config::parse(format!(r#"{{"widgets_new":[{}]}}"#, list.join(",")).as_bytes()).unwrap();
+        assert_eq!(c.widgets.len(), 9, "the nine known, the unknown two skipped");
+        let v: serde_json::Value = serde_json::from_slice(&c.to_file()).unwrap();
+        let kept: Vec<&str> = v["widgets_new"].as_array().unwrap().iter().map(|w| w["kind"].as_str().unwrap()).collect();
+        assert_eq!(kept, names[..9]);
+        assert_eq!((v["widgets"].as_array().unwrap().len(), v["widgets_new"].as_array().unwrap().len()), (0, 9));
+        for k in Kind::ALL { let (min, max) = k.size_range(); let d = k.default_size(); assert!(d.0 >= min.0 && d.1 >= min.1 && d.0 <= max.0 && d.1 <= max.1, "{k:?}"); }
+        assert_eq!(Kind::ALL.len(), 24);
     }
 }

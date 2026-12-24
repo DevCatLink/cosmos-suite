@@ -107,7 +107,7 @@ fn hidden_or_system(p: &std::path::Path) -> bool {
 /// The folders whose files make up the desktop: the user's and the public one.
 pub fn desktop_folders() -> Vec<PathBuf> { [desktop_path(), known_path(&FOLDERID_PublicDesktop)].into_iter().flatten().collect() }
 
-fn known_path(id: &windows::core::GUID) -> Option<PathBuf> {
+pub fn known_path(id: &windows::core::GUID) -> Option<PathBuf> {
     unsafe {
         let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
         let s = p.to_string().ok();

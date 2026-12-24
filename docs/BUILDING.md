@@ -32,8 +32,9 @@ Snapdragon X NPU; Qualcomm's own files aren't included.
 
 ## Lock screen widget
 
-`apps/lockbar` is a widget for Windows' lock screen. It ships as an MSIX package, which `pack.sh` builds. That needs
-the NuGet package Microsoft.WindowsAppSDK.Widgets, which isn't included.
+`apps/lockbar` is a widget for Windows' lock screen. It ships as an MSIX package, which `pack.sh` builds and
+`sign.sh` signs with a certificate made for that one build. That needs the NuGet package Microsoft.WindowsAppSDK.Widgets,
+Microsoft's `makemsix` and osslsigncode, which aren't included. Windows only lists signed widgets.
 
 ## Android apps
 

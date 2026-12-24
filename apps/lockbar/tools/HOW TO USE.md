@@ -16,10 +16,12 @@ Everyone who passes by can read a lock screen, so message texts, callers' names 
 
 ## Install it
 
-1. Run **Install lock screen widget.bat** and say yes when Windows asks for permission. It asks because the package has no signature. Developer Mode stays off and no certificate is added.
+1. Run **Install lock screen widget.bat** and say yes when Windows asks for permission. Windows only lists widgets that are signed, so the installer adds the widget's own certificate to "Trusted People" of this PC. The certificate was made for this one version and its key was deleted after signing: nothing else can be signed with it. Developer Mode stays off.
 2. Open Settings > Personalization > Lock screen, choose **Add widget** and pick **Now Bar**.
 
-To remove it, run **Remove lock screen widget.bat**.
+If it isn't in the list, close and reopen Windows Settings, or sign out and in once.
+
+To remove the widget and its certificate, run **Remove lock screen widget.bat**.
 
 ## Good to know
 

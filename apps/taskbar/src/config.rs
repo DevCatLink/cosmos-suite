@@ -203,6 +203,11 @@ impl Default for SuiteLook {
 
 impl SuiteLook {
     pub fn load() -> Self {
+        let mut l = Self::load_raw();
+        if !crate::ui::win11() { l.backdrop = Backdrop::Solid; }
+        l
+    }
+    fn load_raw() -> Self {
         std::fs::read(suite_dir().join("suite.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
     }
     pub fn save(&self) {

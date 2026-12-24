@@ -57,6 +57,14 @@ pub mod tok {
     pub const RECORD: Color32 = Color32::from_rgb(0xff, 0x4d, 0x4d);
 }
 
+/// Windows 11 (build 22000+)? Mica and Acrylic exist only there; on Windows 10 a see-through window would show
+/// what's behind it. Build number from KUSER_SHARED_DATA.NtBuildNumber (0x7FFE0260, fixed since Windows NT and
+/// readable in every process), so no extra Windows API is needed.
+pub fn win11() -> bool {
+    let build = unsafe { std::ptr::read_volatile(0x7FFE_0260 as *const u32) };
+    build >= 22000
+}
+
 pub const PALETTES: [Palette; 3] = [
     // The suite look the user approved, now on the One UI 9 tokens: true black with system blue.
     Palette {

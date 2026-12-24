@@ -92,9 +92,18 @@ pub const SLIDER_W: f32 = 240.0;
 /// Content column width cap (SUITE.md: settings pages ~720–780 px, centred).
 pub const MAX_W: f32 = 760.0;
 
+/// Windows 11 (build 22000+)? Mica and Acrylic exist only there; on Windows 10 a see-through window would show
+/// what's behind it. Build number from KUSER_SHARED_DATA.NtBuildNumber (0x7FFE0260, fixed since Windows NT and
+/// readable in every process), so no extra Windows API is needed.
+pub fn win11() -> bool {
+    let build = unsafe { std::ptr::read_volatile(0x7FFE_0260 as *const u32) };
+    build >= 22000
+}
+
 /// (backdrop index, palette index) from %LOCALAPPDATA%\GalaxyStudio\suite.json.
 pub fn load_look() -> (usize, usize) {
     let b = crate::sys::suite::suite_key("backdrop").and_then(|v| v.as_str().and_then(|s| BACKDROPS.iter().position(|x| *x == s))).unwrap_or(1);
+    let b = if win11() { b } else { 0 };
     let p = crate::sys::suite::suite_key("palette").and_then(|v| v.as_str().and_then(|s| PALETTES.iter().position(|x| x.name.eq_ignore_ascii_case(s)))).unwrap_or(DEFAULT_PALETTE);
     (b, p)
 }

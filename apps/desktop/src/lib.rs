@@ -25,6 +25,8 @@ mod perf;
 mod power;
 mod safety;
 mod settings_ui;
+#[cfg(test)]
+mod snapshot;
 mod shellicon;
 mod surface;
 mod textures;

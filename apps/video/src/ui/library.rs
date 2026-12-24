@@ -266,8 +266,8 @@ fn transitions(ui: &mut Ui, app: &mut App) {
     if let Some(k) = apply { for id in app.sel.clone() { app.add_transition(id, k, None); } }
 
     // ---- GL Transitions (gl-transitions.com, MIT)
-    let all = crate::gl::all();
-    let (nb, np) = crate::gl::count();
+    let all = galaxy_transitions::all();
+    let (nb, np) = galaxy_transitions::count();
     ui.horizontal(|ui| {
         section_label(ui, "GL Transitions");
         ui.label(RichText::new(format!("{}", nb + np)).color(MUTED).size(12.0));
@@ -286,10 +286,10 @@ fn transitions(ui: &mut Ui, app: &mut App) {
             let r = tile(ui, egui::Id::NULL.with(("gl", &name)), w, 74.0, DragItem::GlTransition(name.clone()), |p, rc| {
                 let pv = egui::Rect::from_min_size(rc.min, vec2(rc.width(), 40.0));
                 gl_icon(p, pv, &name);
-                let n = crate::gl::pretty(&name);
+                let n = galaxy_transitions::pretty(&name);
                 p.with_clip_rect(rc).text(egui::pos2(rc.left(), pv.bottom() + 12.0), egui::Align2::LEFT_CENTER, n, egui::FontId::proportional(12.0), TEXT);
             });
-            let tip = format!("{}\n{}\nby {} · {}", crate::gl::pretty(&name), e.meta.description, e.meta.author, e.meta.license);
+            let tip = format!("{}\n{}\nby {} · {}", galaxy_transitions::pretty(&name), e.meta.description, e.meta.author, e.meta.license);
             if r.on_hover_text(tip).clicked() { apply_gl = Some(name); }
             if (i + 1) % cols == 0 { ui.end_row(); }
         }

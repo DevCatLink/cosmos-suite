@@ -1,6 +1,6 @@
 [package]
 name = "galaxy-tasks"
-version = "0.4.1"
+version = "0.4.2"
 edition = "2024"
 license = "GPL-3.0-only"
 build = "build.rs"
@@ -13,6 +13,7 @@ path = "src/main.rs"
 # which PC this is: name and core types
 galaxy-device-info = { path = "../common/device_info" }
 galaxy-window-state = { path = "../common/window_state" }
+galaxy-gfx = { path = "../common/gfx" }
 # auto-updates from the Cosmos Suite server (chip, Updates card, install on exit)
 galaxy_update = { path = "../galaxy-update", features = ["egui"] }
 galaxy-procinfo = { path = "../galaxy-procinfo" }

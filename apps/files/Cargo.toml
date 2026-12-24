@@ -1,6 +1,6 @@
 [package]
 name = "galaxy-files"
-version = "0.6.0"
+version = "0.6.1"
 edition = "2024"
 license = "GPL-3.0-only"
 build = "build.rs"
@@ -11,6 +11,8 @@ path = "src/main.rs"
 
 [dependencies]
 galaxy-window-state = { path = "../common/window_state" }
+galaxy-gfx = { path = "../common/gfx" }
+galaxy-power = { path = "../common/power" }
 # auto-updates from the suite's server (chip, Updates card, install on exit)
 galaxy_update = { path = "../galaxy-update", features = ["egui"] }
 egui = "0.38.1"

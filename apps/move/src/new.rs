@@ -345,7 +345,7 @@ impl Session<'_> {
             loop {
                 if sh.with(|s| s.quit) { return Err(End::Quit); }
                 if sh.with(|s| s.go) { break; }
-                match self.rx.recv_timeout(Duration::from_millis(150)) { Err(RecvTimeoutError::Disconnected) => return Err(End::Lost), _ => {} }
+                if let Err(RecvTimeoutError::Disconnected) = self.rx.recv_timeout(Duration::from_millis(150)) { return Err(End::Lost) }
             }
             let on: HashSet<Cat> = sh.with(|s| { s.stage = Stage::Copying; s.open_apps.clear(); s.status = "Checking what is already here…".into(); s.cats.iter().filter(|c| c.3).map(|c| c.0).collect() });
             let plan = make_plan(items, &sum, &on);
@@ -433,7 +433,7 @@ impl Session<'_> {
                     match start_big(&desk.target(id), id, off, zone) { Ok(f) => { sh.with(|s| s.done_bytes += off); big = Some(f); } Err(e) => desk.trouble(id, &e) }
                 }
                 DATA => {
-                    if let Some(m) = &mut mem { if m.data.len() + b.len() <= 2 * SMALL as usize { m.data.extend_from_slice(&b); } }
+                    if let Some(m) = &mut mem && m.data.len() + b.len() <= 2 * SMALL as usize { m.data.extend_from_slice(&b); }
                     if let Some(g) = &mut big {
                         g.h.update(&b);
                         g.n += b.len() as u64;

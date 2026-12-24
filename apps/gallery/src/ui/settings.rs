@@ -6,7 +6,7 @@ use egui::{RichText, Ui, vec2};
 use super::*;
 use crate::app::{App, Backdrop};
 use crate::keymap::{ACTIONS, Binding, Keymap};
-use crate::picker::index;
+use galaxy_picker::index;
 
 const PAGES: [(&str, &str); 4] = [("\u{E790}", "Look"), (ic::FOLDER, "Folders"), ("\u{E7AC}", "Default apps"), (ic::MORE, "More")];
 

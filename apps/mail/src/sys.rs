@@ -240,7 +240,7 @@ pub fn register_mailto() -> Result<(), String> {
     ok &= reg_set(&format!("{prog}\\shell\\open"), Some("FriendlyAppName"), APP_NAME);
     ok &= reg_set(&format!("{prog}\\shell\\open\\command"), None, &format!("{exe} \"%1\""));
     ok &= reg_set(&caps, Some("ApplicationName"), APP_NAME);
-    ok &= reg_set(&caps, Some("ApplicationDescription"), "Fast e-mail for the Galaxy Book S (Cosmos Suite).");
+    ok &= reg_set(&caps, Some("ApplicationDescription"), "Fast e-mail for Windows (Cosmos Suite).");
     ok &= reg_set(&caps, Some("ApplicationIcon"), &icon);
     ok &= reg_set(&format!("{caps}\\URLAssociations"), Some("mailto"), MAILTO_PROGID);
     ok &= reg_set("Software\\RegisteredApplications", Some(REG_NAME), &caps);

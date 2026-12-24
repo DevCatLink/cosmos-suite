@@ -98,7 +98,7 @@ pub fn run(action: &str, app: &mut App) {
         "transparency" => { app.view.checker = !app.view.checker; app.frame_dirty = true; }
         "guides" => app.view.guides = !app.view.guides,
         "perf_hud" => app.perf_hud = !app.perf_hud,
-        "import" => app.picker = Some(crate::picker::Picker::open(crate::picker::Filter::All, true)),
+        "import" => app.picker = Some(galaxy_picker::Picker::open(galaxy_picker::Filter::All, true)),
         "open" => open(app),
         "save" => save(app, false),
         "save_as" => save(app, true),

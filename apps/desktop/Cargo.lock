@@ -308,15 +308,24 @@ dependencies = [
 
 [[package]]
 name = "galaxy-desktop"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "egui",
+ "galaxy-gfx",
  "galaxy-index-client",
  "galaxy_update",
  "serde",
  "serde_json",
  "windows",
  "windows-core",
+]
+
+[[package]]
+name = "galaxy-gfx"
+version = "1.0.0"
+dependencies = [
+ "egui",
+ "windows",
 ]
 
 [[package]]
@@ -329,7 +338,7 @@ dependencies = [
 
 [[package]]
 name = "galaxy_update"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "ed25519-dalek",
  "egui",

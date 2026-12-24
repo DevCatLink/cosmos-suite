@@ -16,7 +16,7 @@ use windows::core::{BOOL, HSTRING, w};
 use crate::cells::CellGrid;
 use crate::config::{Config, Kind, SuiteLook, WallMode, WidgetCfg};
 use crate::desk::{self, Monitor, Out};
-use crate::gfx::Device;
+use galaxy_gfx::{Device, Options};
 use crate::grid::{self, Grid, shell};
 use crate::jobs::{self, Update, Worker};
 use crate::perf::Perf;
@@ -26,6 +26,8 @@ use crate::textures::Textures;
 use crate::widgets::{self, Action, Data, media::Media};
 use crate::{KIND_HUB, KIND_SCREEN, KIND_SETTINGS, KIND_WALL, WM_CMD, cover, layer, power, safety, theme, util, wallpaper};
 
+/// Many small windows that redraw on input.
+const GRAPHICS: Options = Options { video: false, fast: false, low_latency: true };
 const WM_SHELLCHANGE: u32 = WM_APP + 4;
 const WM_REBUILD: u32 = WM_APP + 5;
 
@@ -197,7 +199,7 @@ fn watch_for(p: &std::path::Path, what: FILE_NOTIFY_CHANGE) -> Option<HANDLE> {
 
 impl App {
     pub fn new(hub: HWND, parent: Option<HWND>, started: Instant) -> Result<Self, String> {
-        let dev = Device::new().map_err(|e| format!("Direct3D: {e}"))?;
+        let dev = Device::new(GRAPHICS).map_err(|e| format!("Direct3D: {e}"))?;
         let look = SuiteLook::load().unwrap_or_default();
         theme::set_palette(look.palette_index());
         let mut cfg = Config::load();
@@ -260,7 +262,7 @@ impl App {
 
     /// The graphics driver was updated or reset: a new device, new windows, and every picture again.
     fn renew_device(&mut self) {
-        self.dev = match Device::new() {
+        self.dev = match Device::hardware(GRAPHICS) {
             Ok(d) => d,
             Err(e) => {
                 util::log(&format!("graphics device lost, no new one yet: {e}"));

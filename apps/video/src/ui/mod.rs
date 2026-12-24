@@ -248,9 +248,10 @@ pub fn sibling(stem: &str) -> Option<std::path::PathBuf> {
 
 /// Reveal a file: Cosmos Files when installed, else Explorer.
 pub fn reveal(path: &std::path::Path) {
+    use std::os::windows::process::CommandExt; // quotes around the whole argument, as `arg` sets them, make Explorer open Documents
     match sibling("GalaxyFiles") {
         Some(f) => { let _ = std::process::Command::new(f).arg("--select").arg(path).spawn(); }
-        None => { let _ = std::process::Command::new("explorer.exe").arg(format!("/select,{}", path.display())).spawn(); }
+        None => { let _ = std::process::Command::new("explorer.exe").raw_arg(format!("/select,\"{}\"", path.display())).spawn(); }
     }
 }
 

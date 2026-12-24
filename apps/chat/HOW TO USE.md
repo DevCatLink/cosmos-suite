@@ -145,6 +145,10 @@ Start it with `GalaxyChat.exe --perf`. Every second it adds a line to `%LOCALAPP
 
 `%LOCALAPPDATA%\GalaxyStudio\Chat\`: `state.json` (your accounts, tabs and settings) and `WebView2\` (each account's browser profile with its sign-in). `helper.json` (the writing helper's hotkey) and `models\` (the AI model, 4.2 GB) are there too. Settings > About > Data folder > **Open** takes you there.
 
+## What's new in 0.4.3
+
+- Opening Cosmos AI right after closing it works. Before, nothing could happen.
+
 ## What's new in 0.4.2
 - The Copilot key no longer opens Start together with the writing helper.
 

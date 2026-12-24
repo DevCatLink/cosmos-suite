@@ -4,11 +4,16 @@
 //! background job library.
 
 pub mod account;
+#[path = "../../../common/mail/html.rs"]
 pub mod html;
+#[path = "../../../common/mail/imap.rs"]
 pub mod imap;
+#[path = "../../../common/mail/mime.rs"]
 pub mod mime;
 pub mod net;
+#[path = "../../../common/mail/smtp.rs"]
 pub mod smtp;
 pub mod store;
 pub mod sync;
+#[path = "../../../common/mail/util.rs"]
 pub mod util;

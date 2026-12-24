@@ -82,9 +82,8 @@ pub fn beacon(on: bool) -> Result<(), String> {
     std::thread::spawn(|| {
         std::thread::sleep(Duration::from_secs(120));
         let mut g = PUBLISHER.lock().unwrap();
-        if g.as_ref().is_some_and(|(_, t)| t.elapsed() >= Duration::from_secs(119)) {
-            if let Some((p, _)) = g.take() { let _ = p.Stop(); }
-        }
+        if g.as_ref().is_some_and(|(_, t)| t.elapsed() >= Duration::from_secs(119))
+            && let Some((p, _)) = g.take() { let _ = p.Stop(); }
     });
     Ok(())
 }

@@ -789,11 +789,13 @@ dependencies = [
 
 [[package]]
 name = "galaxy-display"
-version = "0.2.10"
+version = "0.2.11"
 dependencies = [
  "egui",
  "egui-winit",
  "galaxy-display-proto",
+ "galaxy-gfx",
+ "galaxy-power",
  "galaxy_update",
  "qrcode",
  "rustls",
@@ -818,6 +820,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "galaxy-gfx"
+version = "1.0.0"
+dependencies = [
+ "egui",
+ "windows",
+]
+
+[[package]]
 name = "galaxy-link-proto"
 version = "0.1.0"
 dependencies = [
@@ -830,8 +840,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "galaxy-power"
+version = "1.0.0"
+dependencies = [
+ "windows",
+]
+
+[[package]]
 name = "galaxy_update"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "ed25519-dalek",
  "egui",

@@ -11,7 +11,6 @@ mod anim;
 mod app;
 mod keymap;
 mod perf;
-mod gl;
 mod instance;
 mod live;
 mod packs;
@@ -21,7 +20,6 @@ mod audio;
 mod autosave;
 mod edit;
 mod export;
-mod gfx;
 #[cfg(feature = "selftest")]
 mod bench;
 #[cfg(feature = "selftest")]
@@ -46,7 +44,7 @@ use winit::platform::windows::{IconExtWindows, WindowAttributesExtWindows};
 use windows::Win32::Foundation::HWND;
 
 use app::{App, Quality};
-use gfx::{Gfx, RenderTarget, painter::Painter};
+use galaxy_gfx::{Gfx, RenderTarget, painter::Painter};
 
 const PROGRAM_TEX: u64 = 1;
 /// Cosmos Suite app id (update channel entry, %LOCALAPPDATA%\GalaxyStudio\Updates\Video).
@@ -144,7 +142,8 @@ impl Runtime {
         let size = window.inner_size();
         perf::mark("window shown");
         let prepare::Graphics { device, painter, comp } = pre.graphics()?;
-        let gfx = Gfx::new(device, hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
+        let mut gfx = Gfx::with(device, hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
+        gfx.watch({ let w = window.clone(); move || w.request_redraw() });
         perf::mark("window surface");
         pre.media();
         let dec = media::decoder::DecoderPool::new(&gfx.device, &gfx.ctx);
@@ -448,21 +447,23 @@ impl Runtime {
         let was_scrubbing = app.scrubbing;
         app.scrubbing = false; // the timeline sets it again while a scrub gesture is active
         let raw = self.state.take_egui_input(&self.window);
-        let out = self.egui.run_ui(raw, |ui| ui::draw(ui, app));
+        let mut out = self.egui.run_ui(raw, |ui| ui::draw(ui, app));
         self.state.handle_platform_output(&self.window, out.platform_output);
         let ppp = out.pixels_per_point;
         if first { perf::mark("first layout"); }
         let prims = self.egui.tessellate(out.shapes, ppp);
-        if let Some(rtv) = self.gfx.backbuffer().cloned() {
-            self.painter.paint(&self.gfx.ctx, &rtv, self.gfx.size, ppp, &prims, &out.textures_delta);
+        let rtv = self.gfx.backbuffer();
+        self.painter.paint(&self.gfx.ctx, rtv.as_ref(), self.gfx.size, ppp, &prims, &mut out.textures_delta);
+        if rtv.is_some() {
             hang::at(hang::At::Present);
+            // an export doesn't wait for the screen's next picture: that time belongs to the encoder
             let wait = self.export.is_none();
             #[cfg(feature = "selftest")]
             let wait = wait || std::env::var("GX_VSYNC").is_ok_and(|v| v == "1");
-            self.gfx.present(wait);
+            self.gfx.present_when(wait);
             hang::at(hang::At::End);
         }
-        if self.gfx.lost.get() || simulated_reset() { self.driver_reset(); return; }
+        if self.gfx.lost() || simulated_reset() { self.driver_reset(); return; }
         let app = &mut self.app;
         // on battery Windows ends a request without the screen after a few minutes, and the export would stop
         let screen = app.playing || self.export.is_some() && !self.power.now.on_ac;
@@ -626,7 +627,7 @@ fn main() {
         if instance::forward(&args) { return; }
         if args.first().is_some_and(|a| a == "--live-action") { return; } // nothing running to act on
     }
-    gfx::shader_cache::init(media::cache_dir().with_file_name("shaders"));
+    galaxy_gfx::shader_cache::init(media::cache_dir().with_file_name("shaders"));
     let pre = prepare::begin();
     galaxy_update::app_start(APP_ID, env!("CARGO_PKG_VERSION"));
     perf::mark("updater");

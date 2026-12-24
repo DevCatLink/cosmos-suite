@@ -161,6 +161,14 @@ opening a message took. Ctrl+Shift+P shows a small live overlay.
 - Passwords and sign-ins: Windows Credential Manager → Windows Credentials → `GalaxyStudio.Mail/…`
 - Removing an account deletes its downloaded mail and saved sign-in from this laptop only.
 
+## What's new in 0.2.6
+
+- The window comes back by itself after a graphics driver update. Before, it could stay blank until something moved.
+- Opens faster from the second start on.
+- The window for attaching files shows folder lists correctly and no longer downloads online-only files just to show a preview.
+- The processor share in the settings is right on PCs that don't have exactly 8 cores.
+- Newer SQLite for the mail storage.
+
 ## What's new in 0.2.5
 Bug fixes only; nothing looks or works differently on purpose.
 - While you write, Delete, Enter, the arrow keys, Escape and Ctrl+A act on your text, not on your mails.

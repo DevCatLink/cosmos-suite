@@ -318,9 +318,8 @@ impl App {
         self.search_changed();
         self.list_limit = 2000;
         self.drawer = false;
-        if let Scope::Folder(id) = s {
-            if let Some(f) = self.folder(id).cloned() { self.engine.sync_folder(&f); }
-        }
+        if let Scope::Folder(id) = s
+            && let Some(f) = self.folder(id).cloned() { self.engine.sync_folder(&f); }
     }
 
     // ---------------------------------------------------------------- engine events
@@ -603,7 +602,7 @@ impl App {
         self.folders_dirty = true;
         if open_gone || self.open.as_ref().is_some_and(|o| self.row(&o.key).is_none()) {
             self.open = None;
-            if !self.narrow { if let Some(k) = next { self.open_row(&k); } }
+            if !self.narrow && let Some(k) = next { self.open_row(&k); }
         }
     }
 

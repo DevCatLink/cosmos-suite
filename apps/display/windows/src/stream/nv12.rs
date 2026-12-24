@@ -63,9 +63,9 @@ impl Nv12 {
                 }
                 tex.push(t);
             }
-            let vsb = crate::gfx::compile(HLSL, "vs", "vs_5_0")?;
-            let yb = crate::gfx::compile(HLSL, "ps_y", "ps_5_0")?;
-            let uvb = crate::gfx::compile(HLSL, "ps_uv", "ps_5_0")?;
+            let vsb = galaxy_gfx::compile(HLSL, "vs", "vs_5_0")?;
+            let yb = galaxy_gfx::compile(HLSL, "ps_y", "ps_5_0")?;
+            let uvb = galaxy_gfx::compile(HLSL, "ps_uv", "ps_5_0")?;
             let (mut vs, mut ps_y, mut ps_uv) = (None, None, None);
             device.CreateVertexShader(&vsb, None, Some(&mut vs)).map_err(e)?;
             device.CreatePixelShader(&yb, None, Some(&mut ps_y)).map_err(e)?;

@@ -246,6 +246,10 @@ A clean-up version: many bug fixes, nothing looks or works differently.
 - **Cosmos Files can be the default app for ZIP and RAR files** (Settings → General).
 - Takes in the newest shared updater, and no longer names one laptop model.
 
+## What's new in 0.6.1
+
+- The window comes back by itself after a graphics driver update. Before, it could stay blank until something moved.
+
 ## What's new in 0.6.0
 - **Rename several files at once**, with a name and number or find and replace, a preview, and one Undo for all of them.
 - **The size of a folder** in the preview pane.

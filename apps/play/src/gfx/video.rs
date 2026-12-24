@@ -13,7 +13,7 @@ use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::core::Interface;
 
-use super::compile;
+use galaxy_gfx::compile;
 
 const SHADER: &str = r#"
 cbuffer CB : register(b0) { float4 rect; float4 m0; float4 m1; float4 m2; float4 opt; };

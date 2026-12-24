@@ -385,7 +385,7 @@ pub fn result_actions(ui: &mut Ui, paths: &[PathBuf], nfiles: usize) {
         } else if accent_button(ui, &format!("{}  Show in Files", ic::FOLDER)).clicked() { shell::show_in_files(first); }
         more_menu(ui, |ui| {
             if ui.button(format!("{}  Show in Files", ic::FOLDER)).clicked() { shell::show_in_files(first); ui.close(); }
-            if let Some(m) = media { if ui.button(format!("{}  Open in Gallery", ic::PHOTO)).clicked() { shell::open_in_gallery(m); ui.close(); } }
+            if let Some(m) = media && ui.button(format!("{}  Open in Gallery", ic::PHOTO)).clicked() { shell::open_in_gallery(m); ui.close(); }
         });
         if nfiles > paths.len() { ui.label(muted(format!("{} of {nfiles} saved", paths.len()))); }
     });
@@ -535,9 +535,8 @@ fn fmt_time(ms: i64, all_day: bool) -> String {
 pub fn notif_body(ui: &mut Ui, n: &hub::PhoneNotif, icons: &mut HashMap<String, egui::TextureHandle>, reply: Option<&mut String>) {
     ui.horizontal(|ui| {
         let tex = n.icon.as_ref().and_then(|data| {
-            if !icons.contains_key(&n.key) {
-                if let Some(img) = png_image(data) { icons.insert(n.key.clone(), ui.ctx().load_texture(&n.key, img, egui::TextureOptions::LINEAR)); }
-            }
+            if !icons.contains_key(&n.key)
+                && let Some(img) = png_image(data) { icons.insert(n.key.clone(), ui.ctx().load_texture(&n.key, img, egui::TextureOptions::LINEAR)); }
             icons.get(&n.key).cloned()
         });
         match tex {
@@ -557,8 +556,8 @@ pub fn notif_body(ui: &mut Ui, n: &hub::PhoneNotif, icons: &mut HashMap<String, 
         });
     });
     let has_reply = n.actions.iter().any(|a| a.reply);
-    if has_reply {
-        if let Some(r) = reply {
+    if has_reply
+        && let Some(r) = reply {
             ui.horizontal(|ui| {
                 let resp = ui.add(egui::TextEdit::singleline(r).hint_text("Reply").desired_width(ui.available_width() - 50.0));
                 let send = icon_button(ui, ic::SEND, "Send reply").clicked() || (resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
@@ -568,7 +567,6 @@ pub fn notif_body(ui: &mut Ui, n: &hub::PhoneNotif, icons: &mut HashMap<String, 
                 }
             });
         }
-    }
     let plain: Vec<_> = n.actions.iter().filter(|a| !a.reply).collect();
     if !plain.is_empty() {
         ui.horizontal_wrapped(|ui| {
@@ -649,11 +647,10 @@ fn fw_add(v: &mut View) {
 
 /// "More": History, Settings and About (everything that isn't the daily job).
 fn more_page(ui: &mut Ui, v: &mut View, cardc: Color32, m: More) {
-    if m != More::Menu {
-        if ui.add(egui::Button::new(RichText::new(format!("{}  More", ic::BACK)).size(15.0)).fill(Color32::TRANSPARENT).min_size(vec2(0.0, 44.0))).clicked() {
+    if m != More::Menu
+        && ui.add(egui::Button::new(RichText::new(format!("{}  More", ic::BACK)).size(15.0)).fill(Color32::TRANSPARENT).min_size(vec2(0.0, 44.0))).clicked() {
             v.page = Page::More(More::Menu);
         }
-    }
     match m {
         More::Menu => {
             // list rows with their subtitle visible (it used to hide in a tooltip)

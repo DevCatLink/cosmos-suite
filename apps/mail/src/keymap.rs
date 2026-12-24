@@ -140,7 +140,8 @@ mod tests {
         let ctx = egui::Context::default();
         let events = keys.iter().map(|&(modifiers, key)| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }).collect();
         let mut r = (Vec::new(), 0);
-        let _ = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| r = (Keymap::defaults().triggered(ui.ctx(), typing), ui.input(|i| i.events.len())));
+        let mut out = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| r = (Keymap::defaults().triggered(ui.ctx(), typing), ui.input(|i| i.events.len())));
+        out.textures_delta.clear(); // egui insists that someone takes them
         r
     }
 

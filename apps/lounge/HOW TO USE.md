@@ -72,3 +72,13 @@ It **doesn't**: use Discord's servers itself, see your password or sign-in token
 ## If something is wrong
 
 Run `GalaxyLounge.exe --check`. It opens Discord's sign-in page in a hidden window with an empty profile and writes `check.json` and a picture to `%LOCALAPPDATA%\GalaxyStudio\Lounge\check`. Your real sign-in isn't touched. `--test-notification` shows a test notification.
+
+## What's new in 0.1.3
+
+- A page that stops answering for a moment is no longer loaded again at once. That could end a running call. Now it happens only after 30 seconds.
+- A crash that keeps coming back no longer reloads the page forever.
+- Long messages, and messages with unusual characters, get their notification too.
+- Opening Lounge right after closing it works, and a hanging window no longer blocks the next start.
+- If Windows is still busy after you sign in, the tray icon is added a little later. Before, it could be missing.
+- Clicking a download notification never opens files that can run something, such as `.iso`, `.chm` or `.msc`.
+- The settings fit on low screens with large scaling.

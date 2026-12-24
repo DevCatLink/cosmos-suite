@@ -1,4 +1,4 @@
-# Cosmos Studio 1.6.1
+# Cosmos Studio 1.6.2
 
 The video editor of the Cosmos Suite, this build is for laptops with an ARM processor (native ARM64; decode and
 export run on the graphics chip). Projects are `.galaxyvideo` files (old `.splice` projects still open).
@@ -229,6 +229,12 @@ Content packs (GL Transitions) and Updates.
 - Projects with uneven keyframe times open again, and if a project can't be opened, the app says what is wrong with it.
 - After an export the app tells you when an older video with the same name is still there, and when the graphics chip left out pictures.
 - Exports smaller than 4K may use more of the graphics chip at once.
+
+## What's new in 1.6.2
+
+- A transition that was only half saved is made again. Before, it could stay broken.
+- *Show in Explorer* works for folders with spaces in their names.
+- The window comes back by itself after a graphics driver update. Before, it could stay blank until something moved.
 
 ## What's new in 1.6.1
 

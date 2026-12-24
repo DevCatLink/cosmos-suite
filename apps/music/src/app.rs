@@ -184,7 +184,7 @@ const STALE: Duration = Duration::from_secs(300);
 impl App {
     pub fn new(hwnd: HWND, wake: Arc<dyn Fn() + Send + Sync>, perf: Option<crate::perf::Perf>) -> App {
         let mut s = Settings::load();
-        if s.client_id.is_empty() { if let Some(id) = sys::taskbar_client_id() { s.client_id = id; } }
+        if s.client_id.is_empty() && let Some(id) = sys::taskbar_client_id() { s.client_id = id; }
         let (backdrop, palette) = load_look();
         let api = Api::new(wake.clone());
         let mut lib: Library = if api.signed_in() { load_json(library_path()).unwrap_or_default() } else { Library::default() };
@@ -280,12 +280,11 @@ impl App {
             }
             _ => {}
         }
-        if let Some(src) = self.page_src() {
-            if let Some(l) = self.lists.get_mut(&src) {
+        if let Some(src) = self.page_src()
+            && let Some(l) = self.lists.get_mut(&src) {
                 // read again, but keep showing the old rows meanwhile
                 if l.error.is_some() || l.since.is_none_or(|t| t.elapsed() > STALE) { l.asked.clear(); l.error = None; l.since = Some(Instant::now()); }
             }
-        }
     }
 
     pub fn page_src(&self) -> Option<Src> {
@@ -394,7 +393,7 @@ impl App {
             n.playing = true;
             if let Some(s) = shuffle { n.shuffle = s; }
         });
-        if let Some(t) = &self.now.track { if !self.saved.contains_key(&t.uri) { self.api.check_saved(&t.uri); } }
+        if let Some(t) = &self.now.track && !self.saved.contains_key(&t.uri) { self.api.check_saved(&t.uri); }
         if let Some(d) = self.on.clone() {
             self.api.play(Some(&d.id), what, pos_ms, false);
             if let Some(s) = shuffle { self.api.shuffle(s, Some(&d.id)); }
@@ -468,7 +467,7 @@ impl App {
         use crate::nowbar::Cmd;
         match c {
             Cmd::Open => { if self.now.track.is_some() { self.now_open = true; self.api.queue(); } return true; }
-            Cmd::Like(on) => if let Some(t) = self.now.track.clone().filter(|t| !t.is_local()) { if self.saved.get(&t.uri) != Some(&on) { self.set_saved(&t.uri, on); } },
+            Cmd::Like(on) => if let Some(t) = self.now.track.clone().filter(|t| !t.is_local()) && self.saved.get(&t.uri) != Some(&on) { self.set_saved(&t.uri, on); },
             Cmd::Shuffle(on) => if self.connected() && self.now.shuffle != on { self.toggle_shuffle(); },
             Cmd::Repeat(r) => if self.connected() && self.now.repeat != r { self.set_repeat(r); },
             Cmd::Volume(v) => if self.volume().is_some() { self.set_volume(v); },
@@ -776,9 +775,8 @@ impl App {
                     }
                     Err(e) => { l.asked.remove(&(offset / n)); l.error = Some(e); }
                 }
-                if self.page_src().as_ref() == Some(&src) {
-                    if let (Some(t), Some(p)) = (self.open_started.take(), &mut self.perf) { p.opened(t.elapsed().as_secs_f32() * 1000.0); }
-                }
+                if self.page_src().as_ref() == Some(&src)
+                    && let (Some(t), Some(p)) = (self.open_started.take(), &mut self.perf) { p.opened(t.elapsed().as_secs_f32() * 1000.0); }
             }
             Ev::Found { token, more, result } => {
                 if token != self.token { return; }
@@ -797,7 +795,7 @@ impl App {
             Ev::Queue(v) => self.queue = v,
             Ev::Saved(v) => for (u, b) in v {
                 self.saved.insert(u.clone(), b);
-                if u.starts_with("spotify:track") { if let Some(l) = self.lists.get_mut(&Src::Liked) { l.since = None; } }
+                if u.starts_with("spotify:track") && let Some(l) = self.lists.get_mut(&Src::Liked) { l.since = None; }
             },
             Ev::Failed { text, play } => {
                 self.toast(text);

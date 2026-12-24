@@ -9,7 +9,7 @@ use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct3D::D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP;
 use windows::Win32::Graphics::Direct3D11::*;
 
-use crate::gfx::{RenderTarget, compile_cached};
+use galaxy_gfx::{RenderTarget, compile_named};
 use crate::media::decoder::{Around, DecoderPool};
 use crate::media::{Library, MediaKind};
 use crate::model::*;
@@ -67,7 +67,7 @@ pub struct Compositor {
     vs_gl: ID3D11VertexShader,
     gl_cb: ID3D11Buffer,
     /// Compiled GL transitions (None = failed to convert/compile).
-    gl_ps: std::collections::HashMap<String, Option<(ID3D11PixelShader, crate::gl::Meta)>>,
+    gl_ps: std::collections::HashMap<String, Option<(ID3D11PixelShader, galaxy_transitions::Meta)>>,
     gl_gen: u32,
     pub layers_drawn: usize,
     /// The part of the target the current clip can touch (None: all of it). A small clip then costs little, whatever
@@ -88,7 +88,7 @@ fn fx_index(k: FxKind) -> f32 {
 
 impl Compositor {
     pub fn new(device: &ID3D11Device, ctx: &ID3D11DeviceContext) -> Result<Self, String> {
-        let b = |e: &str, t: &str| compile_cached("frame", SHADERS, e, t);
+        let b = |e: &str, t: &str| compile_named("frame", SHADERS, e, t);
         let (vf, vq, ps, pc, pf) = (b("vs_full", "vs_4_0")?, b("vs_quad", "vs_4_0")?, b("ps_src", "ps_4_0")?, b("ps_comp", "ps_4_0")?, b("ps_fx", "ps_4_0")?);
         unsafe {
             let e = |r: windows::core::Result<()>| r.map_err(|e| e.to_string());
@@ -120,7 +120,7 @@ impl Compositor {
             let mut blend_premul = None;
             e(device.CreateBlendState(&bl, Some(&mut blend_premul)))?;
             // GL Transitions vertex shader: uv origin bottom-left (GLSL convention) at LOC0
-            let vg = compile_cached("gl", GL_VS, "vs", "vs_5_0")?;
+            let vg = compile_named("gl", GL_VS, "vs", "vs_5_0")?;
             let mut vs_gl = None;
             e(device.CreateVertexShader(&vg, None, Some(&mut vs_gl)))?;
             let gd = D3D11_BUFFER_DESC { ByteWidth: GL_CB_SIZE as u32, Usage: D3D11_USAGE_DYNAMIC,
@@ -495,10 +495,10 @@ impl Compositor {
 
     /// Run GL Transition `name` with tmp[from] / tmp[to] into tmp[dst]. False if unavailable.
     fn gl_pass(&mut self, name: &str, from: usize, to: usize, dst: usize, progress: f32, ratio: f32) -> bool {
-        let generation = crate::gl::generation();
+        let generation = galaxy_transitions::generation();
         if self.gl_gen != generation { self.gl_gen = generation; self.gl_ps.clear(); }
         if !self.gl_ps.contains_key(name) {
-            let ps = crate::gl::get(name).and_then(|e| match crate::gl::bytecode(&e) {
+            let ps = galaxy_transitions::get(name).and_then(|e| match galaxy_transitions::bytecode(&e) {
                 Ok(bc) => {
                     let mut ps = None;
                     unsafe { self.device.CreatePixelShader(&bc, None, Some(&mut ps)).ok()?; }
@@ -510,7 +510,7 @@ impl Compositor {
         }
         let Some(Some((ps, meta))) = self.gl_ps.get(name) else { return false };
         let (Some(fs), Some(ts), Some(dr)) = (self.tmp[from].srv.clone(), self.tmp[to].srv.clone(), self.tmp[dst].rtv.clone()) else { return false };
-        let bytes = crate::gl::uniforms(meta, progress.clamp(0.0, 1.0), ratio);
+        let bytes = galaxy_transitions::uniforms(meta, progress.clamp(0.0, 1.0), ratio);
         unsafe {
             let mut m = D3D11_MAPPED_SUBRESOURCE::default();
             if self.ctx.Map(&self.gl_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut m)).is_ok() {

@@ -160,7 +160,7 @@ impl Encoder {
         let mut out = vec![];
         let sample = self.input_sample(ctx, tex, time)?;
         unsafe {
-            if key { if let Some(c) = &self.codec { let _ = codec_set(c, &CODECAPI_AVEncVideoForceKeyFrame, &Variant::u32(1)); } }
+            if key && let Some(c) = &self.codec { let _ = codec_set(c, &CODECAPI_AVEncVideoForceKeyFrame, &Variant::u32(1)); }
             if self.events.is_some() {
                 // async: wait (briefly) until the encoder asks for input
                 let t = Instant::now();
@@ -216,7 +216,7 @@ impl Encoder {
         unsafe {
             let buf = if self.gpu {
                 let b = MFCreateDXGISurfaceBuffer(&ID3D11Texture2D::IID, tex, 0, false).map_err(hr)?;
-                if let Ok(b2) = b.cast::<IMF2DBuffer>() { if let Ok(n) = b2.GetContiguousLength() { let _ = b.SetCurrentLength(n); } }
+                if let Ok(b2) = b.cast::<IMF2DBuffer>() && let Ok(n) = b2.GetContiguousLength() { let _ = b.SetCurrentLength(n); }
                 b
             } else {
                 // CPU path: copy the NV12 surface out (slower, only when the encoder isn't GPU-aware)
@@ -292,7 +292,7 @@ impl Drop for Encoder {
         unsafe {
             let _ = self.mft.ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
             let _ = self.mft.ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
-            if let Some(ev) = &self.events { if let Ok(s) = ev.cast::<IMFShutdown>() { let _ = s.Shutdown(); } }
+            if let Some(ev) = &self.events && let Ok(s) = ev.cast::<IMFShutdown>() { let _ = s.Shutdown(); }
         }
     }
 }

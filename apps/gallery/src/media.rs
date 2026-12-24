@@ -14,7 +14,7 @@ use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::core::{BSTR, GUID, HSTRING, Interface, Result, implement};
 
-use crate::picker::wic::Bitmap;
+use galaxy_picker::wic::Bitmap;
 
 // ---------------------------------------------------------------- player
 

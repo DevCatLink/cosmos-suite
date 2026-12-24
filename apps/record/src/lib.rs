@@ -10,7 +10,6 @@
 mod app;
 mod clip;
 mod config;
-mod gfx;
 mod glass;
 mod hooks;
 mod host;
@@ -22,8 +21,12 @@ mod rec;
 mod shell;
 mod shot;
 mod studio;
+mod surface;
 mod sys;
 mod tray;
 mod ui;
+
+/// What Record needs from the graphics device it draws its windows with.
+const GRAPHICS: galaxy_gfx::Options = galaxy_gfx::Options { video: false, fast: false, low_latency: true };
 
 pub use host::{HostHooks, Phase, RecordHandle, RecordState, TargetMode, ToastInfo, standalone_main, start};

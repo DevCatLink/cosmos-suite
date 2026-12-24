@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct3D11::{ID3D11ShaderResourceView, ID3D11Texture2D};
 use windows::Win32::Graphics::Dwm::*;
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Media::MediaFoundation::{MF_VERSION, MFSTARTUP_FULL, MFStartup};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
@@ -35,10 +36,11 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, PCWSTR, w};
 
 use config::{Config, Hotkey, SuiteLook, TargetMode};
-use gfx::{Device, surface::Surface};
+use galaxy_gfx::Device;
+use crate::surface::Surface;
 use imaging::Bgra;
 use crate::rec::{self, Event, Recorder, Target};
-use crate::{clip, config, gfx, hooks, imaging, live, perf, shell, shot, sys, tray, ui};
+use crate::{clip, config, hooks, imaging, live, perf, shell, shot, sys, tray, ui};
 use crate::host::{Host, HostCmd, Phase as PubPhase, ToastInfo};
 use ui::card::{self, Card};
 use ui::picker::{Pick, Picker, Purpose};
@@ -273,10 +275,10 @@ impl App {
     /// open window a new one.
     fn check_device(&mut self) {
         if !self.dev.as_ref().is_some_and(|d| d.lost()) { return; }
-        let Ok(dev) = Device::new() else { return };
+        let Ok(dev) = Device::hardware(crate::GRAPHICS) else { return };
         self.user_tex.clear();
         if let Some((_, _, img, ..)) = &self.picker
-            && let Some(v) = gfx::texture_from_bgra(&dev, img.w, img.h, &img.px) { self.user_tex.insert(ui::picker::SCREEN_TEXTURE, v); }
+            && let Some(v) = dev.texture(img.w, img.h, DXGI_FORMAT_B8G8R8A8_UNORM, &img.px) { self.user_tex.insert(ui::picker::SCREEN_TEXTURE, v); }
         if let Some((_, Card::Saved(s))) = &mut self.card { s.thumb = None; }
         if let Some((_, have)) = &mut self.bubble { *have = false; }
         for w in self.windows_mut() { let _ = w.surf.renew(&dev); }
@@ -286,7 +288,8 @@ impl App {
     fn warm(&mut self) {
         self.check_device();
         if self.dev.is_none() {
-            match Device::new() {
+            galaxy_gfx::shader_cache::init(crate::config::dir().join("shaders"));
+            match Device::new(crate::GRAPHICS) {
                 Ok(d) => {
                     self.dev = Some(d);
                 }
@@ -348,8 +351,9 @@ impl App {
         else if has("--screenshot") { self.screenshot(mode.unwrap_or(TargetMode::Screen)); }
         else if has("--save-replay") { self.save_replay(); }
         else if has("--settings") { self.open_settings(); }
+        else if has("--small") { config::set_last_mode(false); self.show_pill(); }
         else if has("--background") || (has("--perf") && !forwarded) {}
-        else { self.show_pill(); }
+        else { self.open_last(); }
     }
 
     fn enable_perf(&mut self) {
@@ -428,7 +432,7 @@ impl App {
             HostCmd::Pause(b) => { if self.phase == Phase::Recording { self.pill_cmd(pill::Cmd::Pause(b)); } }
             HostCmd::Screenshot(m) => self.screenshot(m),
             HostCmd::SaveReplay => self.save_replay(),
-            HostCmd::Toolbar => self.show_pill(),
+            HostCmd::Toolbar => self.open_last(),
             HostCmd::Settings => self.open_settings(),
             HostCmd::Args(a) => self.handle_args(a, true),
             HostCmd::Quit => self.menu_command(MENU_EXIT),
@@ -452,6 +456,13 @@ impl App {
         let (x, y) = self.cfg.pill_pos.filter(|&(x, y)| x >= mr.left - pw / 2 && x < mr.right - 40 && y >= mr.top && y < mr.bottom - 40)
             .unwrap_or((wa.left + ((wa.right - wa.left) - pw) / 2, wa.top));
         RECT { left: x, top: y, right: x + pw, bottom: y + ph }
+    }
+
+    /// The recorder was opened: the toolbar or the big window, whichever was used last. While the
+    /// small one records, its toolbar is what is wanted.
+    fn open_last(&mut self) {
+        if self.phase == Phase::Idle && self.pill.is_none() && config::big_was_last() && crate::studio::open() { return; }
+        self.show_pill();
     }
 
     fn show_pill(&mut self) {
@@ -492,7 +503,7 @@ impl App {
     fn pill_cmd(&mut self, c: pill::Cmd) {
         use pill::Cmd as C;
         match c {
-            C::Studio => { self.close_pill(); crate::studio::open(); }
+            C::Studio => { self.close_pill(); let _ = crate::studio::open(); }
             C::Record => self.start_recording(Some(self.ps.target)),
             C::Stop => self.stop_recording(),
             C::Pause(b) => {
@@ -884,7 +895,7 @@ impl App {
             self.notify("Cosmos Record", "Could not capture the screen.");
             return;
         };
-        let Some(srv) = self.dev.as_ref().and_then(|d| gfx::texture_from_bgra(d, shot.img.w, shot.img.h, &shot.img.px)) else { return };
+        let Some(srv) = self.dev.as_ref().and_then(|d| d.texture(shot.img.w, shot.img.h, DXGI_FORMAT_B8G8R8A8_UNORM, &shot.img.px)) else { return };
         self.user_tex.insert(ui::picker::SCREEN_TEXTURE, srv);
         let Some(w) = self.popup(rect, true, false, false) else {
             self.user_tex.remove(&ui::picker::SCREEN_TEXTURE);
@@ -953,7 +964,7 @@ impl App {
         self.warm();
         self.user_tex.remove(&card::THUMB_TEXTURE);
         if let (Some(t), Some(dev)) = (thumb, self.dev.as_ref())
-            && let Some(v) = gfx::texture_from_bgra(dev, t.w, t.h, &t.px) { self.user_tex.insert(card::THUMB_TEXTURE, v); }
+            && let Some(v) = dev.texture(t.w, t.h, DXGI_FORMAT_B8G8R8A8_UNORM, &t.px) { self.user_tex.insert(card::THUMB_TEXTURE, v); }
         // hosted: just above the taskbar's corner; else the work area's bottom right (the card window
         // has its own 12 pt shadow margin)
         let (right, bottom) = self.host.anchor().unwrap_or_else(|| {
@@ -1416,7 +1427,7 @@ impl App {
             }
             MENU_FOLDER => { let d = sys::videos_dir(); let _ = std::fs::create_dir_all(&d); sys::open(&d); }
             MENU_SETTINGS => self.open_settings(),
-            MENU_STUDIO => crate::studio::open(),
+            MENU_STUDIO => { let _ = crate::studio::open(); }
             MENU_EXIT => unsafe {
                 if let Some(r) = self.rec.take() { r.stop(); }
                 self.replay = None;
@@ -1508,7 +1519,7 @@ impl App {
                     unsafe { let _ = KillTimer(Some(self.main), TIMER_TRAY); }
                     match self.phase {
                         Phase::Recording | Phase::Countdown => self.stop_recording(),
-                        _ => if self.pill.is_some() { self.close_pill(); } else { self.show_pill(); },
+                        _ => if self.pill.is_some() { self.close_pill(); } else { self.open_last(); },
                     }
                 }
                 TIMER_POWER => self.power_tick(),

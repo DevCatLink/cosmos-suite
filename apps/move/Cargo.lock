@@ -736,11 +736,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "galaxy-gfx"
+version = "1.0.0"
+dependencies = [
+ "egui",
+ "windows",
+]
+
+[[package]]
 name = "galaxy-move"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "egui",
  "egui-winit",
+ "galaxy-gfx",
  "if-addrs",
  "ring",
  "serde",

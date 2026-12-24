@@ -839,6 +839,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "galaxy-gfx"
+version = "1.0.0"
+dependencies = [
+ "egui",
+ "windows",
+]
+
+[[package]]
+name = "galaxy-transitions"
+version = "1.0.0"
+dependencies = [
+ "galaxy-gfx",
+ "naga",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "galaxy-window-state"
 version = "1.0.1"
 dependencies = [
@@ -849,7 +867,7 @@ dependencies = [
 
 [[package]]
 name = "galaxy_update"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "ed25519-dalek",
  "egui",
@@ -2329,16 +2347,17 @@ dependencies = [
 
 [[package]]
 name = "splice-rs"
-version = "1.6.1"
+version = "1.6.2"
 dependencies = [
  "egui",
  "egui-winit",
  "egui_dock",
  "flate2",
+ "galaxy-gfx",
+ "galaxy-transitions",
  "galaxy-window-state",
  "galaxy_update",
  "memmap2",
- "naga",
  "serde",
  "serde_json",
  "tar",

@@ -58,4 +58,5 @@ fn start_record(bar: HWND) {
 - **The big window** (0.3.0) is a process of its own: `GalaxyRecord.exe --studio`, opened from the toolbar's button, which looks for
   GalaxyRecord.exe next to the host as for the engine. It publishes `live\RecordStudio.json` with app "Record", ids that start with `studio-`, and `mode`
   `recording`, `streaming` or `both`; no pause while only streaming, no `pen`. Its actions go through `GalaxyRecord.exe --live-action`
-  like the others. While it is open, the record shortcut works there. New dependencies: rustls (ring) and webpki-roots.
+  like the others. `show_toolbar()` opens the big window instead of the toolbar when that was used last (`Record\mode`), unless the
+  small recorder is busy; its "Small recorder" button runs `GalaxyRecord.exe --small`. While it is open, the record shortcut works there. New dependencies: rustls (ring) and webpki-roots.

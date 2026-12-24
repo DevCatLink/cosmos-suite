@@ -7,7 +7,7 @@
 use std::io::Write;
 use std::time::Instant;
 
-use crate::picker::index;
+use galaxy_picker::index;
 
 pub struct Perf {
     file: std::fs::File,

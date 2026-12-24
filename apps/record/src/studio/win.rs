@@ -28,9 +28,10 @@ use super::model::{Kind, Scene, Studio, first_rect};
 use super::rtmp::Phase;
 use super::ui::{self, Act, Lists, View};
 use super::{find, secret};
-use crate::gfx::{Device, surface::Surface};
+use galaxy_gfx::Device;
+use crate::surface::Surface;
 use crate::live::{Live, Look, Mode, Who};
-use crate::{shell, sys};
+use crate::{config, shell, sys};
 
 const CLASS: PCWSTR = w!("GalaxyStudio.Record.Studio");
 const WM_ENGINE: u32 = WM_APP + 1;
@@ -73,8 +74,14 @@ fn running() -> Option<HWND> { unsafe { FindWindowW(CLASS, PCWSTR::null()) }.ok(
 
 // ---------- called from the small recorder and the command line ----------
 
-/// Start the big window (or bring it to the front).
-pub fn open() { if let Some(exe) = crate::rec::client::engine_exe() { sys::launch(&exe, "--studio"); } }
+/// Start the big window (or bring it to the front). False when that isn't possible.
+pub fn open() -> bool { crate::rec::client::engine_exe().is_some_and(|exe| sys::launch(&exe, "--studio")) }
+
+/// Back to the small recorder, wherever its controls run. False when it can't be started.
+fn open_small() -> bool {
+    config::set_last_mode(false);
+    crate::rec::client::engine_exe().is_some_and(|exe| sys::launch(&exe, "--small"))
+}
 
 /// The recording shortcut: true when the big window is open and took it.
 pub fn toggle_recording() -> bool { running().is_some_and(|h| unsafe { PostMessageW(Some(h), WM_TOGGLE, WPARAM(0), LPARAM(0)) }.is_ok()) }
@@ -92,18 +99,21 @@ pub fn live_action(id: &str, action: &str) {
 
 pub fn main() {
     unsafe {
-        let mutex = CreateMutexW(None, false, w!("Local\\GalaxyStudio.Record.Studio"));
-        if GetLastError() == ERROR_ALREADY_EXISTS {
-            for _ in 0..60 {
-                if let Some(h) = running() {
-                    if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); }
-                    let _ = SetForegroundWindow(h);
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(50));
+        // up to 3 s: the open window may still be starting, or just be closing (then we take over)
+        let mut mutex = None;
+        for _ in 0..60 {
+            let m = CreateMutexW(None, false, w!("Local\\GalaxyStudio.Record.Studio"));
+            if GetLastError() != ERROR_ALREADY_EXISTS { mutex = Some(m); break; }
+            if let Ok(m) = m { let _ = CloseHandle(m); }
+            if let Some(h) = running() {
+                if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); }
+                let _ = SetForegroundWindow(h);
+                config::set_last_mode(true);
+                return;
             }
-            return;
+            std::thread::sleep(Duration::from_millis(50));
         }
+        let Some(mutex) = mutex else { return };
         let _ = shell::SetCurrentProcessExplicitAppUserModelID(w!("GalaxyStudio.Record"));
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let _ = MFStartup(MF_VERSION, MFSTARTUP_FULL);
@@ -114,6 +124,7 @@ pub fn main() {
             let t: Vec<u16> = format!("Cosmos Record could not open the big window.\n{e}").encode_utf16().chain([0]).collect();
             MessageBoxW(None, PCWSTR(t.as_ptr()), w!("Cosmos Record"), MB_ICONERROR);
         } else {
+            config::set_last_mode(true);
             pump();
         }
         let _ = MFShutdown();
@@ -131,7 +142,8 @@ fn create() -> Result<(), String> {
             hbrBackground: HBRUSH(GetStockObject(BLACK_BRUSH).0), lpszClassName: CLASS, ..Default::default()
         };
         RegisterClassExW(&wc);
-        let dev = Device::new().map_err(text)?;
+        galaxy_gfx::shader_cache::init(crate::config::dir().join("shaders"));
+        let dev = Device::new(crate::GRAPHICS).map_err(text)?;
         let displays = find::displays();
         let main = displays.iter().find(|d| d.main).or(displays.first());
         let (tier, tall) = (chip(&dev.dxgi).1, main.is_some_and(|d| d.h >= 1440));
@@ -209,6 +221,10 @@ fn outside(a: Act) {
         Act::PickImage => None,
         Act::ReplaceImage(id) => Some(id),
         Act::Fullscreen => { fullscreen(hwnd); return; }
+        Act::Small => {
+            if open_small() { unsafe { let _ = DestroyWindow(hwnd); } } else { with(|w| w.trouble("The small recorder could not be started.")); }
+            return;
+        }
         Act::Close => { unsafe { let _ = DestroyWindow(hwnd); } return; }
         _ => return,
     };
@@ -283,7 +299,7 @@ impl Win {
     /// The graphics driver restarted: this window needs a new device too, not only the engine.
     fn check_device(&mut self) {
         if !self.dev.lost() { return; }
-        let Ok(dev) = Device::new() else { return };
+        let Ok(dev) = Device::hardware(crate::GRAPHICS) else { return };
         if self.surf.renew(&dev).is_err() { return; }
         self.dev = dev;
         self.tex.clear();

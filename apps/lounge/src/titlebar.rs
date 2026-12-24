@@ -10,6 +10,7 @@ use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
 use windows::core::w;
 use windows_numerics::Vector2;
 
+pub use crate::draw::{col, format as text_format, text_width, wtext};
 use crate::theme::*;
 
 pub const TITLE_H: f32 = 40.0;
@@ -79,33 +80,6 @@ pub struct Renderer {
     fmt_center: IDWriteTextFormat,
     title_w: f32,
     dpi: f32,
-}
-
-pub fn col(c: u32, a: f32) -> D2D1_COLOR_F {
-    D2D1_COLOR_F { r: ((c >> 16) & 255) as f32 / 255.0, g: ((c >> 8) & 255) as f32 / 255.0, b: (c & 255) as f32 / 255.0, a }
-}
-
-pub fn wtext(s: &str) -> Vec<u16> { s.encode_utf16().collect() }
-
-pub fn text_format(dw: &IDWriteFactory, family: windows::core::PCWSTR, weight: DWRITE_FONT_WEIGHT, size: f32, align: DWRITE_TEXT_ALIGNMENT) -> windows::core::Result<IDWriteTextFormat> {
-    unsafe {
-        let f = dw.CreateTextFormat(family, None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!("en-us"))?;
-        f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
-        f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
-        f.SetTextAlignment(align)?;
-        let sign = dw.CreateEllipsisTrimmingSign(&f)?;
-        f.SetTrimming(&DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, delimiter: 0, delimiterCount: 0 }, &sign)?;
-        Ok(f)
-    }
-}
-
-pub fn text_width(dw: &IDWriteFactory, f: &IDWriteTextFormat, s: &str) -> f32 {
-    if s.is_empty() { return 0.0; }
-    unsafe {
-        let Ok(l) = dw.CreateTextLayout(&wtext(s), f, 4000.0, 40.0) else { return s.chars().count() as f32 * 7.5 };
-        let mut m = DWRITE_TEXT_METRICS::default();
-        if l.GetMetrics(&mut m).is_ok() { m.widthIncludingTrailingWhitespace } else { s.chars().count() as f32 * 7.5 }
-    }
 }
 
 /// The app icon as vectors (a cyan squircle with a white headset), so it is crisp at every scale
@@ -182,10 +156,17 @@ impl Renderer {
         Ok(())
     }
 
-    /// Paints the client area (the webview child is clipped out by WS_CLIPCHILDREN).
+    /// Paints the client area (the webview child is clipped out by WS_CLIPCHILDREN). If the graphics
+    /// device was lost (driver update, standby), it is painted once more with a new target.
     pub fn paint(&mut self, hwnd: HWND, v: &View) -> windows::core::Result<()> {
+        if !self.try_paint(hwnd, v)? { self.try_paint(hwnd, v)?; }
+        Ok(())
+    }
+
+    /// False: the render target is gone, nothing was painted.
+    fn try_paint(&mut self, hwnd: HWND, v: &View) -> windows::core::Result<bool> {
         self.ensure_target(hwnd)?;
-        let (Some(rt), Some(b)) = (self.rt.clone(), self.brush.clone()) else { return Ok(()) };
+        let (Some(rt), Some(b)) = (self.rt.clone(), self.brush.clone()) else { return Ok(true) };
         let p = PAL;
         unsafe {
             rt.BeginDraw();
@@ -255,9 +236,9 @@ impl Renderer {
             if let Some(msg) = v.skeleton {
                 self.skeleton(&rt, &b, size, if v.title_bar { TITLE_H } else { 0.0 }, msg);
             }
-            if rt.EndDraw(None, None).is_err() { self.rt = None; self.brush = None; }
+            if rt.EndDraw(None, None).is_err() { self.rt = None; self.brush = None; return Ok(false); }
         }
-        Ok(())
+        Ok(true)
     }
 
     /// A calm stand-in for Discord's panes (channels on the left) while the page loads. Static:

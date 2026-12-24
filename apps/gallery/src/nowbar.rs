@@ -15,7 +15,7 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::System::WinRT::ISystemMediaTransportControlsInterop;
 use windows::core::{HSTRING, Result, factory, h};
 
-use crate::picker::index::Kind;
+use galaxy_picker::index::Kind;
 use crate::work::{ThumbJob, Wake};
 
 /// What was pressed in the Now Bar.

@@ -7,12 +7,18 @@
 mod app;
 mod check;
 mod config;
+#[path = "../../common/webview/draw.rs"]
+mod draw;
 mod events;
 mod look;
+#[path = "../../common/webview/menu.rs"]
+#[allow(dead_code)] // no account rows here
 mod menu;
 mod notify;
 mod perf;
 mod policy;
+#[path = "../../common/webview/recover.rs"]
+mod recover;
 mod sheet;
 mod theme;
 mod titlebar;
@@ -172,8 +178,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             WM_ERASEBKGND => LRESULT(1),
             WM_NCACTIVATE if menu::is_open() && wp.0 == 0 => DefWindowProcW(hwnd, msg, WPARAM(1), lp),
             WM_SIZE => {
-                let minimized = wp.0 as u32 == SIZE_MINIMIZED;
-                if with_app(|a| a.on_size(minimized)).is_none() { post(Ev::Layout); }
+                if with_app(|a| a.on_size()).is_none() { post(Ev::Layout); }
                 LRESULT(0)
             }
             WM_MOVE => { with_app(|a| a.on_move()); LRESULT(0) }
@@ -233,7 +238,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 LRESULT(1)
             }
             WM_CLOSE => {
-                if with_app(|a| a.close_request()).is_none() { post(Ev::Cmd(events::Cmd::Quit)); }
+                if with_app(|a| a.close_request()).is_none() { post(Ev::Close); }
                 LRESULT(0)
             }
             WM_QUERYENDSESSION => LRESULT(1),
@@ -248,25 +253,34 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
     }
 }
 
-/// If Cosmos Lounge is already running (maybe hidden in the tray), hand it our arguments.
+/// If Cosmos Lounge is already running (maybe hidden in the tray), hand it our arguments. False: we are
+/// the only one, go on starting.
 fn forward_to_running(args: &[String]) -> bool {
     unsafe {
-        let _ = CreateMutexW(None, false, w!("GalaxyStudio.Lounge.SingleInstance"));
-        if GetLastError() != ERROR_ALREADY_EXISTS { return false; }
-        let mut hwnd = FindWindowW(CLASS, None).ok();
+        // up to 3 s: the other one may still be starting (no window yet) or just quitting (then we take over)
         for _ in 0..30 {
-            if hwnd.is_some() { break; }
-            std::thread::sleep(std::time::Duration::from_millis(100)); // first instance still starting
-            hwnd = FindWindowW(CLASS, None).ok();
+            let mutex = CreateMutexW(None, false, w!("GalaxyStudio.Lounge.SingleInstance"));
+            if GetLastError() != ERROR_ALREADY_EXISTS { return false; } // ours: held until the process ends
+            if let Ok(m) = mutex { let _ = CloseHandle(m); }
+            if let Ok(hwnd) = FindWindowW(CLASS, None) {
+                send_args(hwnd, args);
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        let Some(hwnd) = hwnd else { return true };
+        true
+    }
+}
+
+fn send_args(hwnd: HWND, args: &[String]) {
+    unsafe {
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
         let _ = AllowSetForegroundWindow(pid); // so it may come to the front (toast clicks give us that right)
         let payload: Vec<u16> = args.join("\n").encode_utf16().collect();
         let cds = COPYDATASTRUCT { dwData: COPYDATA_ARGS, cbData: (payload.len() * 2) as u32, lpData: payload.as_ptr() as _ };
-        SendMessageW(hwnd, WM_COPYDATA, Some(WPARAM(0)), Some(LPARAM(&cds as *const _ as isize)));
-        true
+        // with a time limit: if the running one hangs, this process must not stay behind too
+        SendMessageTimeoutW(hwnd, WM_COPYDATA, WPARAM(0), LPARAM(&cds as *const _ as isize), SMTO_ABORTIFHUNG, 5000, None);
     }
 }
 

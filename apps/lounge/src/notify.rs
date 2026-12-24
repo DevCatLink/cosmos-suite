@@ -100,8 +100,17 @@ fn ensure_start_menu_shortcut() {
 
 // ---------------------------------------------------------------- toasts
 
+/// Also drops characters XML doesn't allow (control characters in a message): one of them would make
+/// Windows refuse the whole notification.
 fn xml_escape(s: &str) -> String {
+    let s: String = s.chars().filter(|&c| matches!(c, '\t' | '\n' | '\r') || (c >= ' ' && !matches!(c, '\u{FFFE}' | '\u{FFFF}'))).collect();
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&apos;")
+}
+
+/// Windows refuses a notification over 5 KB, and shows only a few lines anyway.
+fn shorten(s: &str, max: usize) -> String {
+    if s.chars().count() <= max { return s.to_owned(); }
+    s.chars().take(max - 1).chain(['…']).collect()
 }
 
 /// Toast clicks come back as `galaxylounge:<verb>?s=<session>&id=<n>` (a second launch that forwards
@@ -145,9 +154,9 @@ pub fn show_message(session: &str, id: u64, title: &str, body: &str, silent: boo
     let launch = xml_escape(&action_url("notif", session, id));
     let audio = if silent { "<audio silent=\"true\"/>" } else { "<audio src=\"ms-winsoundevent:Notification.IM\"/>" };
     let title = if title.trim().is_empty() { "Discord" } else { title };
-    let body = if body.is_empty() { String::new() } else { format!("<text>{}</text>", xml_escape(body)) };
+    let body = if body.is_empty() { String::new() } else { format!("<text>{}</text>", xml_escape(&shorten(body, 400))) };
     let xml = format!("<toast launch=\"{launch}\" activationType=\"protocol\"><visual><binding template=\"ToastGeneric\"><text>{}</text>{body}</binding></visual>{audio}</toast>",
-        xml_escape(title));
+        xml_escape(&shorten(title, 100)));
     show(&xml, &format!("m{id}"), "msg")
 }
 
@@ -205,6 +214,8 @@ impl Tray {
 
     /// Explorer restarted ("TaskbarCreated"): the icon is gone and must be added again.
     pub fn forget(&mut self) { self.added = false; }
+
+    pub fn added(&self) -> bool { self.added }
 
     /// Show/update the tray icon (or remove it when `show` is false). The icon carries a dot while
     /// there are unread mentions; the tooltip says how many.
@@ -393,6 +404,12 @@ fn badge_icon(n: u32) -> HICON {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn toast_text() {
+        assert_eq!(xml_escape("a\u{0}b\u{B}<&\n\"é😀"), "ab&lt;&amp;\n&quot;é😀");
+        assert_eq!(shorten("äöü", 3), "äöü");
+        assert_eq!(shorten("äöüß", 3), "äö…");
+    }
     #[test]
     fn actions() {
         let u = action_url("notif", "ab12", 7);

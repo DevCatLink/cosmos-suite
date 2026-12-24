@@ -27,7 +27,8 @@ pub enum Ev {
     NotifClosed(u64),
     Downloaded(String),
     DownloadFailed(String),
-    RendererGone,
+    /// The page's process crashed, or (`hung`) it is there but doesn't answer.
+    RendererGone { hung: bool },
     BrowserGone,
     /// Opening a link outside: shows a short hint in the title bar.
     Hint(String),
@@ -44,8 +45,10 @@ pub enum Ev {
     Menu(u32),
     Sheet(crate::sheet::Act),
     SheetClosed,
-    /// The WebView2 profile was cleared (log out).
-    Cleared,
+    /// The window's close button, when the App was busy at that moment.
+    Close,
+    /// The WebView2 profile was cleared (log out). `false` = that failed.
+    Cleared(bool),
     WindowActive(bool),
     Layout,
     FocusPage,

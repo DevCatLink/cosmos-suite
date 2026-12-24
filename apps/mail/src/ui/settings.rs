@@ -123,7 +123,7 @@ fn more(ui: &mut Ui, app: &mut App) {
             ui.painter().text(r.left_center() + vec2(56.0, -10.0), egui::Align2::LEFT_CENTER, *title, egui::FontId::proportional(15.0), TEXT);
             ui.painter().text(r.left_center() + vec2(56.0, 10.0), egui::Align2::LEFT_CENTER, *desc, egui::FontId::proportional(13.0), MUTED);
             ui.painter().text(r.right_center() - vec2(20.0, 0.0), egui::Align2::RIGHT_CENTER, "\u{E76C}", egui::FontId::proportional(12.0), MUTED);
-            if resp.clicked() { if let Some(s) = &mut app.settings { s.sub = Some(i); s.msg.clear(); } }
+            if resp.clicked() && let Some(s) = &mut app.settings { s.sub = Some(i); s.msg.clear(); }
             ui.add_space(8.0);
         }
         if app.upd.settings_card(ui) { app.quit = true; }
@@ -166,13 +166,13 @@ fn accounts_page(ui: &mut Ui, app: &mut App) {
                         if ui.button(RichText::new(format!("{}   Remove", ic::DELETE)).color(DANGER)).clicked() { app.confirm = Some(Confirm::RemoveAccount(a.id.clone())); ui.close(); }
                     });
                     if st.auth_failed && accent_pill(ui, "Sign in again").clicked() { if let Some(s) = &mut app.settings { s.add = Some(AccountForm::reauth(&a)); } }
-                    else if !st.auth_failed && chip(ui, "Edit", false).clicked() { if let Some(s) = &mut app.settings { s.edit = Some(EditForm::new(&a)); } }
+                    else if !st.auth_failed && chip(ui, "Edit", false).clicked() && let Some(s) = &mut app.settings { s.edit = Some(EditForm::new(&a)); }
                 });
             });
         });
     }
     ui.add_space(4.0);
-    if accent_pill(ui, &format!("{}  Add account", ic::ADD)).clicked() { if let Some(s) = &mut app.settings { s.add = Some(AccountForm::default()); } }
+    if accent_pill(ui, &format!("{}  Add account", ic::ADD)).clicked() && let Some(s) = &mut app.settings { s.add = Some(AccountForm::default()); }
 }
 
 /// Remove an account: workers stop, secrets and cached mail are deleted (nothing on the server).
@@ -377,7 +377,7 @@ fn shortcuts(ui: &mut Ui, app: &mut App) {
             if ui.add(b).clicked() { app.key_listen = Some(*id); msg.clear(); }
             let def = Keymap::defaults().map.get(id).cloned().unwrap_or_default();
             if keys != def && chip(ui, "Reset", false).clicked() {
-                for b in &def { if let Some(o) = app.keymap.owner(b) { if let Some(v) = app.keymap.map.get_mut(o) { v.retain(|x| x != b); } } }
+                for b in &def { if let Some(o) = app.keymap.owner(b) && let Some(v) = app.keymap.map.get_mut(o) { v.retain(|x| x != b); } }
                 app.keymap.map.insert(id, def);
                 app.save_settings();
             }
@@ -416,7 +416,7 @@ fn signin_apps(ui: &mut Ui, app: &mut App) {
         ui.horizontal(|ui| { ui.label("Client ID"); save |= ui.add(egui::TextEdit::singleline(&mut app.s.microsoft_client_id).desired_width(420.0).hint_text("00000000-0000-0000-0000-000000000000")).changed(); });
         if chip(ui, &format!("{}  Open App registrations", ic::GLOBE), false).clicked() { crate::sys::open_uri("https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade"); }
     });
-    if let Some(s) = &app.settings { if !s.msg.is_empty() { ui.label(RichText::new(&s.msg).color(accent_text()).size(13.0)); } }
+    if let Some(s) = &app.settings && !s.msg.is_empty() { ui.label(RichText::new(&s.msg).color(accent_text()).size(13.0)); }
     if save { *app.engine.shared.clients.write().unwrap() = app.s.clients(); app.save_settings(); }
 }
 

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::collections::{Collections, Mark};
 use crate::exif::Exif;
 use crate::media::Player;
-use crate::picker::index::{self, Entry, Kind};
+use galaxy_picker::index::{self, Entry, Kind};
 use crate::scan::{self, Scanner};
 use crate::sys;
 use crate::work::Level;
@@ -294,7 +294,7 @@ pub struct App {
     pub settings_msg: String,
     pub confirm_delete: Option<Vec<u32>>,
     pub ask: Option<Ask>,
-    pub picker: Option<crate::picker::Picker>,
+    pub picker: Option<galaxy_picker::Picker>,
     pub toast: Option<(String, Instant)>,
     pub focus_search: bool,
     pub perf_hud: bool,
@@ -695,6 +695,7 @@ impl App {
         self.img_failed.clear();
         self.video_tex = None;
         self.to_free.clear();
+        if let Some(p) = &mut self.picker { p.forget_textures(); }
         if let Some(v) = &mut self.viewer { v.hover.clear(); }
         if let Some(p) = self.player.take() { if p.path.is_some() { self.resume_at = Some((p.time(), p.playing())); } }
     }
@@ -986,7 +987,7 @@ impl App {
         if e.kind == Kind::Raw { self.toast("RAW files are rotated on screen only (the original stays untouched)."); return; }
         let Some(ex) = crate::exif::read(&e.path) else { self.toast("This format can't store a rotation; it is rotated on screen only."); return };
         let Some((at, le)) = ex.orientation_at else { self.toast("This file has no orientation tag; it is rotated on screen only."); return };
-        let (q, flip) = crate::picker::wic::orient_parts(ex.orientation as u32);
+        let (q, flip) = galaxy_picker::wic::orient_parts(ex.orientation as u32);
         if flip { self.toast("Mirrored photos are rotated on screen only."); return; }
         let nq = (q as i32 + quarter).rem_euclid(4);
         let val = [1u16, 6, 3, 8][nq as usize];

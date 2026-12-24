@@ -8,11 +8,11 @@ static LOCK: Mutex<()> = Mutex::new(());
 
 pub fn line(msg: &str) {
     let _g = LOCK.lock();
-    let p = crate::picker::index::app_dir().join("gallery.log");
+    let p = galaxy_picker::index::app_dir().join("gallery.log");
     if std::fs::metadata(&p).is_ok_and(|m| m.len() > 1 << 20) { let _ = std::fs::remove_file(&p); }
-    let _ = std::fs::create_dir_all(crate::picker::index::app_dir());
+    let _ = std::fs::create_dir_all(galaxy_picker::index::app_dir());
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
-        let t = crate::picker::index::now_unix() + crate::picker::index::local_offset();
-        let _ = writeln!(f, "{} {msg}", crate::picker::index::datetime_label(t));
+        let t = galaxy_picker::index::now_unix() + galaxy_picker::index::local_offset();
+        let _ = writeln!(f, "{} {msg}", galaxy_picker::index::datetime_label(t));
     }
 }

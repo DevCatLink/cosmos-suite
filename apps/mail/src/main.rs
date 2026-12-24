@@ -1,27 +1,22 @@
-//! Cosmos Mail — a fast native e-mail client for the Galaxy Book S (Windows 11 on ARM, Snapdragon 8cx),
-//! part of Cosmos Studio. IMAP/SMTP in pure Rust (rustls), local SQLite cache with full-text search,
+//! Cosmos Mail — a fast native e-mail client for Windows 11 (ARM laptops and x64 PCs), part of Cosmos Suite.
+//! IMAP/SMTP in pure Rust (rustls), local SQLite cache with full-text search,
 //! push via IMAP IDLE, egui UI on Direct3D 11 that only redraws when something changes.
 
 #![windows_subsystem = "windows"]
 
 mod app;
-// gfx/ and picker/ are shared Cosmos Studio modules copied verbatim (not every helper is used here)
-#[allow(dead_code)]
-mod gfx;
 mod images;
 mod keymap;
 mod log;
 mod mail;
 mod notify;
 mod perf;
-#[allow(dead_code)]
-mod picker;
 #[allow(dead_code)] // shared with Cosmos Gallery verbatim
-mod power;
 mod shortcuts;
 mod sys;
 mod ui;
 
+use galaxy_power as power;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -37,7 +32,7 @@ use windows::Win32::Foundation::HWND;
 
 use app::App;
 use mail::store::Scope;
-use gfx::{Gfx, painter::Painter};
+use galaxy_gfx::{Gfx, Options, painter::Painter};
 
 /// Set by the network-change callback (another thread); the UI thread reacts in `App::pump`.
 pub static NET_CHANGED: AtomicBool = AtomicBool::new(false);
@@ -78,10 +73,15 @@ fn new_egui(window: &Window, wake: &Arc<dyn Fn() + Send + Sync>) -> (egui::Conte
     (egui, state)
 }
 
-fn new_gfx(hwnd: HWND, window: &Window) -> Result<(Gfx, Painter), String> {
+/// `again`: the last device was lost.
+fn new_gfx(hwnd: HWND, window: &Window, wake: &Arc<dyn Fn() + Send + Sync>, again: bool) -> Result<(Gfx, Painter), String> {
     let size = window.inner_size();
-    let gfx = Gfx::new(hwnd, size.width.max(1), size.height.max(1)).map_err(|e| format!("Direct3D: {e}"))?;
+    galaxy_gfx::shader_cache::init(crate::mail::data_dir().join("shaders"));
+    let make = if again { Gfx::again } else { Gfx::new };
+    let mut gfx = make(Options::default(), hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
     let painter = Painter::new(&gfx.device)?;
+    let wake = wake.clone();
+    gfx.watch(move || wake());
     Ok((gfx, painter))
 }
 
@@ -124,12 +124,12 @@ impl Runtime {
         };
         if ws.place(hwnd, false) { window.set_maximized(true); }
         if !background { window.set_visible(true); }
-        let gfx = new_gfx(hwnd, &window)?;
         ui::set_palette(app::load_look().unwrap_or_default().1);
 
         // wake-ups from other threads (sync events, image decodes, tray, toasts) go through the proxy
         let p = Mutex::new(proxy);
         let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || { let _ = p.lock().unwrap().send_event(()); });
+        let gfx = new_gfx(hwnd, &window, &wake, false)?;
         let (egui, state) = new_egui(&window, &wake);
         let w3 = wake.clone();
         *notify::WAKE.lock().unwrap() = Some(Box::new(move || w3()));
@@ -244,7 +244,7 @@ impl Runtime {
     fn restore_gfx(&mut self) -> bool {
         // the old one must be gone first: a window can only have one composition target
         self.gfx = None;
-        match new_gfx(self.hwnd, &self.window) {
+        match new_gfx(self.hwnd, &self.window, &self.wake, true) {
             Ok(g) => {
                 log::write("graphics device restored");
                 self.app.translucent_ok = g.0.translucent_ok;
@@ -279,15 +279,15 @@ impl Runtime {
         self.app.pump();
         let raw = self.state.take_egui_input(&self.window);
         let app = &mut self.app;
-        let out = self.egui.run_ui(raw, |ui| ui::draw(ui, app));
+        let mut out = self.egui.run_ui(raw, |ui| ui::draw(ui, app));
         self.state.handle_platform_output(&self.window, out.platform_output);
         let ppp = out.pixels_per_point;
         let prims = self.egui.tessellate(out.shapes, ppp);
         if let Some((gfx, painter)) = &mut self.gfx {
-            let rtv = gfx.backbuffer().cloned();
-            painter.paint(&gfx.ctx, rtv.as_ref(), gfx.size, ppp, &prims, &out.textures_delta);
+            let rtv = gfx.backbuffer();
+            painter.paint(&gfx.ctx, rtv.as_ref(), gfx.size, ppp, &prims, &mut out.textures_delta);
             if rtv.is_some() { gfx.present(); }
-            if unsafe { gfx.device.GetDeviceRemovedReason() }.is_err() { log::write("graphics device lost"); self.gfx = None; }
+            if gfx.lost() { log::write("graphics device lost"); self.gfx = None; }
         }
         let ms = t0.elapsed().as_secs_f32() * 1000.0;
         // open-message timing: click → first frame that shows the body

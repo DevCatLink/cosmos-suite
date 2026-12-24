@@ -1,6 +1,6 @@
 [package]
 name = "galaxy-settings"
-version = "0.4.15"
+version = "0.4.16"
 edition = "2024"
 license = "GPL-3.0-only"
 build = "build.rs"
@@ -16,6 +16,9 @@ buds-test = []
 [dependencies]
 galaxy-device-info = { path = "../common/device_info" }
 galaxy-window-state = { path = "../common/window_state" }
+galaxy-gfx = { path = "../common/gfx" }
+galaxy-power = { path = "../common/power" }
+galaxy-picker = { path = "../common/picker" }
 # auto-updates from the update server (chip, Updates card, install on exit)
 galaxy_update = { path = "../galaxy-update", features = ["egui"] }
 egui = "0.38.1"

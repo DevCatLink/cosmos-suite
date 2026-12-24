@@ -226,9 +226,8 @@ fn head(ui: &mut Ui, app: &mut App, it: Option<&Item>, src: &Src, title: &str, k
     let (tr, cut) = line_text(ui.painter(), pos2(x, pic.top() + s * 0.48), w, title, bold_font(size), TEXT);
     if cut { ui.interact(tr, ui.scope_id().with("page title"), Sense::hover()).on_hover_text(title); }
     let (sr, _) = line_text(ui.painter(), pos2(x, pic.top() + s * 0.72), w, sub, FontId::proportional(14.0), MUTED);
-    if let Some(a) = it.and_then(|i| i.artists.first()).filter(|a| !a.id.is_empty()) {
-        if ui.interact(sr, ui.scope_id().with("page artist"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { app.go(Page::Item(Kind::Artist, a.id.clone())); }
-    }
+    if let Some(a) = it.and_then(|i| i.artists.first()).filter(|a| !a.id.is_empty())
+        && ui.interact(sr, ui.scope_id().with("page artist"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { app.go(Page::Item(Kind::Artist, a.id.clone())); }
     ui.allocate_exact_size(vec2(full.width(), top + s + 16.0), Sense::hover());
 
     let uri = it.map(|i| i.uri());

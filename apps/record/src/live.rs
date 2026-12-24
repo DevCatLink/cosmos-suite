@@ -132,6 +132,9 @@ impl Drop for Live {
     fn drop(&mut self) { clear(self.who); }
 }
 
+/// Is there an activity right now?
+pub fn exists(who: Who) -> bool { dir().join(who.file()).exists() }
+
 /// Remove a leftover activity (start-up).
 pub fn clear(who: Who) {
     let _ = std::fs::remove_file(dir().join(who.file()));

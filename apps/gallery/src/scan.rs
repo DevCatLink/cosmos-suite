@@ -22,8 +22,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::exif;
 use crate::junk;
-use crate::picker::index::{self, Entry, Kind};
-use crate::picker::wic;
+use galaxy_picker::index::{self, Entry, Kind};
+use galaxy_picker::wic;
 use crate::power;
 
 pub enum Msg {

@@ -120,9 +120,9 @@ fn load(url: &str) -> Option<(usize, usize, Vec<u8>)> {
 }
 
 fn decode(bytes: &[u8]) -> Option<(usize, usize, Vec<u8>)> {
-    let d = crate::wic::open_memory(bytes).ok()?;
+    let d = galaxy_picker::wic::open_memory(bytes).ok()?;
     let frame = unsafe { d.GetFrame(0) }.ok()?;
-    let b = crate::wic::decode(&frame, 640, 960, 1).ok()?;
+    let b = galaxy_picker::wic::decode(&frame, 640, 960, 1).ok()?;
     Some((b.w as usize, b.h as usize, b.to_rgba()))
 }
 

@@ -11,7 +11,6 @@
 //! Idle = no timers except a once-a-minute ping while a phone is connected.
 
 mod embed;
-mod gfx;
 mod hub;
 mod ipc;
 mod link;
@@ -21,7 +20,6 @@ mod net {
     pub mod mdns;
     pub mod netinfo;
 }
-mod power;
 mod qs;
 mod relay_hook; // GALAXY RELAY HOOK
 mod runtime;
@@ -37,6 +35,7 @@ mod sys {
 }
 mod ui;
 
+use galaxy_power as power;
 use std::io::Write;
 use std::net::TcpListener;
 use std::path::PathBuf;

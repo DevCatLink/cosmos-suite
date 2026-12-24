@@ -145,9 +145,8 @@ pub fn now_playing(ui: &mut Ui, app: &mut App) {
     let (_, cut) = line_text(ui.painter(), pos2(col.left(), col.top() + 16.0), w - 56.0, &t.name, bold_font(24.0), TEXT);
     if cut { ui.interact(Rect::from_min_size(col.min, vec2(w - 56.0, 32.0)), ui.scope_id().with("title"), Sense::hover()).on_hover_text(&t.name); }
     let (ar, _) = line_text(ui.painter(), pos2(col.left(), col.top() + 44.0), w - 56.0, &t.artist_line(), FontId::proportional(15.0), MUTED);
-    if let Some(a) = t.artists.first().filter(|a| !a.id.is_empty()) {
-        if ui.interact(ar, ui.scope_id().with("now artist"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { app.go(Page::Item(Kind::Artist, a.id.clone())); }
-    }
+    if let Some(a) = t.artists.first().filter(|a| !a.id.is_empty())
+        && ui.interact(ar, ui.scope_id().with("now artist"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() { app.go(Page::Item(Kind::Artist, a.id.clone())); }
     if !t.is_local() {
         save_button(ui, app, Rect::from_center_size(pos2(col.right() - 22.0, col.top() + 28.0), vec2(44.0, 44.0)), &t.uri, true);
     }

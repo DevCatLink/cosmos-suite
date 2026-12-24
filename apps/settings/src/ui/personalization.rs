@@ -73,8 +73,8 @@ pub fn page(ui: &mut Ui, app: &mut App) {
         let sub = if uniq.is_empty() { "–".to_string() } else if uniq.len() == 1 { uniq[0].clone() } else { names.iter().enumerate().map(|(i, n)| format!("Screen {}: {n}", i + 1)).collect::<Vec<_>>().join(" · ") };
         row(ui, "Picture", &sub, |ui| {
             undo_chip(ui, app, "wallpaper");
-            if pill(ui, "Browse…", false).clicked() { app.pick("wallpaper", false, crate::picker::Filter::Photos); }
-            if pill(ui, "From Cosmos Gallery", true).clicked() { app.picker = Some(crate::picker::Picker::open(crate::picker::Filter::Photos, false)); }
+            if pill(ui, "Browse…", false).clicked() { app.pick("wallpaper", false, galaxy_picker::Filter::Photos); }
+            if pill(ui, "From Cosmos Gallery", true).clicked() { app.picker = Some(galaxy_picker::Picker::open(galaxy_picker::Filter::Photos, false).styled(super::picker_look())); }
         });
         sep(ui);
         let cur = wallpaper::POSITIONS.iter().position(|p| p.0 == pos);

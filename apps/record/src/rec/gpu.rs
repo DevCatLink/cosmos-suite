@@ -242,7 +242,7 @@ impl Compositor {
     pub fn new(device: &ID3D11Device, ctx: &ID3D11DeviceContext, out_w: u32, out_h: u32, nv12: bool) -> Result<Self, String> {
         let e = |r: windows::core::Error| format!("GPU: {} (0x{:08X})", r.message(), r.code().0);
         unsafe {
-            let compile = |entry: &str, target: &str| crate::gfx::compile(HLSL, entry, target);
+            let compile = |entry: &str, target: &str| galaxy_gfx::compile(HLSL, entry, target);
             let vsb = compile("vs", "vs_5_0")?;
             let (mut vs, mut ps_y, mut ps_uv, mut ps_rgb, mut ps_cam) = (None, None, None, None, None);
             device.CreateVertexShader(&vsb, None, Some(&mut vs)).map_err(e)?;

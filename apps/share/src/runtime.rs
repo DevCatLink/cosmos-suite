@@ -17,7 +17,7 @@ use winit::window::{Icon, Window, WindowId, WindowLevel};
 
 use windows::Win32::Foundation::{HWND, POINT};
 
-use crate::gfx::{painter::Painter, Gfx};
+use galaxy_gfx::{Gfx, Options, painter::Painter};
 use crate::settings::{self, Backdrop};
 use crate::{hub, link, log, net, sys, ui};
 
@@ -46,7 +46,9 @@ impl Win {
             _ => return Err("not a Win32 window".into()),
         };
         let size = window.inner_size();
-        let gfx = Gfx::new(hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
+        galaxy_gfx::shader_cache::init(crate::settings::data_dir().join("shaders"));
+        let mut gfx = Gfx::new(Options::default(), hwnd, size.width, size.height).map_err(|e| format!("Direct3D: {e}"))?;
+        gfx.watch(hub::wake);
         let painter = Painter::new(&gfx.device)?;
         let egui = egui::Context::default();
         ui::apply_theme(&egui);
@@ -78,14 +80,14 @@ impl Win {
         let raw = self.state.take_egui_input(&self.window);
         let mut f = f;
         let mut result = None;
-        let out = self.egui.run_ui(raw, |ui| result = Some(f(ui)));
+        let mut out = self.egui.run_ui(raw, |ui| result = Some(f(ui)));
         self.state.handle_platform_output(&self.window, out.platform_output);
         let ppp = out.pixels_per_point;
         let prims = self.egui.tessellate(out.shapes, ppp);
-        if let Some(rtv) = self.gfx.backbuffer().cloned() {
-            self.painter.paint(&self.gfx.ctx, &rtv, self.gfx.size, ppp, &prims, &out.textures_delta);
-            self.lost |= !self.gfx.present();
-        }
+        let rtv = self.gfx.backbuffer();
+        self.painter.paint(&self.gfx.ctx, rtv.as_ref(), self.gfx.size, ppp, &prims, &mut out.textures_delta);
+        if rtv.is_some() { self.gfx.present(); }
+        self.lost |= self.gfx.lost();
         let delay = out.viewport_output.get(&egui::ViewportId::ROOT).map(|v| v.repaint_delay).unwrap_or(Duration::MAX);
         self.next = if delay.is_zero() { Some(Instant::now()) } else if delay < Duration::from_secs(3600) { Some(Instant::now() + delay) } else { None };
         sys::perf::frame(t.elapsed().as_secs_f32() * 1000.0);
@@ -118,7 +120,7 @@ fn system_scale() -> f32 { unsafe { windows::Win32::UI::HiDpi::GetDpiForSystem()
 
 /// Bottom-right corner for pop-ups: the host's anchor (e.g. above Cosmos Taskbar) or the work area.
 fn corner() -> (i32, i32) {
-    if let Some(f) = crate::HOOKS.get().and_then(|h| h.popup_anchor.as_ref()) { if let Some(p) = f() { return p; } }
+    if let Some(f) = crate::HOOKS.get().and_then(|h| h.popup_anchor.as_ref()) && let Some(p) = f() { return p; }
     let (_, _, r, b) = work_area();
     (r, b)
 }
@@ -313,7 +315,7 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::CloseRequested if is_main => { self.close_main(); return; }
             WindowEvent::Moved(_) if is_main => { if let Some(ws) = &self.main_state { ws.changed(); } }
             WindowEvent::Resized(s) => {
-                if is_main { if let Some(ws) = &self.main_state { ws.changed(); } }
+                if is_main && let Some(ws) = &self.main_state { ws.changed(); }
                 w.gfx.resize(s.width, s.height);
                 w.window.request_redraw();
             }
@@ -366,7 +368,7 @@ impl ApplicationHandler<UserEvent> for App {
                 None => {}
             }
         }
-        if expiry.is_some_and(|e| e <= now) { if let Some(t) = &self.toast { t.window.request_redraw(); } }
+        if expiry.is_some_and(|e| e <= now) && let Some(t) = &self.toast { t.window.request_redraw(); }
         el.set_control_flow(match wake { Some(t) if t > now => ControlFlow::WaitUntil(t), Some(_) => ControlFlow::Poll, None => ControlFlow::Wait });
     }
 }

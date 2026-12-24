@@ -10,8 +10,8 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use crate::exif;
 use crate::media::Grabber;
-use crate::picker::index::{Kind, THUMB_SHORT};
-use crate::picker::wic::{self, Bitmap};
+use galaxy_picker::index::{Kind, THUMB_SHORT};
+use galaxy_picker::wic::{self, Bitmap};
 use crate::power;
 
 pub type Wake = Arc<dyn Fn() + Send + Sync>;

@@ -5,7 +5,7 @@ use std::thread::{Builder, JoinHandle};
 
 use windows::Win32::Media::MediaFoundation::{MF_VERSION, MFSTARTUP_FULL, MFStartup};
 
-use crate::gfx::{Device, painter::Painter};
+use galaxy_gfx::{Device, Options, painter::Painter};
 use crate::perf::mark;
 use crate::render::Compositor;
 
@@ -23,9 +23,17 @@ fn job<T: 'static>(name: &str, f: impl FnOnce() -> T + Send + 'static) -> Option
 
 pub struct Graphics { pub device: Device, pub painter: Painter, pub comp: Compositor }
 
+/// Media Foundation decodes on the same device, and rendering wants the fast graphics chip.
+const GRAPHICS: Options = Options { video: true, fast: true, low_latency: false };
+
 /// The graphics device and everything on it that doesn't need the window.
-pub fn make_graphics() -> Result<Graphics, String> {
-    let device = Device::new().map_err(|e| format!("Direct3D: {e}"))?;
+fn make_graphics() -> Result<Graphics, String> { graphics_on(Device::new(GRAPHICS)) }
+
+/// The same after the device was lost. Fails while the driver is still being replaced.
+pub fn renew_graphics() -> Result<Graphics, String> { graphics_on(Device::hardware(GRAPHICS)) }
+
+fn graphics_on(device: windows::core::Result<Device>) -> Result<Graphics, String> {
+    let device = device.map_err(|e| format!("Direct3D: {e}"))?;
     mark("graphics device");
     let painter = Painter::new(&device.device)?;
     let comp = Compositor::new(&device.device, &device.ctx)?;

@@ -1,0 +1,12 @@
+[package]
+name = "galaxy-transitions"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Cosmos Suite: the GL Transitions of Cosmos Studio and Motion (built-in set and downloadable pack) as Direct3D 11 shaders"
+
+[dependencies]
+galaxy-gfx = { path = "../gfx" }
+naga = { version = "31", default-features = false, features = ["wgsl-in", "hlsl-out"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"

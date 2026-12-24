@@ -9,6 +9,8 @@ x64 programs are built for `x86-64-v3` (AVX2), ARM64 programs for Cortex-A76 (Sn
 Programs built for one certain processor (`target-cpu` in `.cargo/config.toml`) are a little faster, but may not
 start on others.
 
+Code that several apps use is in [apps/common](../apps/common/README.md).
+
 ## The on-device engine of Cosmos AI
 
 The writing helper needs `GalaxyAIEngine.exe`, which is llama.cpp with a small front end. Take the source from the
@@ -41,6 +43,10 @@ See [apps/galaxy-android-kit/README.md](../apps/galaxy-android-kit/README.md). Y
 ## Tests
 
     cd apps/galaxy-update && RUSTC_BOOTSTRAP=1 cargo test --target x86_64-unknown-linux-gnu
+
+The other apps' tests are Windows programs. On Linux, build them with `cargo test --no-run --target
+x86_64-pc-windows-gnullvm` in the app's folder and start the `.exe` with Wine. The parts in `apps/common` have
+tests of their own.
 
 Before you publish a build, `tools/private_details.py <folder>` looks for private keys and Windows user names in
 it. Set `COSMOS_PRIVATE_WORDS` to a file with your own words, one regular expression per line.

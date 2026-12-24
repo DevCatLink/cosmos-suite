@@ -7,7 +7,7 @@ use windows::Win32::Media::MediaFoundation::{MF_VERSION, MFSTARTUP_FULL, MFStart
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
 use crate::audio::AudioOut;
-use crate::gfx::{Device, painter::Painter};
+use galaxy_gfx::{Device, Options, painter::Painter};
 use crate::perf::mark;
 use crate::render::Compositor;
 
@@ -31,8 +31,15 @@ pub struct Prepared {
     media: Option<Job<()>>,
 }
 
+/// The device by itself. Media Foundation, the window and the compositor share it.
+pub fn device() -> windows::core::Result<Device> {
+    let d = Device::new(Options { video: true, fast: true, low_latency: false })?;
+    crate::tune::init(d.video_memory);
+    Ok(d)
+}
+
 fn make_graphics() -> Result<Graphics, String> {
-    let device = Device::new().map_err(|e| format!("Direct3D: {e}"))?;
+    let device = device().map_err(|e| format!("Direct3D: {e}"))?;
     mark("graphics device");
     let painter = Painter::new(&device.device)?;
     let comp = Compositor::new(&device.device, &device.ctx)?;

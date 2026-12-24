@@ -29,7 +29,7 @@ struct Drag { id: u64, grab: Grab, from: Pos2, rect: [f32; 4] }
 pub enum Act {
     Record(bool), Pause(bool), Live(bool),
     Open(PathBuf), Reveal(PathBuf), Edit(PathBuf), Videos,
-    PickImage, ReplaceImage(u64), Fullscreen, SaveKey, ForgetKey, Lists,
+    PickImage, ReplaceImage(u64), Fullscreen, Small, SaveKey, ForgetKey, Lists,
     /// Stop everything, then close the window.
     Close,
 }
@@ -538,30 +538,38 @@ fn controls(ui: &mut Ui, v: &mut View, out: &mut Vec<Act>) {
     ui.spacing_mut().item_spacing.y = 6.0;
     let h = ((ui.available_height() - 24.0) / 5.0).clamp(28.0, 42.0);
     let big = |ui: &mut Ui, w: f32, t: String, fill: Color32, c: Color32, on: bool| {
-        ui.add_enabled_ui(on, |ui| ui.add_sized(vec2(w, h), egui::Button::new(RichText::new(t).color(c).size(14.0)).fill(fill).stroke(Stroke::NONE).corner_radius(255)).clicked()).inner
+        ui.add_enabled_ui(on, |ui| ui.add_sized(vec2(w, h), egui::Button::new(RichText::new(t).color(c).size(14.0)).fill(fill).stroke(Stroke::NONE).corner_radius(255))).inner
     };
+    let small_one = |r: egui::Response| r.on_hover_text("Closes this window and opens the small toolbar").on_disabled_hover_text("Stop the recording or stream first").clicked();
     match v.st.rec {
-        RecPhase::Off => if big(ui, w, "Start recording".into(), p.accent, p.on_accent, true) { out.push(Act::Record(true)); },
+        RecPhase::Off => if big(ui, w, "Start recording".into(), p.accent, p.on_accent, true).clicked() { out.push(Act::Record(true)); },
         RecPhase::Saving => { big(ui, w, "Saving…".into(), RAISED, p.muted, false); }
         ph => { ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            if big(ui, w - h - 6.0, "Stop recording".into(), p.accent_bg, p.accent_text, true) { out.push(Act::Record(false)); }
+            if big(ui, w - h - 6.0, "Stop recording".into(), p.accent_bg, p.accent_text, true).clicked() { out.push(Act::Record(false)); }
             let paused = ph == RecPhase::Paused;
             if ui.add_sized(vec2(h, h), egui::Button::new(RichText::new(if paused { ic::PLAY } else { ic::PAUSE }).size(14.0)).fill(RAISED).corner_radius(255)).on_hover_text(if paused { "Go on" } else { "Pause" }).clicked() { out.push(Act::Pause(!paused)); }
         }); }
     }
     match &v.st.live {
-        None => if big(ui, w, "Go live".into(), if v.panel == Panel::Live { p.accent_bg } else { RAISED }, p.text, true) {
+        None => if big(ui, w, "Go live".into(), if v.panel == Panel::Live { p.accent_bg } else { RAISED }, p.text, true).clicked() {
             v.panel = if v.panel == Panel::Live { Panel::None } else { Panel::Live };
         },
         Some(ph) => {
             let t = match ph { Phase::Live => "End stream", Phase::Connecting => "Cancel (connecting…)", Phase::Reconnecting(_) => "End stream (reconnecting…)", _ => "End stream" };
-            if big(ui, w, t.into(), p.accent_bg, p.accent_text, true) { out.push(Act::Live(false)); }
+            if big(ui, w, t.into(), p.accent_bg, p.accent_text, true).clicked() { out.push(Act::Live(false)); }
         }
     }
-    if big(ui, w, "Settings".into(), if v.panel == Panel::Settings { p.accent_bg } else { RAISED }, p.text, true) { v.panel = if v.panel == Panel::Settings { Panel::None } else { out.push(Act::Lists); Panel::Settings }; }
-    if big(ui, w, "My videos".into(), RAISED, p.text, true) { out.push(Act::Videos); }
-    if big(ui, w, if v.full { "Leave full screen".into() } else { "Full screen".into() }, RAISED, p.text, true) { out.push(Act::Fullscreen); }
+    if big(ui, w, "Settings".into(), if v.panel == Panel::Settings { p.accent_bg } else { RAISED }, p.text, true).clicked() { v.panel = if v.panel == Panel::Settings { Panel::None } else { out.push(Act::Lists); Panel::Settings }; }
+    if big(ui, w, "My videos".into(), RAISED, p.text, true).clicked() { out.push(Act::Videos); }
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        // the line is short while the settings are open
+        ui.spacing_mut().button_padding.x = 4.0;
+        if small_one(big(ui, w - h - 6.0, "Small recorder".into(), RAISED, p.text, !v.busy())) { out.push(Act::Small); }
+        if ui.add_sized(vec2(h, h), egui::Button::new(RichText::new(if v.full { ic::WINDOW_BACK } else { ic::FULLSCREEN }).size(14.0)).fill(RAISED).corner_radius(255))
+            .on_hover_text(if v.full { "Leave full screen (F11)" } else { "Full screen (F11)" }).clicked() { out.push(Act::Fullscreen); }
+    });
 }
 
 fn status_line(ui: &mut Ui, v: &View) {

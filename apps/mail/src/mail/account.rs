@@ -143,9 +143,8 @@ fn imap_secret(a: &Account, clients: &OAuthClients) -> Result<Secret, (String, b
 }
 
 fn smtp_secret(a: &Account, clients: &OAuthClients) -> Result<Secret, (String, bool)> {
-    if let AuthKind::Password = a.auth {
-        if let Some(pw) = creds::load(&creds::target(&a.id, "smtp-password")) { return Ok(Secret::Password(pw)); }
-    }
+    if let AuthKind::Password = a.auth
+        && let Some(pw) = creds::load(&creds::target(&a.id, "smtp-password")) { return Ok(Secret::Password(pw)); }
     imap_secret(a, clients)
 }
 

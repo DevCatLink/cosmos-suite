@@ -5,7 +5,8 @@ use std::collections::HashMap;
 
 use windows::Win32::Graphics::Direct3D11::ID3D11ShaderResourceView;
 
-use crate::gfx::{Device, texture_from_rgba};
+use galaxy_gfx::Device;
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM;
 
 /// A decoded, premultiplied RGBA image.
 pub struct Image { pub w: u32, pub h: u32, pub rgba: Vec<u8> }
@@ -22,7 +23,7 @@ pub struct Tex { pub id: egui::TextureId, pub w: u32, pub h: u32 }
 
 impl Textures {
     pub fn upload(&mut self, dev: &Device, img: &Image) -> Option<Tex> {
-        let srv = texture_from_rgba(dev, img.w, img.h, &img.rgba)?;
+        let srv = dev.texture(img.w, img.h, DXGI_FORMAT_R8G8B8A8_UNORM, &img.rgba)?;
         self.next += 1;
         self.srv.insert(self.next, srv);
         Some(Tex { id: egui::TextureId::User(self.next), w: img.w, h: img.h })

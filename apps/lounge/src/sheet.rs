@@ -111,7 +111,6 @@ pub fn open(owner: HWND, right: i32, top: i32, model: Model) {
     if is_open() { return; }
     register();
     unsafe {
-        let dpi = GetDpiForWindow(owner).max(96) as f32;
         let Ok(factory) = D2D1CreateFactory::<ID2D1Factory>(D2D1_FACTORY_TYPE_SINGLE_THREADED, None) else { return };
         let Ok(dw) = DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED) else { return };
         let text = w!("Segoe UI Variable Text");
@@ -124,10 +123,13 @@ pub fn open(owner: HWND, right: i32, top: i32, model: Model) {
             mk(w!("Segoe Fluent Icons"), DWRITE_FONT_WEIGHT_NORMAL, 14.0, DWRITE_TEXT_ALIGNMENT_CENTER),
             mk(text, DWRITE_FONT_WEIGHT_NORMAL, 12.5, DWRITE_TEXT_ALIGNMENT_LEADING),
         ) else { return };
-        let (pw, ph) = ((WIDTH * dpi / 96.0).round() as i32, (height(&model) * dpi / 96.0).round() as i32);
         let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
         let _ = GetMonitorInfoW(MonitorFromPoint(POINT { x: right, y: top }, MONITOR_DEFAULTTONEAREST), &mut mi);
         let wa = mi.rcWork;
+        // On a low screen with large scaling the sheet is drawn smaller, so that its last row stays in reach.
+        let full = height(&Model { confirm_logout: true, ..Default::default() });
+        let dpi = (GetDpiForWindow(owner).max(96) as f32).min((wa.bottom - wa.top) as f32 * 96.0 / full);
+        let (pw, ph) = ((WIDTH * dpi / 96.0).round() as i32, (height(&model) * dpi / 96.0).round() as i32);
         let x = (right - pw).clamp(wa.left, (wa.right - pw).max(wa.left));
         let y = top.clamp(wa.top, (wa.bottom - ph).max(wa.top));
         let hinst = GetModuleHandleW(None).unwrap_or_default();
@@ -161,7 +163,11 @@ pub fn update(model: Model) {
                 let mut r = RECT::default();
                 let _ = GetWindowRect(st.hwnd, &mut r);
                 let ph = (height(&st.model) * st.dpi / 96.0).round() as i32;
-                let _ = SetWindowPos(st.hwnd, None, 0, 0, r.right - r.left, ph, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+                let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+                let _ = GetMonitorInfoW(MonitorFromWindow(st.hwnd, MONITOR_DEFAULTTONEAREST), &mut mi);
+                // the new buttons must not end up below the screen
+                let y = r.top.min(mi.rcWork.bottom - ph).max(mi.rcWork.top);
+                let _ = SetWindowPos(st.hwnd, None, r.left, y, r.right - r.left, ph, SWP_NOZORDER | SWP_NOACTIVATE);
             }
             let _ = InvalidateRect(Some(st.hwnd), None, false);
         }

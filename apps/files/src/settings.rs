@@ -28,7 +28,7 @@ pub enum GroupBy { #[default] None, Date, Type }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, Default)]
 pub enum Startup { #[default] Home, LastFolder, Folder }
 
-pub const PALETTE_NAMES_SUITE: [&str; 3] = ["Orange", "Windows 11 (black & blue)", "Windows 11 × One UI"];
+pub const PALETTE_NAMES_SUITE: [&str; 4] = ["Orange", "Windows 11 (black & blue)", "Windows 11 × One UI", "shellkit"];
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]

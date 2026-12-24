@@ -65,7 +65,7 @@ pub fn win11() -> bool {
     build >= 22000
 }
 
-pub const PALETTES: [Palette; 3] = [
+pub const PALETTES: [Palette; 4] = [
     // The suite look the user approved, now on the One UI 9 tokens: true black with system blue.
     Palette {
         name: "Windows 11 × One UI",
@@ -85,6 +85,13 @@ pub const PALETTES: [Palette; 3] = [
         line: Color32::from_rgb(60, 60, 60), accent: Color32::from_rgb(76, 194, 255), accent_text: Color32::from_rgb(153, 235, 255),
         on_accent: Color32::BLACK, text: Color32::from_rgb(240, 240, 240), muted: Color32::from_rgb(160, 160, 160),
     },
+    // shellkit: blue-grey #12141a, panels #1b1e27, hover #272b37, accent #5b8cff
+    Palette {
+        name: "shellkit",
+        bar: Color32::from_rgb(0x12, 0x14, 0x1a), item: Color32::from_rgb(0x1b, 0x1e, 0x27), hover: Color32::from_rgb(0x27, 0x2b, 0x37),
+        line: Color32::from_rgb(0x2a, 0x2e, 0x3a), accent: Color32::from_rgb(0x5b, 0x8c, 0xff), accent_text: Color32::from_rgb(0x9d, 0xb8, 0xff),
+        on_accent: Color32::WHITE, text: Color32::from_rgb(0xe6, 0xe9, 0xf2), muted: Color32::from_rgb(0x8b, 0x93, 0xa7),
+    },
 ];
 
 /// The same palettes over frosted glass: items are light glass (white 7 %), not solid grey.
@@ -96,7 +103,7 @@ const fn glassy(p: &Palette) -> Palette {
         text: p.text, muted: tok::TEXT2,
     }
 }
-pub const GLASS_PALETTES: [Palette; 3] = [glassy(&PALETTES[0]), glassy(&PALETTES[1]), glassy(&PALETTES[2])];
+pub const GLASS_PALETTES: [Palette; 4] = [glassy(&PALETTES[0]), glassy(&PALETTES[1]), glassy(&PALETTES[2]), glassy(&PALETTES[3])];
 
 /// One UI 9's quick panel: white instead of the colour accent for sliders, active toggles,
 /// selections, the today circle and progress (semantic red/green/amber stay). Text and icons on
@@ -104,8 +111,8 @@ pub const GLASS_PALETTES: [Palette; 3] = [glassy(&PALETTES[0]), glassy(&PALETTES
 const fn white(p: &Palette) -> Palette {
     Palette { accent: Color32::from_rgb(0xeb, 0xeb, 0xeb), accent_text: Color32::WHITE, on_accent: Color32::from_rgb(0x11, 0x11, 0x11), ..*p }
 }
-pub const WHITE_PALETTES: [Palette; 3] = [white(&PALETTES[0]), white(&PALETTES[1]), white(&PALETTES[2])];
-pub const WHITE_GLASS_PALETTES: [Palette; 3] = [white(&GLASS_PALETTES[0]), white(&GLASS_PALETTES[1]), white(&GLASS_PALETTES[2])];
+pub const WHITE_PALETTES: [Palette; 4] = [white(&PALETTES[0]), white(&PALETTES[1]), white(&PALETTES[2]), white(&PALETTES[3])];
+pub const WHITE_GLASS_PALETTES: [Palette; 4] = [white(&GLASS_PALETTES[0]), white(&GLASS_PALETTES[1]), white(&GLASS_PALETTES[2]), white(&GLASS_PALETTES[3])];
 
 static PALETTE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static ACCENT_WHITE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -115,7 +122,8 @@ pub fn set_accent_white(on: bool) { ACCENT_WHITE.store(on, std::sync::atomic::Or
 pub fn accent_white() -> bool { ACCENT_WHITE.load(std::sync::atomic::Ordering::Relaxed) }
 #[inline] pub fn pal() -> &'static Palette {
     let i = PALETTE.load(std::sync::atomic::Ordering::Relaxed);
-    match (glass_on(), accent_white()) {
+    // shellkit keeps its blue accent (One UI white would replace it)
+    match (glass_on(), accent_white() && PALETTES[i].name != "shellkit") {
         (true, true) => &WHITE_GLASS_PALETTES[i], (true, false) => &GLASS_PALETTES[i],
         (false, true) => &WHITE_PALETTES[i], (false, false) => &PALETTES[i],
     }

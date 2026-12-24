@@ -43,7 +43,7 @@ pub struct Palette {
 }
 
 /// Same order and names in every Cosmos app (suite.json stores the name).
-pub const PALETTES: [Palette; 3] = [
+pub const PALETTES: [Palette; 4] = [
     Palette { name: "Orange",
         accent: Color32::from_rgb(240, 122, 62), accent_text: Color32::from_rgb(255, 176, 138), accent_bg: Color32::from_rgb(58, 42, 33), on_accent: Color32::from_rgb(23, 17, 13),
         bg: [Color32::from_rgb(15, 15, 17), Color32::from_rgb(20, 20, 23), Color32::from_rgb(24, 24, 28), Color32::from_rgb(34, 34, 39), Color32::from_rgb(52, 52, 59)],
@@ -58,6 +58,11 @@ pub const PALETTES: [Palette; 3] = [
         accent: Color32::from_rgb(0x3E, 0x91, 0xFF), accent_text: Color32::from_rgb(0x8B, 0xBD, 0xFF), accent_bg: Color32::from_rgb(0x1E, 0x2D, 0x41), on_accent: Color32::WHITE,
         bg: [Color32::BLACK, Color32::BLACK, Color32::from_rgb(0x17, 0x17, 0x17), Color32::from_rgb(0x1F, 0x1F, 0x1F), Color32::from_rgb(0x2A, 0x2A, 0x2A)],
         line: Color32::from_rgb(0x2E, 0x2E, 0x2E) },
+    // shellkit: blue-grey #12141a, panels #1b1e27, hover #272b37, accent #5b8cff
+    Palette { name: "shellkit",
+        accent: Color32::from_rgb(0x5b, 0x8c, 0xff), accent_text: Color32::from_rgb(0x9d, 0xb8, 0xff), accent_bg: Color32::from_rgb(0x26, 0x32, 0x50), on_accent: Color32::WHITE,
+        bg: [Color32::from_rgb(0x0e, 0x10, 0x15), Color32::from_rgb(0x12, 0x14, 0x1a), Color32::from_rgb(0x1b, 0x1e, 0x27), Color32::from_rgb(0x22, 0x26, 0x32), Color32::from_rgb(0x27, 0x2b, 0x37)],
+        line: Color32::from_rgb(0x2a, 0x2e, 0x3a) },
 ];
 pub const DEFAULT_PALETTE: usize = 2;
 pub const BACKDROPS: [&str; 3] = ["Solid", "Mica", "Acrylic"];

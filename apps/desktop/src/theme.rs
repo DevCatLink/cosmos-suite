@@ -21,7 +21,7 @@ pub struct Palette {
     pub muted: Color32,
 }
 
-pub const PALETTES: [Palette; 3] = [
+pub const PALETTES: [Palette; 4] = [
     // The suite's look, as One UI 9 dark tokens (SUITE.md): #000 background, #171717
     // cards, #1F1F1F raised, #2A2A2A pressed, #2E2E2E dividers, One UI system blue; accent_bg =
     // accent at 18 % over the card, accent_text = accent lightened ~35 %.
@@ -45,6 +45,14 @@ pub const PALETTES: [Palette; 3] = [
         hover: Color32::from_rgb(60, 60, 60), line: Color32::from_rgb(64, 64, 64), accent: Color32::from_rgb(76, 194, 255),
         accent_text: Color32::from_rgb(153, 235, 255), accent_bg: Color32::from_rgb(16, 50, 70), on_accent: Color32::BLACK,
         text: Color32::from_rgb(240, 240, 240), muted: Color32::from_rgb(160, 160, 160),
+    },
+    // shellkit: blue-grey #12141a, panels #1b1e27, hover #272b37, accent #5b8cff
+    Palette {
+        name: "shellkit",
+        bg: Color32::from_rgb(0x12, 0x14, 0x1a), card: Color32::from_rgb(0x1b, 0x1e, 0x27), item: Color32::from_rgb(0x22, 0x26, 0x32),
+        hover: Color32::from_rgb(0x27, 0x2b, 0x37), line: Color32::from_rgb(0x2a, 0x2e, 0x3a), accent: Color32::from_rgb(0x5b, 0x8c, 0xff), accent_text: Color32::from_rgb(0x9d, 0xb8, 0xff), accent_bg: Color32::from_rgb(0x26, 0x32, 0x50),
+        on_accent: Color32::WHITE,
+        text: Color32::from_rgb(0xe6, 0xe9, 0xf2), muted: Color32::from_rgb(0x8b, 0x93, 0xa7),
     },
 ];
 

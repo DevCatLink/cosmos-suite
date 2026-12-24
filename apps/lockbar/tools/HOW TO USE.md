@@ -1,6 +1,6 @@
 # Cosmos Now Bar for Windows' lock screen
 
-A small widget for Windows 11's own lock screen. It shows what the Now Bar in Cosmos Taskbar shows:
+A small widget for Windows 11's own lock screen. It has the shape of the Now Bar in Cosmos Taskbar and shows the same:
 
 - the song: cover, title and artist, on the cover's colours
 - a recording or live stream: "Since 19:42"
@@ -28,5 +28,5 @@ To remove the widget and its certificate, run **Remove lock screen widget.bat**.
 - It is a still picture that changes with the song. Windows doesn't let widgets move, so the waves stand still.
 - It has no play buttons. Windows' own media controls are on the lock screen anyway.
 - Windows decides when it redraws the lock screen, so a change can appear late.
-- When nothing is going on it says "Nothing playing"; a widget can't hide itself.
+- When nothing is going on it is empty. Windows has no way for a widget to hide itself, so an empty frame may stay, depending on how Windows draws it.
 - Log for problems: `%LOCALAPPDATA%\GalaxyStudio\LockBar\lockbar.log`. It never contains what is playing.

@@ -1,6 +1,6 @@
 [package]
 name = "galaxy-lockbar"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2024"
 license = "GPL-3.0-only"
 build = "build.rs"
@@ -12,9 +12,10 @@ path = "src/main.rs"
 [dependencies]
 serde_json = "1.0.157"
 windows-core = "0.101.0"
+windows-numerics = "*"
 windows-time = "*"
 windows-reference = "*"
-windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Threading", "Win32_Storage_FileSystem", "Win32_Security"] }
+windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Threading", "Win32_Storage_FileSystem", "Win32_Security", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_DirectWrite", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Graphics_Imaging", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell"] }
 
 [profile.release]
 opt-level = "s"

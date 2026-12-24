@@ -4,11 +4,12 @@ version = 4
 
 [[package]]
 name = "galaxy-lockbar"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "serde_json",
  "windows",
  "windows-core",
+ "windows-numerics",
  "windows-reference",
  "windows-time",
 ]

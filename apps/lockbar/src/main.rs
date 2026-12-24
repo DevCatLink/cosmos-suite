@@ -6,9 +6,10 @@
 //! `%LOCALAPPDATA%\GalaxyStudio\LockBar\now.json` and sleeps until that file changes.
 //! It ends by itself when no widget is left.
 //!
-//! `--card` prints the card and its data (for tests).
+//! `--card` writes the card, its data and the drawn pill next to `now.json` (for tests).
 
 mod card;
+mod pill;
 #[allow(non_snake_case, non_camel_case_types, dead_code, clippy::all)]
 mod widgets;
 
@@ -59,24 +60,42 @@ impl Drop for Taskbar { fn drop(&mut self) { unsafe { let _ = CloseHandle(self.0
 
 fn pid_of(now: Option<&Value>) -> u32 { now.and_then(|n| n["pid"].as_u64()).unwrap_or(0) as u32 }
 
-fn current_data() -> String {
-    let now = read_now();
-    let runs = Taskbar::open(pid_of(now.as_ref())).is_some();
-    card::data(now.as_ref(), runs)
+/// What Windows gets: the card's data, and whether there is nothing to show.
+#[derive(Clone, PartialEq)]
+struct Look { data: String, empty: bool }
+
+/// Drawing takes a moment, so the last picture is kept for as long as the taskbar's words stay the same.
+fn look_of(now: Option<&Value>, runs: bool) -> Look {
+    static LAST: Mutex<Option<(Option<Value>, Look)>> = Mutex::new(None);
+    let busy = card::busy(now, runs);
+    let mut last = LAST.lock().unwrap();
+    if let Some((was, look)) = &*last && was.as_ref() == busy { return look.clone(); }
+    let pill = busy.and_then(|n| pill::png(n).inspect_err(|e| log(&format!("drawing failed: {e}"))).ok());
+    let look = Look { data: card::data(busy, pill.as_deref()), empty: busy.is_none() };
+    *last = Some((busy.cloned(), look.clone()));
+    look
 }
 
-fn show(id: &HSTRING, data: &str) -> Result<()> {
+fn current() -> Look {
+    let now = read_now();
+    let runs = Taskbar::open(pid_of(now.as_ref())).is_some();
+    look_of(now.as_ref(), runs)
+}
+
+fn show(id: &HSTRING, look: &Look) -> Result<()> {
     let u = WidgetUpdateRequestOptions::CreateInstance(id)?;
     u.SetTemplate(&card::template().into())?;
-    u.SetData(&data.into())?;
+    u.SetData(&look.data.as_str().into())?;
+    // tells Windows that there is nothing worth showing; what it makes of that is up to Windows
+    let _ = u.SetIsPlaceholderContent(Some(look.empty));
     WidgetManager::GetDefault()?.UpdateWidget(&u)
 }
 
 fn show_all() {
     let ids = WIDGETS.lock().unwrap().clone();
     if ids.is_empty() { return; }
-    let data = current_data();
-    for id in &ids { if let Err(e) = show(id, &data) { log(&format!("update failed: {e}")); } }
+    let look = current();
+    for id in &ids { if let Err(e) = show(id, &look) { log(&format!("update failed: {e}")); } }
 }
 
 fn add(id: HSTRING) {
@@ -95,16 +114,16 @@ struct Provider;
 
 /// Show the widget Windows is asking for. A picture that fails is only logged: the widget itself is
 /// there all the same, and the next change tries again.
-fn asked(what: &str, id: Result<HSTRING>) -> Result<()> {
-    let id = id.inspect_err(|e| log(&format!("{what}: no id: {e}")))?;
-    log(what);
+fn asked(what: &str, c: Result<WidgetContext>) -> Result<()> {
+    let id = c.clone().and_then(|c| c.Id()).inspect_err(|e| log(&format!("{what}: no id: {e}")))?;
+    log(&format!("{what} (size {})", c.and_then(|c| c.Size()).map_or("unknown".into(), |s| s.0.to_string())));
     add(id.clone());
-    if let Err(e) = show(&id, &current_data()) { log(&format!("{what}: picture failed: {e}")); }
+    if let Err(e) = show(&id, &current()) { log(&format!("{what}: picture failed: {e}")); }
     Ok(())
 }
 
 impl IWidgetProvider_Impl for Provider_Impl {
-    fn CreateWidget(&self, c: Ref<WidgetContext>) -> Result<()> { asked("widget added", c.ok().and_then(|c| c.Id())) }
+    fn CreateWidget(&self, c: Ref<WidgetContext>) -> Result<()> { asked("widget added", c.ok().cloned()) }
     fn DeleteWidget(&self, id: &HSTRING, _state: &HSTRING) -> Result<()> {
         log("widget removed");
         let mut w = WIDGETS.lock().unwrap();
@@ -114,8 +133,8 @@ impl IWidgetProvider_Impl for Provider_Impl {
     }
     /// The card has no buttons.
     fn OnActionInvoked(&self, _a: Ref<WidgetActionInvokedArgs>) -> Result<()> { log("action"); Ok(()) }
-    fn OnWidgetContextChanged(&self, a: Ref<WidgetContextChangedArgs>) -> Result<()> { asked("size changed", a.ok().and_then(|a| a.WidgetContext()).and_then(|c| c.Id())) }
-    fn Activate(&self, c: Ref<WidgetContext>) -> Result<()> { asked("shown", c.ok().and_then(|c| c.Id())) }
+    fn OnWidgetContextChanged(&self, a: Ref<WidgetContextChangedArgs>) -> Result<()> { asked("size changed", a.ok().and_then(|a| a.WidgetContext())) }
+    fn Activate(&self, c: Ref<WidgetContext>) -> Result<()> { asked("shown", c.ok().cloned()) }
     fn Deactivate(&self, _id: &HSTRING) -> Result<()> { log("out of sight"); Ok(()) }
 }
 
@@ -135,8 +154,10 @@ impl IClassFactory_Impl for Factory_Impl {
 
 fn main() -> Result<()> {
     if std::env::args().any(|a| a == "--card") {
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok()?; }
         let _ = std::fs::create_dir_all(dir());
-        let _ = std::fs::write(dir().join("card.json"), format!("{{\"template\":{},\"data\":{}}}", card::template(), current_data()));
+        let _ = std::fs::write(dir().join("card.json"), format!("{{\"template\":{},\"data\":{}}}", card::template(), current().data));
+        if let Some(n) = read_now() { let _ = std::fs::write(dir().join("pill.png"), pill::png(&n)?); }
         return Ok(());
     }
     let _ = std::fs::create_dir_all(dir());
@@ -163,7 +184,7 @@ fn run() {
         Ok(h) => h,
         Err(e) => return log(&format!("folder watch: {e}")),
     };
-    let (mut shown, mut taskbar) = (current_data(), Taskbar::open(pid_of(read_now().as_ref())));
+    let (mut shown, mut taskbar) = (current(), Taskbar::open(pid_of(read_now().as_ref())));
     let mut empty_since = Instant::now();
     loop {
         let mut wait = vec![change];
@@ -178,9 +199,9 @@ fn run() {
         // reading fails for a moment while the file is being replaced: the rename wakes us again
         let now = read_now();
         taskbar = Taskbar::open(pid_of(now.as_ref()));
-        let data = card::data(now.as_ref(), taskbar.is_some());
+        let look = look_of(now.as_ref(), taskbar.is_some());
         // our own log lies in the same folder: only a real change goes to Windows
-        if data != shown { shown = data; show_all(); }
+        if look != shown { shown = look; show_all(); }
     }
 }
 

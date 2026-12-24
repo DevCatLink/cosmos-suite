@@ -6,6 +6,7 @@ pub mod cmdline;
 pub mod indexall;
 pub mod journal;
 pub mod json_merge;
+pub mod pointers;
 pub mod search;
 pub mod speed;
 pub mod startup_bits;

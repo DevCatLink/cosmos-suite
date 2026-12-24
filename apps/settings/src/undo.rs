@@ -47,6 +47,7 @@ pub fn revert(c: &Change) -> Result<(), String> {
         Change::Wallpaper { prev } => wallpaper::restore(prev),
         Change::WallpaperPos { prev } => wallpaper::set_position(*prev),
         Change::Input { id, prev } => input::set(id, *prev),
+        Change::Pointers { prev } => pointers::restore(prev),
         Change::TimeZone { prev } => timezone::set(prev),
         Change::Buds { id, prev } => buds::set_now(id, *prev),
         Change::Hotspot { prev_on } => wifi::set_hotspot(*prev_on),

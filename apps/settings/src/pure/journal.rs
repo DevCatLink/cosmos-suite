@@ -67,6 +67,8 @@ pub enum Change {
     WallpaperPos { prev: i32 },
     /// A SystemParametersInfo input setting (sys/input.rs) and its previous value.
     Input { id: String, prev: i64 },
+    /// The mouse pointers: every value of `Control Panel\Cursors` that a pointer set uses (sys/pointers.rs).
+    Pointers { prev: Vec<(String, Val)> },
     /// Time zone key name ("W. Europe Standard Time").
     TimeZone { prev: String },
     /// A setting of the Galaxy Buds (pure/buds.rs) and its previous value.
@@ -331,7 +333,7 @@ fn same_target(a: &Change, b: &Change) -> bool {
         (Volume { input: a, .. }, Volume { input: b, .. }) | (Mute { input: a, .. }, Mute { input: b, .. }) => a == b,
         (AppVolume { app: a, .. }, AppVolume { app: b, .. }) => a.eq_ignore_ascii_case(b),
         (DisplayMode { device: a, .. }, DisplayMode { device: b, .. }) => a.eq_ignore_ascii_case(b),
-        (Wallpaper { .. }, Wallpaper { .. }) | (WallpaperPos { .. }, WallpaperPos { .. }) | (TimeZone { .. }, TimeZone { .. }) | (Hotspot { .. }, Hotspot { .. }) => true,
+        (Wallpaper { .. }, Wallpaper { .. }) | (WallpaperPos { .. }, WallpaperPos { .. }) | (TimeZone { .. }, TimeZone { .. }) | (Pointers { .. }, Pointers { .. }) | (Hotspot { .. }, Hotspot { .. }) => true,
         (Input { id: a, .. }, Input { id: b, .. }) => a == b,
         _ => false,
     }

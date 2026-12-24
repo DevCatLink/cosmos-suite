@@ -6,7 +6,7 @@ use egui::Ui;
 
 use super::*;
 use crate::actions::{Op, Plan};
-use crate::sys::input;
+use crate::sys::{input, pointers};
 use crate::undo::Change;
 
 const PAGE: &str = "Bluetooth & devices";
@@ -34,6 +34,8 @@ pub fn page(ui: &mut Ui, app: &mut App) {
     section(ui, app, "Mouse", |ui, app| {
         slider_row(ui, app, "mouse_speed", "Pointer speed");
         sep(ui);
+        pointers_row(ui, app);
+        sep(ui);
         choice_row(ui, app, "swap_buttons", "Primary mouse button", &[(0, "Left"), (1, "Right")]);
         sep(ui);
         choice_row(ui, app, "wheel_lines", "Lines to scroll at a time", &[(1, "1"), (3, "3"), (5, "5"), (8, "8"), (12, "12")]);
@@ -59,6 +61,22 @@ pub fn page(ui: &mut Ui, app: &mut App) {
 fn plan(id: &str, title: &str, cur: i64, v: i64, show: impl Fn(i64) -> String) -> Plan {
     Plan { key: format!("input:{id}"), page: PAGE, label: format!("{title}: {} → {}", show(cur), show(v)),
         changes: vec![Change::Input { id: id.into(), prev: cur }], ops: vec![Op::Input { id: id.into(), value: v }] }
+}
+
+/// The Cosmos mouse pointers. Off means back to the pointers from before.
+fn pointers_row(ui: &mut Ui, app: &mut App) {
+    const KEY: &str = "pointers";
+    let on = pointers::on();
+    row(ui, "Cosmos pointers", "Black, rounded mouse pointers with a white edge, in Windows and all apps. Off brings your earlier pointers back.", |ui| {
+        if switch(ui, on) {
+            if on && app.journal.find(KEY).is_some() {
+                app.undo_key(KEY);
+            } else {
+                app.change(Plan { key: KEY.into(), page: PAGE, label: format!("Cosmos pointers: {} → {}", onoff(on), onoff(!on)),
+                    changes: vec![Change::Pointers { prev: pointers::current() }], ops: vec![Op::Pointers(!on)] }, "");
+            }
+        }
+    });
 }
 
 /// A slider that applies when it's let go (one undo entry).

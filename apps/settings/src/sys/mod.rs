@@ -21,6 +21,7 @@ pub mod monitor;
 pub mod network;
 pub mod notif;
 pub mod pins;
+pub mod pointers;
 pub mod powercfg;
 pub mod procs;
 pub mod services;

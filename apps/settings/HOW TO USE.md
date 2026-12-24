@@ -122,7 +122,7 @@ The row "Wi-Fi details in Cosmos Taskbar" jumps to the location switch the taskb
 
 ### Bluetooth & devices
 Bluetooth switch, Add a device, **Paired devices** with **Remove** (asks first, can't be undone: pair it
-again to use it), **Mouse** (pointer speed, primary button, lines to scroll), **Keyboard** (repeat delay
+again to use it), **Mouse** (pointer speed, **Cosmos pointers**, primary button, lines to scroll), **Keyboard** (repeat delay
 and rate), and links for the touchpad (Windows has no documented API for it), typing, pen and printers.
 
 ### Display
@@ -352,6 +352,11 @@ whenever a page opens or its window comes to the front, so changes made in the a
 * **Network & internet**: connection, mobile hotspot, proxy, known networks with Forget.
 * **Bluetooth & devices**: paired devices with Remove, mouse and keyboard settings.
 * Search knows all of them too ("Zeitzone", "Zwischenablage", "Maus", "deinstallieren", "nicht stören"…).
+
+## What's new in 0.4.17
+
+- **Cosmos pointers** (Bluetooth & devices, Mouse): black, rounded mouse pointers with a white edge, for Windows and all
+  apps. The switch is off until you turn it on. Turning it off brings back the pointers you had before.
 
 ## What's new in 0.4.16
 

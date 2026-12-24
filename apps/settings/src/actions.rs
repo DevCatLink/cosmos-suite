@@ -29,6 +29,8 @@ pub enum Op {
     Wallpaper(String),
     WallpaperPos(i32),
     Input { id: String, value: i64 },
+    /// The Cosmos mouse pointers: on, or back to what was there before.
+    Pointers(bool),
     TimeZone(String),
     Hotspot(bool),
     /// A setting of the connected Galaxy Buds.
@@ -62,6 +64,7 @@ impl Op {
             Op::Wallpaper(p) => sys::wallpaper::set_all(p),
             Op::WallpaperPos(p) => sys::wallpaper::set_position(*p),
             Op::Input { id, value } => sys::input::set(id, *value),
+            Op::Pointers(on) => sys::pointers::set(*on),
             Op::TimeZone(k) => sys::timezone::set(k),
             Op::Hotspot(on) => sys::wifi::set_hotspot(*on),
             Op::Buds { id, value } => sys::buds::set_now(id, *value),

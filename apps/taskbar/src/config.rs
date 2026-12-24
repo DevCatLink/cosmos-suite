@@ -17,7 +17,9 @@ impl Backdrop {
 pub enum Align { #[default] Center, Left }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize, Default)]
-pub enum Shape { Floating, #[default] Docked }
+pub enum Shape { Floating, #[default] Docked,
+    /// Floating, split into islands (apps in the middle, status and clock on the right), solid
+    Islands }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize, Default)]
 pub enum SearchAction { #[default] Launcher, WindowsSearch }

@@ -37,7 +37,9 @@ impl Default for Geo {
 pub fn compute(cfg: &Config, material: bool, mon: RECT, scale: f32) -> Geo {
     let px = |dip: f32| (dip * scale).round() as i32;
     let h = px(cfg.size as f32);
-    let floating = cfg.shape == Shape::Floating;
+    let floating = matches!(cfg.shape, Shape::Floating | Shape::Islands);
+    // islands are always drawn by us (a window material would fill the gaps between them)
+    let material = material && cfg.shape != Shape::Islands;
     let (gx, gtop, gbot) = if floating { (px(8.0), px(6.0), px(6.0)) } else { (0, 0, 0) };
     let reserve = h + gtop + gbot;
     let strip = RECT { left: mon.left, top: mon.bottom - reserve, right: mon.right, bottom: mon.bottom };

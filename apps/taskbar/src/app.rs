@@ -601,7 +601,7 @@ impl App {
         // the accent methods don't need Windows.UI.Composition, only the host backdrop does
         let comp_ok = self.host_glass || matches!(crate::glass::method(), crate::glass::Method::Accent | crate::glass::Method::BlurBehind);
         let on = self.cfg.frosted && comp_ok && !crate::glass::broken() && crate::glass::transparency_on() && !crate::glass::battery_saver();
-        let floating = self.cfg.shape == crate::config::Shape::Floating;
+        let floating = matches!(self.cfg.shape, crate::config::Shape::Floating | crate::config::Shape::Islands);
         let accent = match self.cfg.glass_bar.as_str() { "accent" => true, "backdrop" => false, _ => !floating };
         let a = (ui::tint_alpha(ui::Level::Bar) * 255.0) as u8;
         let state = (on, accent, a);

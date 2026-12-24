@@ -131,7 +131,7 @@ pub fn draw(ui: &mut Ui, cfg: &mut Config, look: &mut SuiteLook, c: &Ctx, out: &
 fn more_settings(ui: &mut Ui, cfg: &mut Config, look: &mut SuiteLook, c: &Ctx, out: &mut Vec<Cmd>) {
     let p = pal();
     card(ui, "Buttons", |ui| {
-        row(ui, "Style", None, |ui| { if segmented(ui, &mut cfg.shape, &[(Shape::Floating, "Floating"), (Shape::Docked, "Edge to edge")]) { out.push(Cmd::Changed); } });
+        row(ui, "Style", None, |ui| { if segmented(ui, &mut cfg.shape, &[(Shape::Floating, "Floating"), (Shape::Islands, "Islands"), (Shape::Docked, "Edge to edge")]) { out.push(Cmd::Changed); } });
         row(ui, "Hide when not in use", Some("Off: the bar is always shown"), |ui| { if switch(ui, &mut cfg.autohide).changed() { out.push(Cmd::Changed); } });
         row(ui, "Colours", None, |ui| {
             let mut i = look.palette_index();

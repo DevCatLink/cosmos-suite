@@ -122,7 +122,12 @@ pub fn draw(ui: &mut egui::Ui, v: &View, st: &mut State, out: &mut Vec<Action>) 
     if st.drag.is_some() && !ui.input(|i| i.pointer.any_down() || i.pointer.any_released()) { st.drag = None; }
 
     // ---- background
-    if super::glass_on() {
+    // Islands: no bar behind everything; each cluster gets its own solid pill, drawn
+    // into this slot at the end once the clusters are laid out (so it sits under their items)
+    let islands = v.cfg.shape == crate::config::Shape::Islands;
+    let island_slot = painter.add(egui::Shape::Noop);
+    if islands {
+    } else if super::glass_on() {
         // One UI 9 bar: live blur from the plain blur-behind accent (docked) or the backdrop (floating), tint, highlight
         super::glass(&painter, pill, v.radius, super::Level::Bar);
     } else if v.translucent {
@@ -133,7 +138,7 @@ pub fn draw(ui: &mut egui::Ui, v: &View, st: &mut State, out: &mut Vec<Action>) 
         painter.rect_filled(pill, v.radius, p.bar);
         painter.rect_stroke(pill, v.radius, Stroke::new(1.0, p.line), egui::StrokeKind::Inside);
     }
-    if !v.floating && !super::glass_on() { painter.hline(pill.x_range(), pill.top() + 0.5, Stroke::new(1.0, p.line)); }
+    if !v.floating && !islands && !super::glass_on() { painter.hline(pill.x_range(), pill.top() + 0.5, Stroke::new(1.0, p.line)); }
     // empty bar: right-click menu (added first so every item sits on top of it)
     let bg = ui.interact(pill, Id::unique("bar-bg"), Sense::click());
     if bg.secondary_clicked() { out.push(Action::BarMenu(bg.interact_pointer_pos().map_or(pill.center().x, |q| q.x))); }
@@ -254,6 +259,7 @@ pub fn draw(ui: &mut egui::Ui, v: &View, st: &mut State, out: &mut Vec<Action>) 
     if r.hovered() { st.hover = Some((Hit::Overflow, or)); }
     if r.clicked() { out.push(Action::Overflow); }
     let mut right_edge = or.left() - 8.0;
+    let mut status_left = or.left();
     if v.keyboard {
         let kr = Rect::from_min_max(pos2(or.left() - GAP - 34.0, cy - cell / 2.0), pos2(or.left() - GAP, cy + cell / 2.0));
         let r = ui.interact(kr, Id::unique("keyboard"), Sense::click());
@@ -262,6 +268,7 @@ pub fn draw(ui: &mut egui::Ui, v: &View, st: &mut State, out: &mut Vec<Action>) 
         if r.hovered() { st.hover = Some((Hit::Keyboard, kr)); }
         if r.clicked() { out.push(Action::Keyboard); }
         right_edge = kr.left() - 8.0;
+        status_left = kr.left();
     }
 
     // ---- apps cluster: Start, Search, Cosmos Studio group, pinned + running apps
@@ -408,6 +415,23 @@ pub fn draw(ui: &mut egui::Ui, v: &View, st: &mut State, out: &mut Vec<Action>) 
         }
         x += zone_items.len() as f32 * (cell + GAP) - GAP;
         if is_suite { x += 4.0; }
+    }
+
+    if islands {
+        // apps island around Start … last app; status island from the overflow arrow to the edge
+        let pad = ((h - cell) / 2.0).max(4.0) + 2.0;
+        let apps = Rect::from_min_max(pos2(cluster_left - pad, pill.top()), pos2(x + pad, pill.bottom()));
+        let status = Rect::from_min_max(pos2(status_left - pad, pill.top()), pill.right_top() + vec2(0.0, h));
+        let rr = egui::CornerRadius::same(v.radius.clamp(0.0, 255.0) as u8);
+        let sh = egui::Shadow { offset: [0, 4], blur: 14, spread: 0, color: Color32::from_black_alpha(100) };
+        let mut shapes = Vec::new();
+        for isl in [apps, status] {
+            if isl.width() <= 0.0 { continue; }
+            shapes.push(sh.as_shape(isl, rr).into());
+            shapes.push(egui::Shape::rect_filled(isl, rr, p.bar));
+            shapes.push(egui::Shape::rect_stroke(isl, rr, Stroke::new(1.0, p.line), egui::StrokeKind::Inside));
+        }
+        painter.set(island_slot, egui::Shape::Vec(shapes));
     }
 
     // Now Bar at the left edge (where Windows 11 has its widgets button); with the apps aligned

@@ -1,35 +1,30 @@
 {
   "format": 1,
   "channel": "stable",
-  "updated": 1798055073,
+  "updated": 1798126463,
   "releases": [
     {
       "app": "Chat",
       "platform": "windows-x64",
-      "version": "0.4.2",
-      "dir": "Chat/0.4.2-x64",
-      "notes": "",
-      "published": 1798055071,
+      "version": "0.4.3",
+      "dir": "Chat/0.4.3-x64",
+      "notes": "Opening Cosmos AI right after closing it works.",
+      "published": 1798126462,
       "files": [
         {
           "path": "GalaxyAI.exe",
           "size": 693248,
-          "sha256": "1a88fb3cca7e13529223116b78d2d6063e18fa5f993dc070e20ec74140481f2a"
-        },
-        {
-          "path": "GalaxyAIEngine.exe",
-          "size": 6560256,
-          "sha256": "8418f40b72fb78c3c506c51439a874680c33fbd7974bde80292b734e6e9c9442"
+          "sha256": "315afc70d28aeee33a7b0081d2bf625240b5c4362c9f4053e61584d333b3a1fd"
         },
         {
           "path": "GalaxyChat.exe",
-          "size": 1246720,
-          "sha256": "867f73c0f0a8ef20069aaa7c5f3c26c3b7d72edf425458c1928439acdeaec595"
+          "size": 1245696,
+          "sha256": "97bfe5cd690e3321869e74797f54bbf385263f743ca814fef32fc1fce9388a3e"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 14839,
-          "sha256": "a677c5df4f952468672f312e780c98d30443b041abe781f894146aa1b65aa074"
+          "size": 14944,
+          "sha256": "66bda8550bb504843ba27a6e8cac82a8da6f7e3dcd43d73d4522c5530374e8d8"
         },
         {
           "path": "LICENSE.txt",
@@ -61,20 +56,20 @@
     {
       "app": "Desktop",
       "platform": "windows-x64",
-      "version": "0.4.0",
-      "dir": "Desktop/0.4.0-x64",
-      "notes": "",
-      "published": 1798055071,
+      "version": "0.4.1",
+      "dir": "Desktop/0.4.1-x64",
+      "notes": "The menu and widgets come back by themselves after a graphics driver update. Renaming a file such as .gitignore selects its whole name.",
+      "published": 1798126462,
       "files": [
         {
           "path": "GalaxyDesktop.exe",
-          "size": 5313024,
-          "sha256": "6ff655d54834caf9a799d022ef1709ecba2a8fd7e3533b311819b444aeee584a"
+          "size": 5319680,
+          "sha256": "e44819b6eeb72287d5b4170abfaf7e5fe8caf21f4521b1008ceabfb3e7d86a16"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 12538,
-          "sha256": "004303727e4753f4b8795d4b1c9c92434eb5721469584a65aa925f1eedff9072"
+          "size": 12709,
+          "sha256": "bfc8a068d16f2a9b4d37d4ab7f618c8fd1596d1c6254f87d7ef8234d6d8cacd3"
         },
         {
           "path": "LICENSE.txt",
@@ -96,20 +91,20 @@
     {
       "app": "Display",
       "platform": "windows-x64",
-      "version": "0.2.10",
-      "dir": "Display/0.2.10-x64",
-      "notes": "",
-      "published": 1798055071,
+      "version": "0.2.11",
+      "dir": "Display/0.2.11-x64",
+      "notes": "The window comes back by itself after a graphics driver update. Opens faster from the second start on. No crash when it starts right after Windows.",
+      "published": 1798126462,
       "files": [
         {
           "path": "GalaxyDisplay.exe",
-          "size": 6734336,
-          "sha256": "223c59053d7de7f87f68a7abdc7fbcb7bd413a1e4671d777fa311d2e168e5a03"
+          "size": 6748160,
+          "sha256": "da5878e3453f2ee7850fdb7fe27f1d7f69691f31ee06e260d761de18fbd9c615"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 16298,
-          "sha256": "92dfe09c17a26403d2edeca9ee85d5f13883bc335644ba4493a674be86266c71"
+          "size": 16572,
+          "sha256": "035b23dc15532115f080dcf182ca141666b1aa00c68cd3c98846ca80e74cd1e3"
         },
         {
           "path": "LICENSE.txt",
@@ -136,20 +131,20 @@
     {
       "app": "Files",
       "platform": "windows-x64",
-      "version": "0.6.0",
-      "dir": "Files/0.6.0-x64",
-      "notes": "",
-      "published": 1798055071,
+      "version": "0.6.1",
+      "dir": "Files/0.6.1-x64",
+      "notes": "The window comes back by itself after a graphics driver update.",
+      "published": 1798126462,
       "files": [
         {
           "path": "GalaxyFiles.exe",
-          "size": 9226240,
-          "sha256": "12b0f9581485eb3d7cd2c13aec501c034a83e98c30a2d343865c25b644130e48"
+          "size": 9233920,
+          "sha256": "45c4be5c43db5fb7070e69772fcf7ba7186085e46eb56c5d4efdab20a92033b6"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 21550,
-          "sha256": "d366cd96181ec966e35816fd53b3dec6910d455aa9f54de0cc907e9211268e0c"
+          "size": 21692,
+          "sha256": "41275cf8b475fd59a443bd54c39b04c1e1fc1e270caee6061948a4197b8211ab"
         },
         {
           "path": "LICENSE.txt",
@@ -176,20 +171,20 @@
     {
       "app": "Gallery",
       "platform": "windows-x64",
-      "version": "0.3.1",
-      "dir": "Gallery/0.3.1-x64",
-      "notes": "",
-      "published": 1798055072,
+      "version": "0.3.2",
+      "dir": "Gallery/0.3.2-x64",
+      "notes": "The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
+      "published": 1798126462,
       "files": [
         {
           "path": "GalaxyGallery.exe",
-          "size": 6338048,
-          "sha256": "bcd284353749d5249d749793f73c86dea93e47b8a664e8475bcad450133ae6b2"
+          "size": 6409728,
+          "sha256": "e1829d4cd4516f885ef824325428c9443829983a30a65078c20c46cbc3772b99"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 12520,
-          "sha256": "cd5df3098716ceeace26b89bea3bb8b46cf92e0201e5d6f7838ec2fb43e103d9"
+          "size": 12703,
+          "sha256": "145491d112cafd3d3f256ed355a2de41f9b4a4620a916b5515f0b38499ae6d4c"
         },
         {
           "path": "LICENSE.txt",
@@ -246,20 +241,20 @@
     {
       "app": "Lounge",
       "platform": "windows-x64",
-      "version": "0.1.2",
-      "dir": "Lounge/0.1.2-x64",
-      "notes": "",
-      "published": 1798055072,
+      "version": "0.1.3",
+      "dir": "Lounge/0.1.3-x64",
+      "notes": "Running calls no longer end when a page stops answering for a moment. Missing notifications and a missing tray icon are fixed. Opening Lounge right after closing it works.",
+      "published": 1798126463,
       "files": [
         {
           "path": "GalaxyLounge.exe",
-          "size": 1174528,
-          "sha256": "f34e3f04f8e009bce5abbecfaa14e9b1aaab71914198e8190d30b27d4c086f1a"
+          "size": 1179648,
+          "sha256": "f343f3437568426c6d034a14505f01a0f94ac1a592c33d7884053bce3b848101"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 4747,
-          "sha256": "8019cb4fed90bbdb8d1e8f5b9f47f6f9ad598a4b7ed2f5d9d450a29a64969e8a"
+          "size": 5451,
+          "sha256": "242a3d0557b2ca062ee37f271e14cf751b03d4fac6fbefb05ab98ef3b591c3db"
         },
         {
           "path": "LICENSE.txt",
@@ -286,20 +281,20 @@
     {
       "app": "Mail",
       "platform": "windows-x64",
-      "version": "0.2.5",
-      "dir": "Mail/0.2.5-x64",
-      "notes": "",
-      "published": 1798055072,
+      "version": "0.2.6",
+      "dir": "Mail/0.2.6-x64",
+      "notes": "The window comes back by itself after a graphics driver update. Attaching files shows folder lists correctly and no longer downloads online-only files for a preview. Opens faster from the second start on.",
+      "published": 1798126463,
       "files": [
         {
           "path": "GalaxyMail.exe",
-          "size": 10308096,
-          "sha256": "5d80b76f2363996f84ada7e293f6e44355d594445ad153e2671bfab55787baaf"
+          "size": 10428416,
+          "sha256": "0ba22df5ca13cc66e85cea317ab1fd8e4d665ef5de1585285fc85e5332795151"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 11882,
-          "sha256": "60d9a120e7122ab14c3acd69162609982c5eba29dcd7ad2bdc4fad28a853b4ad"
+          "size": 12317,
+          "sha256": "7087584ee6dc12b9161b7e7bb513a223f50ec3f49ed8b23accf03b38d89f1239"
         },
         {
           "path": "LICENSE.txt",
@@ -308,8 +303,8 @@
         },
         {
           "path": "THIRD-PARTY-LICENSES.txt",
-          "size": 384874,
-          "sha256": "bfe96e20d2c4ff578803b0d8bb2f2f52e87a08aca5fb8d97d4dffd81169d3a11"
+          "size": 384654,
+          "sha256": "70e7e449d8392410cd32e852589aaf6b83ff28f5ccc0083953c8e391b56dfdb1"
         },
         {
           "path": "libunwind.dll",
@@ -321,15 +316,15 @@
     {
       "app": "Messenger",
       "platform": "windows-x64",
-      "version": "0.1.7",
-      "dir": "Messenger/0.1.7-x64",
-      "notes": "",
-      "published": 1798055072,
+      "version": "0.1.8",
+      "dir": "Messenger/0.1.8-x64",
+      "notes": "Small clean-ups inside; it looks and works as before.",
+      "published": 1798126463,
       "files": [
         {
           "path": "GalaxyMessenger.exe",
-          "size": 1152512,
-          "sha256": "08e597c8286b8b3ed9b9b4376512140eb85520e648e7c53635a3a9c44a2cb801"
+          "size": 1153024,
+          "sha256": "c990d204ec41e265061b492b175fe90fd1231f7b4f5efc51d303ec21c402832c"
         },
         {
           "path": "HOW TO USE.md",
@@ -361,20 +356,20 @@
     {
       "app": "Motion",
       "platform": "windows-x64",
-      "version": "0.3.0",
-      "dir": "Motion/0.3.0-x64",
-      "notes": "",
-      "published": 1798055072,
+      "version": "0.3.1",
+      "dir": "Motion/0.3.1-x64",
+      "notes": "Videos with a changing frame rate play correctly. Transitions downloaded in Cosmos Studio appear again. The window comes back by itself after a graphics driver update.",
+      "published": 1798126463,
       "files": [
         {
           "path": "GalaxyMotion.exe",
-          "size": 9662976,
-          "sha256": "01a1b8c78fe21306a1b8b5abd13eb5605926534d7af805989a46fa87113c69e6"
+          "size": 9783808,
+          "sha256": "d59c37fd924e37a98fe146e3610100227a15857c09a548d3c124846e67094965"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 16560,
-          "sha256": "4676bb710f0c11660ec9b14f33b60c183e9b9278ab946ce0d39c3ecb2b720d4e"
+          "size": 16955,
+          "sha256": "c5506a8909c270ee42432a3c21783016332a48ae696c356edf63250ed82dc974"
         },
         {
           "path": "LICENSE.txt",
@@ -396,20 +391,20 @@
     {
       "app": "Music",
       "platform": "windows-x64",
-      "version": "0.1.3",
-      "dir": "Music/0.1.3-x64",
-      "notes": "",
-      "published": 1798055072,
+      "version": "0.1.4",
+      "dir": "Music/0.1.4-x64",
+      "notes": "The tray icon no longer goes missing. The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
+      "published": 1798126463,
       "files": [
         {
           "path": "GalaxyMusic.exe",
-          "size": 5788160,
-          "sha256": "90aacb988d0773bc5da4a0f6cded66c1c1fccee1a521e29f51ec8cf16c97eb57"
+          "size": 5799424,
+          "sha256": "9709d412229a867f3ab04c551b62ed16e2a7fee86377b4114e1380ed161edb4c"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 3333,
-          "sha256": "f3f7dbb35395bd83f3d9872b4f211a8b02015c50956f78656a9b206b2dd4460d"
+          "size": 3618,
+          "sha256": "1372e1249b0ef03514ccbab5e47eda18356fbd4409ac2699af6827d8060b8e46"
         },
         {
           "path": "LICENSE.txt",
@@ -436,20 +431,20 @@
     {
       "app": "Photo",
       "platform": "windows-x64",
-      "version": "0.3.0",
-      "dir": "Photo/0.3.0-x64",
-      "notes": "",
-      "published": 1798055072,
+      "version": "0.3.1",
+      "dir": "Photo/0.3.1-x64",
+      "notes": "The window comes back by itself after a graphics driver update.",
+      "published": 1798126463,
       "files": [
         {
           "path": "GalaxyPhoto.exe",
-          "size": 7808512,
-          "sha256": "cc1887c5c50095e9679ab87c0a30d0cb63bccfa178d950305d5e734d776893cf"
+          "size": 7866880,
+          "sha256": "ce0720a274c92af67de06fef861208469edc0d0fc9e02d5955cc2ca3f3b9b5bd"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 17946,
-          "sha256": "958f0cb25b1b9077a4ec02a3753f62c6d4406fead6e2014a2a04bead3cd5f1e2"
+          "size": 18088,
+          "sha256": "cebb2f1507d78dfcf1ebef35dd2cd2aca0592c05076d87c36e1d20af9c1fb1d3"
         },
         {
           "path": "LICENSE.txt",
@@ -471,15 +466,15 @@
     {
       "app": "Play",
       "platform": "windows-x64",
-      "version": "0.2.7",
-      "dir": "Play/0.2.7-x64",
-      "notes": "",
-      "published": 1798055072,
+      "version": "0.2.8",
+      "dir": "Play/0.2.8-x64",
+      "notes": "The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
+      "published": 1798126463,
       "files": [
         {
           "path": "GalaxyPlay.exe",
-          "size": 7878144,
-          "sha256": "9ba20ca9ce716bdce3878855e885a665e8fb03b32654e80a10911f0d468a27fc"
+          "size": 7887360,
+          "sha256": "3c3447ba57058d35cbd9798932a741fc98a35eb0d06606bdd42d583dda93c37b"
         },
         {
           "path": "HOW TO USE.md",
@@ -516,20 +511,20 @@
     {
       "app": "Record",
       "platform": "windows-x64",
-      "version": "0.4.0",
-      "dir": "Record/0.4.0-x64",
-      "notes": "",
-      "published": 1798055072,
+      "version": "0.4.2",
+      "dir": "Record/0.4.2-x64",
+      "notes": "Remembers whether you last used the small recorder or the big window. The big window has a button back to the small one. Opens faster from the second start on.",
+      "published": 1798126463,
       "files": [
         {
           "path": "GalaxyRecord.exe",
-          "size": 9155584,
-          "sha256": "fa46474c5363837b5b717a6cebb697cf949f54b6c01adad1a3a4ebbdcd5ae7fb"
+          "size": 9175552,
+          "sha256": "e34436e25da749f20ab7894cda9f4046d44b8a19e9a0e4bcd1091f00c78ba1c1"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 21380,
-          "sha256": "e4e608011f2178fa950e37007f1d634a856ba668941aff7cc9aef993b0e481d3"
+          "size": 22250,
+          "sha256": "6c6b38bb9c3c9d17d2a46e95fab8a4bb7536d9ef564ed58ec6e5aea8ca2eebd4"
         },
         {
           "path": "LICENSE.txt",
@@ -551,20 +546,20 @@
     {
       "app": "Select",
       "platform": "windows-x64",
-      "version": "0.2.6",
-      "dir": "Select/0.2.6-x64",
-      "notes": "",
-      "published": 1798055072,
+      "version": "0.2.7",
+      "dir": "Select/0.2.7-x64",
+      "notes": "Shift, Ctrl and Alt work inside its window. Opens faster, and no longer ends with an error when Windows gives it no picture of the screen.",
+      "published": 1798126463,
       "files": [
         {
           "path": "GalaxySelect.exe",
-          "size": 4741632,
-          "sha256": "499bf5947113b529ef57d3839ac1dec33ca6e9829bb8c90300d485e948ecffd1"
+          "size": 4753920,
+          "sha256": "317c3d2abbabadaa4e4a3e59fa8ef78d9f10ad3c44b91c69a072ffc9e422f403"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 8352,
-          "sha256": "0386995ceaf142457d383b3347975d903acc856ba161801790474660c1f0bb6a"
+          "size": 8567,
+          "sha256": "4a3b0641423b5a204096bacd4e4b96f148a19defcb7b1d529c1e11fe218d08bd"
         },
         {
           "path": "LICENSE.txt",
@@ -586,20 +581,20 @@
     {
       "app": "Settings",
       "platform": "windows-x64",
-      "version": "0.4.15",
-      "dir": "Settings/0.4.15-x64",
-      "notes": "",
-      "published": 1798055072,
+      "version": "0.4.17",
+      "dir": "Settings/0.4.17-x64",
+      "notes": "New switch Cosmos pointers under Bluetooth and devices, Mouse: black, rounded mouse pointers with a white edge. It is off until you turn it on, and turning it off brings your earlier pointers back. The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
+      "published": 1798126463,
       "files": [
         {
           "path": "GalaxySettings.exe",
-          "size": 7730688,
-          "sha256": "5bb6896f2f32d96de1ad9adf1e3d00fa99cdaa244b2bdf6f7ad1d0d89417692f"
+          "size": 8456192,
+          "sha256": "9a2d6e2bee2fe5247ea1e282821be17e5b350fb667e2a5a9d74d110698412811"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 30318,
-          "sha256": "5e74d6fb5c7a21f7a7b05e954495c296d97df7d0ffca6a9f4dfff14acb1e0a30"
+          "size": 30774,
+          "sha256": "3be8b0e6a7bb99d23543443eeb499b45447068da830bd268ff3eb82884f41cc3"
         },
         {
           "path": "LICENSE.txt",
@@ -621,20 +616,20 @@
     {
       "app": "Share",
       "platform": "windows-x64",
-      "version": "0.2.9",
-      "dir": "Share/0.2.9-x64",
-      "notes": "",
-      "published": 1798055072,
+      "version": "0.2.10",
+      "dir": "Share/0.2.10-x64",
+      "notes": "The history can't get lost if the PC goes off while it is being shortened. The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
+      "published": 1798126463,
       "files": [
         {
           "path": "GalaxyShare.exe",
-          "size": 8435712,
-          "sha256": "e0e9b9490ed28b35362b24215be5a0747e913291b5d03bb8960b4d36e72807c1"
+          "size": 8448000,
+          "sha256": "984c4393fcc16fd163bcd9b47c67fae40ea2ab669bd8e1ed1e0ed0c2d503c632"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 12764,
-          "sha256": "23cbb72f985f00480ef3b2e4907c9b1d8fd57e48b9fa3063616f2e72e641b410"
+          "size": 13120,
+          "sha256": "97ad1e7e117afcb8e08969d59e99f27fb6c56ed04129cf6d6e0a58ae83bbe471"
         },
         {
           "path": "LICENSE.txt",
@@ -661,25 +656,25 @@
     {
       "app": "Taskbar",
       "platform": "windows-x64",
-      "version": "0.3.29",
-      "dir": "Taskbar/0.3.29-x64",
-      "notes": "",
-      "published": 1798055072,
+      "version": "0.3.31",
+      "dir": "Taskbar/0.3.31-x64",
+      "notes": "New Alt+Tab with live previews, window snapping in Cosmos Shell, and faster startup programs. The record button opens the mode you used last. Fixes the taskbar ending when the Control Center was opened in the first minute after switching on.",
+      "published": 1798126463,
       "files": [
         {
           "path": "GalaxyShellGuard.exe",
           "size": 391680,
-          "sha256": "43893acd512fe22d04e0f9562a2ce68ce2162a75723f3013c251f67889793f02"
+          "sha256": "1071be58e182cb50c8263b905225b8bd654565eb01b67588570d98f394fa2bac"
         },
         {
           "path": "GalaxyTaskbar.exe",
-          "size": 15342592,
-          "sha256": "6464ecc60abdf930e666bf4b9df674cfdb83e8976e3cb43c11e8d96347658b16"
+          "size": 15407104,
+          "sha256": "f70a4b5a7c4a83aa0ad42548bee310ce02b4254a3296fcc7917394ae64591eb9"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 61174,
-          "sha256": "02a4b0da36898516a48db623efabfdfcf38ec5f6a905282a3a00758e81b782ef"
+          "size": 63036,
+          "sha256": "a041a36baa47780fc170c9f398875a216d7f712beffc7d519e93b024efb592d8"
         },
         {
           "path": "LICENSE.txt",
@@ -731,15 +726,15 @@
     {
       "app": "Tasks",
       "platform": "windows-x64",
-      "version": "0.4.1",
-      "dir": "Tasks/0.4.1-x64",
-      "notes": "",
-      "published": 1798055072,
+      "version": "0.4.2",
+      "dir": "Tasks/0.4.2-x64",
+      "notes": "The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
+      "published": 1798126463,
       "files": [
         {
           "path": "GalaxyTasks.exe",
-          "size": 6066176,
-          "sha256": "03f002a5289f685f118651f9e25534fc6ac8a7bb1fd019f13598e9462dbdc2d7"
+          "size": 6076928,
+          "sha256": "899dc23a8393c79ebf7ae18d2e31021cbb4000634ec9cb1c528809ea46f6202a"
         },
         {
           "path": "HOW TO USE.md",
@@ -766,25 +761,25 @@
     {
       "app": "Update",
       "platform": "windows-x64",
-      "version": "1.4.0",
-      "dir": "Update/1.4.0-x64",
-      "notes": "",
-      "published": 1798055072,
+      "version": "1.4.1",
+      "dir": "Update/1.4.1-x64",
+      "notes": "The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
+      "published": 1798126463,
       "files": [
         {
           "path": "GalaxyUpdate.com",
           "size": 391680,
-          "sha256": "bf52719e8b720539fe0a33046c7ea83e455c7063bae66e636b601eaab30f64e4"
+          "sha256": "49acf909beb9cc0ec98fcdafa88c727f9fe11dea1e2fc5d75564c8b9fcdb6bd0"
         },
         {
           "path": "GalaxyUpdate.exe",
-          "size": 5983744,
-          "sha256": "23ada9f819745fe0b9b84afdb043142481742325c6990f44ea05d0ecc2a0a56e"
+          "size": 5995520,
+          "sha256": "350bc1aa205ba41c9760be0c0f70816d517a73717de70180f0845c10c66c83db"
         },
         {
           "path": "HOW TO USE.md",
           "size": 11563,
-          "sha256": "4820e8f6d5ae85548c23ab3e6ebd9f4c3fa02f745b69c4edd480c7e87d0103fd"
+          "sha256": "2797edc3c69fad0e4ac8119ab41649c55f588dfc3474cfa6a6a6e4115e5c16fd"
         },
         {
           "path": "LICENSE.txt",
@@ -806,20 +801,20 @@
     {
       "app": "Video",
       "platform": "windows-x64",
-      "version": "1.6.1",
-      "dir": "Video/1.6.1-x64",
-      "notes": "",
-      "published": 1798055072,
+      "version": "1.6.2",
+      "dir": "Video/1.6.2-x64",
+      "notes": "A transition that was only half saved is made again. Show in Explorer works for folders with spaces. The window comes back by itself after a graphics driver update.",
+      "published": 1798126463,
       "files": [
         {
           "path": "GalaxyVideo.exe",
-          "size": 8711680,
-          "sha256": "b0e7263f98fd8d00041261096f91ef1830f6cf2dda5fb3171d2a5fa62ddd9603"
+          "size": 8742912,
+          "sha256": "c8dd4013ae07c4159aaa1d1ad76630ecbe2742d215f6eb6d9885a930872dcec4"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 17789,
-          "sha256": "47ab54cb11ce7ada03acb366aae4c96dd010ae2a5fcd2d30e5b0a5ccf19e6f8a"
+          "size": 18083,
+          "sha256": "e05c96c2e23e1b154dba216be1eefaf51ea68a110ac74478c848f86bb3741738"
         },
         {
           "path": "LICENSE.txt",
@@ -841,20 +836,20 @@
     {
       "app": "Write",
       "platform": "windows-x64",
-      "version": "0.1.2",
-      "dir": "Write/0.1.2-x64",
-      "notes": "",
-      "published": 1798055073,
+      "version": "0.1.3",
+      "dir": "Write/0.1.3-x64",
+      "notes": "The window comes back by itself after a graphics driver update. Opens faster from the second start on. No crash when it starts right after Windows.",
+      "published": 1798126463,
       "files": [
         {
           "path": "GalaxyWrite.exe",
-          "size": 16309760,
-          "sha256": "7b3bdea0423fd3eeb494cac5a2eb77f31e3b1bf4737fb1c536612243e7ad62ea"
+          "size": 16320512,
+          "sha256": "38b1c740ddace5fe73216a80a2b299b87a86ea12651087fbb4b03fea25b2fd41"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 4107,
-          "sha256": "35b471d2f6ce9d26fcc9777ac5f8a040f8a0680129fb4169f58db7e48a80cb44"
+          "size": 4350,
+          "sha256": "1df1ed9153b6f4bc7619b611467ef413f681a7f5b1595da82089440d85930524"
         },
         {
           "path": "LICENSE.txt",

@@ -1,6 +1,6 @@
 # Cosmos Record
 
-Version 0.4.1: a big window with scenes, sources, a sound mixer, recording and live streaming. Since 0.2.2: One UI 9 look with the Screen recorder red, frosted toolbar and cards (matching Galaxy
+Version 0.4.2: a big window with scenes, sources, a sound mixer, recording and live streaming. Since 0.2.2: One UI 9 look with the Screen recorder red, frosted toolbar and cards (matching Galaxy
 Taskbar), a simpler result card, and built-in updates.
 
 Record your screen and take screenshots on your laptop or PC. It replaces Samsung's Screen
@@ -122,6 +122,8 @@ stream it live, or both. The small recorder stays as it is. Open it with the big
 - **Audio mixer**: loudness and mute for the PC's sound and your microphone. The microphone is off until you turn it on.
 - **Controls**: **Start recording**, **Go live**, **Settings**. While something runs, the Now Bar shows it too. While
   the big window is open, **Ctrl + Shift + R** starts and stops the recording there.
+- **Small recorder** closes the big window and opens the toolbar. Cosmos Record remembers which of the two you used last and
+  opens that one the next time. While something runs, stop it first.
 - **Ctrl + Z** undoes changes to scenes, **F11** is full screen. The window itself stays out of your videos (Settings).
 
 **Quality** is chosen to suit the graphics chip: HEVC and 60 fps on a strong graphics card and on
@@ -177,6 +179,7 @@ Cosmos Taskbar and Cosmos Select can start Cosmos Record:
 - `GalaxyRecord.exe --stop`, `--toggle`
 - `GalaxyRecord.exe --screenshot` (add `--region` or `--window` to pick first)
 - `GalaxyRecord.exe --save-replay`, `--settings`
+- `GalaxyRecord.exe --small` (the toolbar), `--studio` (the big window); without either, the one you used last
 - `GalaxyRecord.exe --live-action <id> stop|pause|resume|mic_on|mic_off` (sent by the Now Bar)
 
 ## Tray menu
@@ -207,6 +210,12 @@ uses. Without `--perf` none of this runs.
   nothing until you restore them; closing the window ends the recording and saves it.
 - Settings are stored in `%LOCALAPPDATA%\GalaxyStudio\Record\settings.json`. The look (Solid, Mica, Acrylic) is
   shared by all Cosmos Suite apps.
+
+## What's new in 0.4.2
+
+- Cosmos Record remembers whether you last used the small recorder or the big window, and opens that one. When Cosmos
+  Record is part of Cosmos Taskbar, its taskbar button does this from the next Taskbar version on.
+- The big window has a button **Small recorder** that takes you back to the toolbar.
 
 ## What's new in 0.4.1
 

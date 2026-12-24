@@ -144,6 +144,7 @@ pub mod ic {
     pub const CLOSE: &str = "\u{E8BB}";
     pub const SETTINGS: &str = "\u{E713}";
     pub const FULLSCREEN: &str = "\u{E740}";
+    pub const WINDOW_BACK: &str = "\u{E73F}";
     pub const REGION: &str = "\u{E7A8}";
     pub const WINDOW: &str = "\u{E8A7}";
     pub const WARNING: &str = "\u{E7BA}";

@@ -31,7 +31,7 @@ use super::{find, secret};
 use galaxy_gfx::Device;
 use crate::surface::Surface;
 use crate::live::{Live, Look, Mode, Who};
-use crate::{shell, sys};
+use crate::{config, shell, sys};
 
 const CLASS: PCWSTR = w!("GalaxyStudio.Record.Studio");
 const WM_ENGINE: u32 = WM_APP + 1;
@@ -74,8 +74,14 @@ fn running() -> Option<HWND> { unsafe { FindWindowW(CLASS, PCWSTR::null()) }.ok(
 
 // ---------- called from the small recorder and the command line ----------
 
-/// Start the big window (or bring it to the front).
-pub fn open() { if let Some(exe) = crate::rec::client::engine_exe() { sys::launch(&exe, "--studio"); } }
+/// Start the big window (or bring it to the front). False when that isn't possible.
+pub fn open() -> bool { crate::rec::client::engine_exe().is_some_and(|exe| sys::launch(&exe, "--studio")) }
+
+/// Back to the small recorder, wherever its controls run. False when it can't be started.
+fn open_small() -> bool {
+    config::set_last_mode(false);
+    crate::rec::client::engine_exe().is_some_and(|exe| sys::launch(&exe, "--small"))
+}
 
 /// The recording shortcut: true when the big window is open and took it.
 pub fn toggle_recording() -> bool { running().is_some_and(|h| unsafe { PostMessageW(Some(h), WM_TOGGLE, WPARAM(0), LPARAM(0)) }.is_ok()) }
@@ -102,6 +108,7 @@ pub fn main() {
             if let Some(h) = running() {
                 if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); }
                 let _ = SetForegroundWindow(h);
+                config::set_last_mode(true);
                 return;
             }
             std::thread::sleep(Duration::from_millis(50));
@@ -117,6 +124,7 @@ pub fn main() {
             let t: Vec<u16> = format!("Cosmos Record could not open the big window.\n{e}").encode_utf16().chain([0]).collect();
             MessageBoxW(None, PCWSTR(t.as_ptr()), w!("Cosmos Record"), MB_ICONERROR);
         } else {
+            config::set_last_mode(true);
             pump();
         }
         let _ = MFShutdown();
@@ -213,6 +221,10 @@ fn outside(a: Act) {
         Act::PickImage => None,
         Act::ReplaceImage(id) => Some(id),
         Act::Fullscreen => { fullscreen(hwnd); return; }
+        Act::Small => {
+            if open_small() { unsafe { let _ = DestroyWindow(hwnd); } } else { with(|w| w.trouble("The small recorder could not be started.")); }
+            return;
+        }
         Act::Close => { unsafe { let _ = DestroyWindow(hwnd); } return; }
         _ => return,
     };

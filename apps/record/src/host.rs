@@ -213,6 +213,8 @@ pub fn standalone_main() {
         return;
     }
     let Some(_mutex) = InstanceMutex::take() else {
+        // opened without a wish: the big window can come up right here, which also lets it take the front
+        if args.is_empty() && crate::config::big_was_last() && !crate::live::exists(crate::live::Who::Recorder) { crate::studio::main(); return; }
         crate::app::forward(&args);
         return;
     };

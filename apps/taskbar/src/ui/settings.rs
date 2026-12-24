@@ -133,6 +133,8 @@ fn more_settings(ui: &mut Ui, cfg: &mut Config, look: &mut SuiteLook, c: &Ctx, o
     card(ui, "Buttons", |ui| {
         row(ui, "Style", None, |ui| { if segmented(ui, &mut cfg.shape, &[(Shape::Floating, "Floating"), (Shape::Islands, "Islands"), (Shape::Docked, "Edge to edge")]) { out.push(Cmd::Changed); } });
         row(ui, "Hide when not in use", Some("Off: the bar is always shown"), |ui| { if switch(ui, &mut cfg.autohide).changed() { out.push(Cmd::Changed); } });
+        row(ui, "Icon animations", Some("Hop, bounce and magnify like OpenTaskbar"), |ui| { if switch(ui, &mut cfg.motion.enabled).changed() { out.push(Cmd::Changed); } });
+        row(ui, "Window previews", Some("Off: pointing at an app shows only its name"), |ui| { if switch(ui, &mut cfg.window_previews).changed() { out.push(Cmd::Changed); } });
         row(ui, "Colours", None, |ui| {
             let mut i = look.palette_index();
             let opts: Vec<(usize, &str)> = super::PALETTES.iter().enumerate().rev().map(|(i, p)| (i, p.name)).collect();

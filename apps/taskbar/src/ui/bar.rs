@@ -60,6 +60,17 @@ pub struct State {
     pub now_rect: Option<Rect>,
     /// Apps just launched from the bar (key → egui time): their icon hops twice, like Windows 11.
     pub bounce: std::collections::HashMap<String, f64>,
+    /// Icon motion (ui/motion.rs): per app key the start of its mouse-over effect and whether
+    /// the pointer is still on it; restore hops; attention swings; arrivals; last-window dips.
+    pub hover_fx: std::collections::HashMap<String, (f64, bool)>,
+    pub restore: std::collections::HashMap<String, f64>,
+    pub attention: std::collections::HashMap<String, f64>,
+    pub appear: std::collections::HashMap<String, f64>,
+    pub pin_close: std::collections::HashMap<String, f64>,
+    /// Apps of the last frame: window count, icon rect and texture (for arrivals and departures).
+    seen: Option<std::collections::HashMap<String, (usize, Rect, Option<TextureId>)>>,
+    /// Icons that left the bar and still play their departure: key, icon rect, texture, start.
+    ghosts: Vec<(String, Rect, Option<TextureId>, f64)>,
 }
 
 pub struct View<'a> {
@@ -282,10 +293,37 @@ pub fn draw(ui: &mut egui::Ui, v: &View, st: &mut State, out: &mut Vec<Action>) 
     let boxed = v.search_box && zone(if v.select { 3 } else { 2 }) - cell + SEARCH_W + apps_w <= right_edge - left_min;
     let search_w = if boxed { SEARCH_W } else { cell };
     let total = zone(if v.select { 3 } else { 2 }) - cell + search_w + apps_w;
-    let mut x = match v.cfg.align {
+    let place = |total: f32| match v.cfg.align {
         Align::Center => (pill.center().x - total / 2.0).min(right_edge - total).max(left_min),
         Align::Left => left_min,
     };
+    // Icon motion: icons near the pointer grow (raised cosine around it) and widen their slot,
+    // so the cluster grows with them; targets from the resting layout, eased like OpenTaskbar's spring
+    let mo = &v.cfg.motion;
+    let moving = mo.enabled && crate::surface::motion::full();
+    let now = ui.input(|i| i.time);
+    let lead = zone(if v.select { 3 } else { 2 }) - cell + search_w;
+    let mut rest_c = Vec::new();
+    {
+        let mut xx = place(total) + lead;
+        for (z, is_suite) in [(&suite, true), (&rest, false)] {
+            if z.is_empty() { continue; }
+            xx += 10.0 + if is_suite { 4.0 } else { 0.0 };
+            for n in 0..z.len() { rest_c.push(xx + n as f32 * (cell + GAP) + cell / 2.0); }
+            xx += z.len() as f32 * (cell + GAP) - GAP + if is_suite { 4.0 } else { 0.0 };
+        }
+    }
+    let ptr = ui.ctx().pointer_hover_pos().filter(|q| pill.contains(*q) && st.drag.is_none());
+    let over_apps = ptr.filter(|q| rest_c.first().is_some_and(|&a| q.x >= a - cell) && rest_c.last().is_some_and(|&b| q.x <= b + cell));
+    let keys: Vec<&str> = suite.iter().chain(rest.iter()).map(|&i| v.groups[i].key.as_str()).collect();
+    let scales: Vec<f32> = keys.iter().zip(&rest_c).map(|(k, &c)| {
+        let target = match over_apps { Some(q) if moving => super::motion::magnify_target(mo, q.x - c, cell + GAP), _ => 1.0 };
+        ui.ctx().animate_value_with_time(Id::unique(("mag", *k)), target, super::motion::magnify_follow_s(mo, over_apps.is_some()))
+    }).collect();
+    let extra: Vec<f32> = scales.iter().map(|s| (s - 1.0).max(0.0) * cell * super::motion::SLOT_EXPANSION).collect();
+    let suite_extra: f32 = extra.iter().take(suite.len()).sum();
+    let suite_w = suite_w + suite_extra;
+    let mut x = place(total + extra.iter().sum::<f32>());
     let cluster_left = x;
     let clip = Rect::from_min_max(pos2(pill.left(), pill.top()), pos2(right_edge, pill.bottom()));
     let cp = painter.with_clip_rect(clip);
@@ -338,6 +376,8 @@ pub fn draw(ui: &mut egui::Ui, v: &View, st: &mut State, out: &mut Vec<Action>) 
         x += cell;
     }
 
+    let mut seen_now = std::collections::HashMap::new();
+    let mut slot0 = 0usize; // index into scales/extra of the zone's first app
     for (zone_items, is_suite) in [(&suite, true), (&rest, false)] {
         if zone_items.is_empty() { continue; }
         x += 10.0;
@@ -347,8 +387,10 @@ pub fn draw(ui: &mut egui::Ui, v: &View, st: &mut State, out: &mut Vec<Action>) 
             cp.rect_filled(zr, (cell + 4.0) / 2.0, p.item);
             x += 4.0;
         }
-        let rects: Vec<Rect> = zone_items.iter().enumerate()
-            .map(|(n, _)| Rect::from_center_size(pos2(x + n as f32 * (cell + GAP) + cell / 2.0, cy), vec2(cell, cell))).collect();
+        let rects: Vec<Rect> = {
+            let mut xx = x;
+            (0..zone_items.len()).map(|n| { let w = cell + extra[slot0 + n]; let rr = Rect::from_min_size(pos2(xx, cy - cell / 2.0), vec2(w, cell)); xx += w + GAP; rr }).collect()
+        };
         for (n, &gi) in zone_items.iter().enumerate() {
             let g = &v.groups[gi];
             let rect = rects[n];
@@ -357,6 +399,7 @@ pub fn draw(ui: &mut egui::Ui, v: &View, st: &mut State, out: &mut Vec<Action>) 
             let flashing = g.windows.iter().any(|w| w.flashing);
             let dragging = st.drag.as_deref() == Some(g.key.as_str());
             if r.drag_started() { st.drag = Some(g.key.clone()); }
+            let scale = scales[slot0 + n];
             if dragging
                 && let Some(q) = ui.ctx().pointer_interact_pos() {
                     // live reorder: the pointer entered another button of the same zone
@@ -380,23 +423,18 @@ pub fn draw(ui: &mut egui::Ui, v: &View, st: &mut State, out: &mut Vec<Action>) 
             // icon (lifted under the pointer while dragging)
             let mut c = rect.center() - vec2(0.0, 1.0);
             if dragging && let Some(q) = ui.ctx().pointer_interact_pos() { c = pos2(q.x, c.y - 3.0); }
-            // launch bounce: two hops that die away in 600 ms (not with reduced motion)
-            if let Some(t0) = st.bounce.get(&g.key).copied() {
-                let dt = (ui.input(|i| i.time) - t0) as f32;
-                if dt >= 0.6 || !crate::surface::motion::full() { st.bounce.remove(&g.key); }
-                else { c.y -= 7.0 * (dt * std::f32::consts::PI / 0.3).sin().abs() * (-dt * 3.0).exp(); ui.ctx().request_repaint(); }
-            }
-            let k = if r.is_pointer_button_down_on() && !dragging { 0.88 } else if dragging { 1.1 } else { 1.0 };
-            let ir = Rect::from_center_size(c, vec2(icon, icon) * k);
-            match v.icons.get(gi).copied().flatten() {
-                Some(t) => { cp.image(t, ir, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE); }
-                None => {
-                    // placeholder until the loader delivers: the app's initial in a tile
-                    cp.rect_filled(ir, icon * 0.28, p.hover);
-                    let ch = g.name.chars().next().unwrap_or('?').to_uppercase().to_string();
-                    cp.text(ir.center(), Align2::CENTER_CENTER, ch, FontId::proportional(icon * 0.55), p.text);
-                }
-            }
+            // Icon motion: magnify + mouse-over / launch / restore / attention / arrival / dip
+            let pose = if moving && !dragging { icon_pose(mo, st, &g.key, r.hovered(), flashing, g.windows.len(), g.pin.is_some(), now) } else { super::motion::Pose::REST };
+            if !moving { st.bounce.remove(&g.key); }
+            let press = ui.ctx().animate_value_with_time(Id::unique(("press", &g.key)),
+                if r.is_pointer_button_down_on() && !dragging { super::motion::press_scale(mo.press_depth) } else { 1.0 }, 0.08);
+            let k = if dragging { 1.1 } else { press * scale };
+            let lift = super::motion::magnify_lift(mo, scale, c.y - icon * scale / 2.0 - pill.top() - 2.0);
+            let c = c + vec2(pose.shift, -(lift + pose.lift) + pose.sink * icon);
+            let ir = Rect::from_center_size(c, vec2(icon * k * pose.scale_x, icon * k * pose.scale_y));
+            let tex = v.icons.get(gi).copied().flatten();
+            paint_icon(&cp, tex, ir, pose.angle_deg, pose.opacity, &g.name, icon);
+            seen_now.insert(g.key.clone(), (g.windows.len(), Rect::from_center_size(rect.center() - vec2(0.0, 1.0), vec2(icon, icon)), tex));
             // running indicator: short muted pill, wide accent pill for the active window
             if !g.windows.is_empty() {
                 let target = if active { 16.0 } else if r.hovered() { 10.0 } else { 6.0 };
@@ -407,15 +445,39 @@ pub fn draw(ui: &mut egui::Ui, v: &View, st: &mut State, out: &mut Vec<Action>) 
 
             if r.hovered() && st.drag.is_none() { st.hover = Some((Hit::Group(g.key.clone()), rect)); }
             if r.clicked() {
+                if !active && !g.windows.is_empty() && g.windows.iter().all(|w| w.minimized) { st.restore.insert(g.key.clone(), now); }
                 let shift = ui.input(|i| i.modifiers.shift);
                 out.push(if shift { Action::NewInstance(g.key.clone()) } else { Action::Activate(g.key.clone()) });
             }
             if r.secondary_clicked() { out.push(Action::GroupMenu(g.key.clone(), rect.center().x)); }
             if r.middle_clicked() { out.push(Action::NewInstance(g.key.clone())); }
         }
-        x += zone_items.len() as f32 * (cell + GAP) - GAP;
+        x = rects.last().map_or(x, |l| l.right());
+        slot0 += zone_items.len();
         if is_suite { x += 4.0; }
     }
+    // departures: icons that left since the last frame shrink and fade where they were
+    if let Some(prev) = st.seen.take() {
+        for (k, (_, ir, tex)) in &prev {
+            if !seen_now.contains_key(k) && moving && super::motion::vanish_s(&mo.vanish) > 0.0 { st.ghosts.push((k.clone(), *ir, *tex, now)); }
+        }
+        for (k, (wins, _, _)) in &seen_now {
+            match prev.get(k) {
+                None if moving => { st.appear.insert(k.clone(), now); }
+                Some((before, _, _)) if *before > 0 && *wins == 0 && moving => { st.pin_close.insert(k.clone(), now); }
+                _ => {}
+            }
+        }
+    }
+    st.seen = Some(seen_now);
+    let vs = super::motion::vanish_s(&mo.vanish);
+    st.ghosts.retain(|g| now - g.3 < vs);
+    for (_, ir, tex, t0) in &st.ghosts {
+        let q = super::motion::vanish_pose(&mo.vanish, ((now - t0) / vs) as f32);
+        let r2 = Rect::from_center_size(ir.center() + vec2(q.shift, -q.lift + q.sink * icon), ir.size() * vec2(q.scale_x, q.scale_y));
+        paint_icon(&cp, *tex, r2, q.angle_deg, q.opacity, "", icon);
+    }
+    if !st.ghosts.is_empty() { ui.ctx().request_repaint(); }
 
     if islands {
         // apps island around Start … last app; status island from the overflow arrow to the edge
@@ -556,4 +618,70 @@ fn hover_bg(painter: &egui::Painter, rect: Rect, r: &egui::Response, on_item: bo
     let p = pal();
     if r.is_pointer_button_down_on() { painter.rect_filled(rect, 12.0, p.line); }
     else if r.hovered() { painter.rect_filled(rect, 12.0, if on_item { p.line } else { p.hover }); }
+}
+
+/// The pose of one app icon this frame from every running effect (see ui/motion.rs); keeps the
+/// effect bookkeeping in `st` and asks for the next frame while anything moves.
+#[allow(clippy::too_many_arguments)]
+fn icon_pose(mo: &crate::config::Motion, st: &mut State, key: &str, hovered: bool, flashing: bool, wins: usize, pinned: bool, now: f64) -> super::motion::Pose {
+    use super::motion as m;
+    let mut pose = m::Pose::REST;
+    let mut busy = false;
+    // mouse-over: entering starts one play set; it always plays out, resting never replays it
+    match st.hover_fx.get_mut(key) {
+        Some(e) => { e.1 = hovered; }
+        None if hovered => { st.hover_fx.insert(key.to_string(), (now, true)); }
+        None => {}
+    }
+    if let Some(&(t0, held)) = st.hover_fx.get(key) {
+        match m::event_pose(&mo.mouseover, m::MOUSEOVER_JUMP, 0.0, now - t0) {
+            Some(q) => { pose = pose.combine(q); busy = true; }
+            None if !held => { st.hover_fx.remove(key); }
+            None => {}
+        }
+    }
+    let mut event = |map: &mut std::collections::HashMap<String, f64>, a: &crate::config::EventAnim, jump: f32, pause: f64| {
+        if let Some(&t0) = map.get(key) {
+            match m::event_pose(a, jump, pause, now - t0) { Some(q) => { pose = pose.combine(q); busy = true; } None => { map.remove(key); } }
+        }
+    };
+    event(&mut st.bounce, &mo.launch, m::LAUNCH_JUMP, 0.0);
+    event(&mut st.restore, &mo.restore, m::RESTORE_JUMP, 0.0);
+    if flashing { st.attention.entry(key.to_string()).or_insert(now); } else { st.attention.remove(key); }
+    if let Some(&t0) = st.attention.get(key) && let Some(q) = m::event_pose(&mo.attention, m::ATTENTION_JUMP, m::ATTENTION_PAUSE, now - t0) { pose = pose.combine(q); busy = true; }
+    let a_s = m::appear_s(&mo.appear);
+    if let Some(&t0) = st.appear.get(key) {
+        if a_s > 0.0 && now - t0 < a_s { pose = pose.combine(m::appear_pose(&mo.appear, ((now - t0) / a_s) as f32)); busy = true; } else { st.appear.remove(key); }
+    }
+    let v_s = m::vanish_s(&mo.vanish);
+    if let Some(&t0) = st.pin_close.get(key) {
+        if pinned && wins == 0 && v_s > 0.0 && now - t0 < v_s { pose = pose.combine(m::pinned_close_pose(&mo.vanish, ((now - t0) / v_s) as f32)); busy = true; } else { st.pin_close.remove(key); }
+    }
+    if busy { REPAINT.with(|r| r.set(true)); }
+    pose
+}
+
+thread_local! { static REPAINT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+
+/// An app icon (or its initial while the icon loads), turned by `angle_deg` and faded to `opacity`.
+fn paint_icon(p: &egui::Painter, tex: Option<TextureId>, r: Rect, angle_deg: f32, opacity: f32, name: &str, icon: f32) {
+    if REPAINT.with(|c| c.replace(false)) { p.ctx().request_repaint(); }
+    if opacity <= 0.0 || r.width() <= 0.0 || r.height() <= 0.0 { return; }
+    let tint = Color32::WHITE.gamma_multiply(opacity.clamp(0.0, 1.0));
+    match tex {
+        Some(t) => {
+            let mut mesh = egui::Mesh::with_texture(t);
+            mesh.add_rect_with_uv(r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), tint);
+            if angle_deg != 0.0 { mesh.rotate(egui::emath::Rot2::from_angle(angle_deg.to_radians()), r.center()); }
+            p.add(egui::Shape::mesh(mesh));
+        }
+        None if !name.is_empty() => {
+            // placeholder until the loader delivers: the app's initial in a tile
+            let pl = pal();
+            p.rect_filled(r, r.width() * 0.28, pl.hover.gamma_multiply(opacity));
+            let ch = name.chars().next().unwrap_or('?').to_uppercase().to_string();
+            p.text(r.center(), Align2::CENTER_CENTER, ch, FontId::proportional(icon * 0.55 * r.width() / icon.max(1.0)), pl.text.gamma_multiply(opacity));
+        }
+        None => {}
+    }
 }

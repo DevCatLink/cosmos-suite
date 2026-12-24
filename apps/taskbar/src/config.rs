@@ -100,6 +100,10 @@ pub struct Config {
     #[serde(default)] pub spotify_client_id: String,
     /// Windows 11-style search box in the bar (off: the magnifier button).
     #[serde(default = "yes")] pub search_box: bool,
+    /// Window previews when pointing at an app (off: only its name as a tooltip).
+    #[serde(default = "yes")] pub window_previews: bool,
+    /// Icon motion after OpenTaskbar (magnify, hop, bounce, swing …), see ui/motion.rs.
+    #[serde(default)] pub motion: Motion,
     /// Left Alt+Space opens the search (takes the window-menu shortcut while the bar runs).
     #[serde(default = "yes")] pub alt_space: bool,
     /// 0.3.1 fixed plain Space opening the search; "alt_space" is switched back on once (the
@@ -166,6 +170,71 @@ fn d_accent() -> String { "White".into() }
 fn d_glass_bar() -> String { "auto".into() }
 fn d_glass_popup() -> String { "auto".into() }
 fn yes() -> bool { true }
+
+/// One kind of icon effect (names as in OpenTaskbar's settings).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize, Default)]
+pub enum IconEffect { None, #[default] Hop, Bounce, Pulse, Swing, Spin, Jelly, Shake, Blink }
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize, Default)]
+pub enum AppearEffect { None, #[default] GrowRise, Fade, Pop, Spin }
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize, Default)]
+pub enum VanishEffect { None, #[default] ShrinkFade, Fade, Drop, Spin }
+
+/// An effect played on an event: strength in %, one play in ms, how many plays.
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct EventAnim { pub effect: IconEffect, pub strength: u32, pub duration_ms: u32, pub repeat: u32 }
+
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct AppearAnim { pub effect: AppearEffect, pub strength: u32, pub duration_ms: u32 }
+
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct VanishAnim { pub effect: VanishEffect, pub strength: u32, pub duration_ms: u32 }
+
+/// Icon motion. Off until switched on; the values are a tuned set of OpenTaskbar's effects.
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Motion {
+    pub enabled: bool,
+    pub magnify: bool,
+    /// Peak size in % (100 = off), reach in % of the stock radius, speed in %, lift in points.
+    pub magnify_size: u32,
+    pub magnify_range: u32,
+    pub magnify_speed: u32,
+    pub magnify_lift: u32,
+    /// How far a clicked icon squishes, in % (0 = off).
+    pub press_depth: u32,
+    pub mouseover: EventAnim,
+    pub launch: EventAnim,
+    pub restore: EventAnim,
+    pub attention: EventAnim,
+    pub appear: AppearAnim,
+    pub vanish: VanishAnim,
+}
+
+impl Default for EventAnim { fn default() -> Self { EventAnim { effect: IconEffect::Hop, strength: 100, duration_ms: 500, repeat: 1 } } }
+
+impl Default for AppearAnim { fn default() -> Self { AppearAnim { effect: AppearEffect::GrowRise, strength: 100, duration_ms: 220 } } }
+
+impl Default for VanishAnim { fn default() -> Self { VanishAnim { effect: VanishEffect::ShrinkFade, strength: 100, duration_ms: 240 } } }
+
+impl Default for Motion {
+    fn default() -> Self {
+        Motion {
+            enabled: false, magnify: true,
+            magnify_size: 130, magnify_range: 80, magnify_speed: 120, magnify_lift: 6, press_depth: 14,
+            mouseover: EventAnim { effect: IconEffect::Hop, strength: 150, duration_ms: 600, repeat: 2 },
+            launch: EventAnim { effect: IconEffect::Bounce, strength: 100, duration_ms: 680, repeat: 1 },
+            restore: EventAnim { effect: IconEffect::Hop, strength: 100, duration_ms: 260, repeat: 1 },
+            attention: EventAnim { effect: IconEffect::Swing, strength: 100, duration_ms: 550, repeat: 3 },
+            appear: AppearAnim { effect: AppearEffect::GrowRise, strength: 100, duration_ms: 220 },
+            vanish: VanishAnim { effect: VanishEffect::ShrinkFade, strength: 100, duration_ms: 240 },
+        }
+    }
+}
 
 impl Default for Config {
     fn default() -> Self { serde_json::from_str("{}").unwrap() }

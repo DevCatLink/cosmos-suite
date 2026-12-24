@@ -63,6 +63,24 @@ pub fn page(ui: &mut Ui, app: &mut App) {
             autostart(ui, app, a);
         }
     });
+    section(ui, app, "Animations", |ui, app| {
+        // Icon motion after OpenTaskbar (off by default)
+        cfg_switch(ui, app, F, "motion.enabled", "Icon animations", "Icons hop, bounce and grow like in OpenTaskbar. Off with Windows' animations off or Battery saver too.", false);
+        sep(ui);
+        cfg_switch(ui, app, F, "motion.magnify", "Magnify under the pointer", "Icons near the pointer grow and the bar widens with them.", true);
+        sep(ui);
+        cfg_choice(ui, app, F, "motion.magnify_size", "Magnified size", "", &[(json!(115), "115 %"), (json!(130), "130 %"), (json!(150), "150 %"), (json!(200), "200 %")], json!(130));
+        sep(ui);
+        motion_effect(ui, app, "mouseover", "Pointing at an icon", json!({"effect": "Hop", "strength": 150, "duration_ms": 600, "repeat": 2}));
+        sep(ui);
+        motion_effect(ui, app, "launch", "Starting an app", json!({"effect": "Bounce", "strength": 100, "duration_ms": 680, "repeat": 1}));
+        sep(ui);
+        motion_effect(ui, app, "restore", "Bringing a window back", json!({"effect": "Hop", "strength": 100, "duration_ms": 260, "repeat": 1}));
+        sep(ui);
+        motion_effect(ui, app, "attention", "An app wants attention", json!({"effect": "Swing", "strength": 100, "duration_ms": 550, "repeat": 3}));
+        sep(ui);
+        cfg_switch(ui, app, F, "window_previews", "Window previews", "Pointing at an app shows its windows. Off: only its name. A click cycles through its windows either way.", true);
+    });
     section(ui, app, "Windows taskbar", |ui, app| {
         cfg_switch(ui, app, F, "hide_windows_taskbar", "Hide the Windows taskbar", "While Cosmos Taskbar runs. It comes back when Cosmos Taskbar quits.", true);
         if installed {
@@ -324,5 +342,24 @@ fn pins(ui: &mut Ui, app: &mut App) {
                 else { app.cfg_set(F, "pins", format!("Imported {n} Windows taskbar pin{}", if n == 1 { "" } else { "s" }), &[("pins", Some(json!(l)))]); }
             }
         });
+    });
+}
+
+/// One icon effect choice; writes the whole effect (strength, length, plays) so the taskbar always
+/// reads a complete one, keeping the values that were there.
+fn motion_effect(ui: &mut Ui, app: &mut App, event: &str, title: &str, default: serde_json::Value) {
+    const OPTS: [&str; 8] = ["None", "Hop", "Bounce", "Pulse", "Swing", "Jelly", "Shake", "Blink"];
+    let key = format!("motion.{event}");
+    let mut cur_obj = crate::sys::appcfg::get(&super::cfg(app, F), &key).cloned().filter(|v| v.is_object()).unwrap_or(default.clone());
+    if let (Some(o), Some(d)) = (cur_obj.as_object_mut(), default.as_object()) { for (k, v) in d { o.entry(k.clone()).or_insert(v.clone()); } }
+    let cur = OPTS.iter().position(|o| cur_obj.get("effect").and_then(|e| e.as_str()) == Some(*o));
+    row(ui, title, "", |ui| {
+        undo_chip(ui, app, &format!("cfg:{F}:{key}"));
+        if let Some(i) = segmented(ui, &OPTS, cur) && Some(i) != cur {
+            let from = cur.map(|c| OPTS[c]).unwrap_or("?");
+            let mut v = cur_obj.clone();
+            v["effect"] = json!(OPTS[i]);
+            app.cfg_set(F, &key, format!("{title}: {from} → {}", OPTS[i]), &[(key.as_str(), Some(v))]);
+        }
     });
 }

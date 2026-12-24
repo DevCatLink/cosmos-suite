@@ -1082,7 +1082,7 @@ impl App {
     fn show_peek_for(&mut self, hit: Hit, anchor: Rect) {
         if self.menu_open.is_some() { return; }
         match &hit {
-            Hit::Group(k) if !crate::modules::safe() && self.tasks.group(k).is_some_and(|g| !g.windows.is_empty()) => { let k = k.clone(); self.show_preview(&k, anchor) }
+            Hit::Group(k) if self.cfg.window_previews && !crate::modules::safe() && self.tasks.group(k).is_some_and(|g| !g.windows.is_empty()) => { let k = k.clone(); self.show_preview(&k, anchor) }
             _ => { let t = self.tooltip_text(&hit); self.show_tooltip(t, anchor) }
         }
     }

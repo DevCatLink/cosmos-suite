@@ -25,6 +25,7 @@ The source for the programs in the downloads is this repository at the commit na
 | gl-transitions (`apps/video/assets/gl`, `apps/motion/assets/gl`) | MIT | `LICENSE-gl-transitions` there |
 | Virtual Display Driver (`apps/display/windows/assets/vdd`) | MIT | `LICENSE.txt` there |
 | llama.cpp (in the engine of Cosmos AI) | MIT | `apps/chat/LICENSES.txt` |
+| Icon motion curves in Cosmos Taskbar (`apps/taskbar/src/ui/motion.rs`), ported from OpenTaskbar | MIT, Copyright (c) 2026 OpenTaskbar contributors | `docs/licences/MIT.txt` |
 | GenieX header (`apps/chat/engine/npu/geniex.h`) | BSD-3-Clause | `geniex-LICENSE.txt` there |
 | rawloader, a library in Cosmos Photo | LGPL 2.1 | in `THIRD-PARTY-LICENSES.txt` of the program |
 | WebView2 loader (`WebView2Loader.dll`) | Microsoft's WebView2 SDK licence (BSD style) | `docs/licences/webview2.txt` |

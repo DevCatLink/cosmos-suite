@@ -6,6 +6,7 @@ pub mod battery;
 pub mod control;
 pub mod launcher;
 pub mod menu;
+pub mod motion;
 pub mod nowbar;
 pub mod panel;
 pub mod peek;

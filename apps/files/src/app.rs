@@ -150,6 +150,8 @@ pub struct Pane {
     again: bool,
     /// Column widths of the Details view, made to fit the space there is (0: hidden).
     pub cols: [f32; 4],
+    /// The selection box being drawn with the mouse.
+    pub band: Option<crate::ui::band::Band>,
 }
 
 impl Pane {
@@ -160,7 +162,7 @@ impl Pane {
             filter: String::new(), search: None, cursor: None, anchor: None, rename: None, scroll_to: None, scroll_top: false,
             pending_select: Vec::new(), pending_rename: false, mode: s.view, mode_for: None, sort: s.sort, desc: s.sort_desc, group: s.group,
             layout: Default::default(), type_ahead: (String::new(), Instant::now()), cursor_key: None, asleep: false,
-            archive: None, ask: None, locked: false, again: false, cols: s.columns,
+            archive: None, ask: None, locked: false, again: false, cols: s.columns, band: None,
         };
         p.load(loc);
         p
@@ -180,6 +182,7 @@ impl Pane {
         self.cursor = None;
         self.anchor = None;
         self.rename = None;
+        self.band = None;
         self.refreshing = None;
         self.again = false;
         self.scroll_top = true;
@@ -588,6 +591,7 @@ impl Pane {
         self.cursor = None;
         self.anchor = None;
         self.rename = None;
+        self.band = None;
         self.view_dirty = true;
         self.scroll_top = true;
     }

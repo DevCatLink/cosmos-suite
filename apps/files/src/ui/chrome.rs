@@ -29,6 +29,7 @@ pub fn shortcuts(ctx: &egui::Context, app: &mut App) {
     if ctx.input(|i| i.key_pressed(Key::Escape)) {
         if app.menu.is_some() { app.menu = None; }
         else if app.drag.is_some() { app.drag = None; }
+        else if super::band::cancel(app.pane_mut()) {}
         else if !typing {
             let p = app.pane_mut();
             if p.search.is_some() { p.stop_search(); p.filter.clear(); }

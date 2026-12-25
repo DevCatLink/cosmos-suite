@@ -35,7 +35,9 @@ The other Cosmos Suite apps (Gallery, Photo, Studio, Motion, Share, Mail, Index)
 - Photos and videos show a thumbnail. Programs (.exe), shortcuts (.lnk) and icon files (.ico) show their own icon. Until a thumbnail or icon has loaded, or if a file has none, you see the type's icon. A tile is never blank.
 
 ## Mouse, touch and keyboard
-- Click selects and double-click opens. Use Ctrl+click and Shift+click for more items, or drag a box on empty space to select several.
+- Click selects and double-click opens. Use Ctrl+click and Shift+click for more items, or drag a box to select several.
+  - The box can start anywhere that isn't a picture or a name: between the tiles, on the empty part of a row, or in the margin. Hold **Ctrl** to switch what it touches on or off, or **Shift** to add to the selection. Near the top or bottom edge the list scrolls along, and **Esc** puts the old selection back.
+  - Dragging a file by its picture or name, or anywhere on it once it is selected, moves the file.
 - On the touchscreen, a tap opens. Long-press to select (One UI style). While something is selected, a tap adds or removes items, and swiping scrolls.
 - Right-click, long-press or Shift+F10 opens the Cosmos menu. You can also move through it with ↑ ↓ and Enter.
   - The top row has Cut, Copy, Rename, Share and Delete.
@@ -245,6 +247,9 @@ A clean-up version: many bug fixes, nothing looks or works differently.
 ## What's new in 0.5.1
 - **Cosmos Files can be the default app for ZIP and RAR files** (Settings → General).
 - Takes in the newest shared updater, and no longer names one laptop model.
+
+## What's new in 0.6.2
+- **Fixed: dragging a box to select several files.** It only worked from a few spots, because the rows and tiles took the drag. Now it works in every view, with Ctrl, Shift and scrolling at the edge.
 
 ## What's new in 0.6.1
 

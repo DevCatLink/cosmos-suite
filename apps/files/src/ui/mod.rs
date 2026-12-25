@@ -1,6 +1,7 @@
 //! UI: theme (Windows 11 × One UI 9: true black, rounded cards, pills, One UI blue), shared
 //! widgets and the top-level layout (tabs, address bar, command bar, sidebar, panes, preview).
 
+pub mod band;
 pub mod batch;
 pub mod chrome;
 pub mod glyphs;

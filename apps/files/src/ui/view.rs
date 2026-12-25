@@ -1,6 +1,6 @@
 //! The file views (details, list, icons) — virtualized: only rows inside the viewport are laid
 //! out and painted, so a 50,000-item folder scrolls as smoothly as a 50-item one — plus the Home
-//! page, pane cards (one or two side by side), rubber-band selection, inline rename, item drags.
+//! page, pane cards (one or two side by side), inline rename, item drags.
 
 use std::path::PathBuf;
 
@@ -19,7 +19,7 @@ const DETAILS_H: f32 = 40.0;
 const LIST_W: f32 = 260.0;
 const LIST_H: f32 = 40.0;
 const HEADER_H: f32 = 40.0;
-const GAP: f32 = 8.0;
+pub const GAP: f32 = 8.0;
 
 #[derive(Clone, Debug)]
 pub enum Row { Header(String, usize), Items(u32, u32) }
@@ -37,6 +37,11 @@ pub struct Layout {
     pub page_items: usize,
 }
 use egui::Vec2;
+
+#[cfg(test)]
+impl Layout {
+    pub fn for_test(rows: Vec<Row>, tops: Vec<f32>, cell: Vec2) -> Layout { Layout { rows, tops, cell, ..Default::default() } }
+}
 
 fn row_h(l: &Layout, r: &Row) -> f32 { match r { Row::Header(..) => HEADER_H, Row::Items(..) => l.cell.y } }
 
@@ -125,6 +130,8 @@ fn pane(ui: &mut Ui, app: &mut App, k: usize, outline: bool) -> Vec<Act> {
     if outline { ui.painter().rect_stroke(rect, 26, Stroke::new(1.5, accent()), egui::StrokeKind::Inside); }
     // clicking anywhere in a pane makes it the active one (dual pane)
     if ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(rect) { acts.push(Act::Activate); }
+    // the margins around the files: the selection box may start there too, a click selects nothing
+    let pane_bg = ui.interact(rect, ui.scope_id().with("pane_bg"), if app.touch { Sense::click() } else { Sense::click_and_drag() });
     let inner = rect.shrink2(vec2(16.0, 12.0));
     let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
     let t = app.tab;
@@ -175,11 +182,12 @@ fn pane(ui: &mut Ui, app: &mut App, k: usize, outline: bool) -> Vec<Act> {
         let r = Rect::from_min_size(pos2(avail.center().x - table / 2.0, avail.top()), vec2(table, avail.height()));
         let mut t = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::top_down(egui::Align::Min)));
         details_header(&mut t, p, settings);
-        file_view(&mut t, p, icons, thumbs, settings, drag.is_some(), *touch, p.sel_count() > 0, k, &mut acts);
+        file_view(&mut t, p, icons, thumbs, settings, drag.is_some(), *touch, p.sel_count() > 0, k, &pane_bg, &mut acts);
     }
     let sel_bar = p.sel_count() > 0;
-    if p.mode != ViewMode::Details { file_view(&mut ui, p, icons, thumbs, settings, drag.is_some(), *touch, sel_bar, k, &mut acts); }
-    if sel_bar { selection_bar(&mut ui, app, k, rect); }
+    if p.mode != ViewMode::Details { file_view(&mut ui, p, icons, thumbs, settings, drag.is_some(), *touch, sel_bar, k, &pane_bg, &mut acts); }
+    // (not in the way of the selection box)
+    if sel_bar && p.band.is_none() { selection_bar(&mut ui, app, k, rect); }
     acts
 }
 
@@ -279,7 +287,7 @@ fn details_header(ui: &mut Ui, p: &mut Pane, s: &mut Settings) {
 // ---------------------------------------------------------------- the virtualized view
 
 #[allow(clippy::too_many_arguments)]
-fn file_view(ui: &mut Ui, p: &mut Pane, icons: &mut Icons, thumbs: &mut Thumbs, s: &Settings, dragging: bool, touch: bool, bottom_pad: bool, k: usize, acts: &mut Vec<Act>) {
+fn file_view(ui: &mut Ui, p: &mut Pane, icons: &mut Icons, thumbs: &mut Thumbs, s: &Settings, dragging: bool, touch: bool, bottom_pad: bool, k: usize, pane_bg: &egui::Response, acts: &mut Vec<Act>) {
     let width = ui.available_width() - 10.0;
     build_layout(p, icons, s, width, ui.available_height());
     let mut sa = egui::ScrollArea::vertical().id_salt(("view", k)).auto_shrink([false, false]);
@@ -293,8 +301,13 @@ fn file_view(ui: &mut Ui, p: &mut Pane, icons: &mut Icons, thumbs: &mut Thumbs, 
         let content_rect = Rect::from_min_size(origin + vp.min.to_vec2(), vp.size());
         // background first, so items (added later) win the hit test
         let bg_resp = ui.interact(content_rect, ui.scope_id().with(("bg", k)), if touch { Sense::click() } else { Sense::click_and_drag() });
-        rubber_band(ui, p, &bg_resp, origin, k, p.cols[0]);
-        if bg_resp.clicked() && !ui.input(|i| i.modifiers.ctrl || i.modifiers.shift) { p.clear_sel(); }
+        let press = ui.input(|i| i.pointer.press_origin());
+        let may_box = !touch && !dragging && p.band.is_none() && p.rename.is_none() && past_drag_threshold(ui);
+        if may_box && (bg_resp.is_pointer_button_down_on() || pane_bg.is_pointer_button_down_on()) {
+            if let Some(at) = press { band::begin(ui, p, at, origin); }
+        }
+        band::follow(ui, p, origin, ui.clip_rect());
+        if (bg_resp.clicked() || pane_bg.clicked()) && !ui.input(|i| i.modifiers.ctrl || i.modifiers.shift) { p.clear_sel(); }
         if bg_resp.secondary_clicked() || bg_resp.long_touched() {
             if let Some(pos) = bg_resp.interact_pointer_pos() { p.clear_sel(); acts.push(Act::Menu(pos, Vec::new())); }
         }
@@ -351,13 +364,18 @@ fn file_view(ui: &mut Ui, p: &mut Pane, icons: &mut Icons, thumbs: &mut Thumbs, 
                         // press): primary button held since the press on this item AND moved past
                         // Windows' drag rectangle (SM_CXDRAG/SM_CYDRAG at this DPI, at least 8 px);
                         // a finger swipe scrolls (touch: long-press selects, see the touch rules)
-                        if !touch && !dragging && p.rename.is_none() && resp.is_pointer_button_down_on() && past_drag_threshold(ui) {
+                        if !touch && !dragging && p.band.is_none() && p.rename.is_none() && resp.is_pointer_button_down_on() && past_drag_threshold(ui) {
+                            if let Some(at) = press.filter(|&at| !p.sel[i as usize] && !on_content(ui, p, s, i, rect, at)) {
+                                band::begin(ui, p, at, origin);
+                                ui.ctx().request_repaint(); // it is followed from the next frame on
+                                continue;
+                            }
                             if !p.sel[i as usize] { p.select_only(pos); }
                             let paths = p.selected_paths();
                             let n = paths.len();
                             acts.push(Act::Drag(paths, n));
                         }
-                        if resp.hovered() && !dragging {
+                        if resp.hovered() && !dragging && p.band.is_none() {
                             let tip = tooltip(&e, icons, p, i);
                             resp.on_hover_text_at_pointer(tip);
                         }
@@ -365,6 +383,7 @@ fn file_view(ui: &mut Ui, p: &mut Pane, icons: &mut Icons, thumbs: &mut Thumbs, 
                 }
             }
         }
+        band::paint(ui, p, origin);
         if let Some((pos, m)) = clicked {
             let i = p.view[pos] as usize;
             if p.rename.as_ref().is_some_and(|r| r.idx as usize != i) { acts.push(Act::CommitRename); }
@@ -590,39 +609,27 @@ fn rename_box(ui: &mut Ui, p: &mut Pane, rect: Rect, k: usize, acts: &mut Vec<Ac
     if resp.lost_focus() { acts.push(Act::CommitRename); }
 }
 
-/// Rubber-band selection: drag on empty space (mouse/pen).
-fn rubber_band(ui: &Ui, p: &mut Pane, bg: &egui::Response, origin: Pos2, k: usize, name_w: f32) {
-    let id = egui::Id::unique(("band", k));
-    if bg.drag_started() {
-        if let Some(pos) = bg.interact_pointer_pos() { ui.ctx().data_mut(|d| d.insert_temp(id, pos - origin)); }
-        if !ui.input(|i| i.modifiers.ctrl) { p.clear_sel(); }
-    }
-    let Some(start) = ui.ctx().data(|d| d.get_temp::<Vec2>(id)) else { return };
-    if bg.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) { ui.ctx().data_mut(|d| d.remove::<Vec2>(id)); return; }
-    let Some(now) = ui.ctx().pointer_latest_pos() else { return };
-    let band = Rect::from_two_pos(origin + start, now);
-    ui.painter().rect(band, 4, accent().gamma_multiply(0.18), Stroke::new(1.0, accent()), egui::StrokeKind::Inside);
-    // select every cell the band touches
-    let (y0, y1) = (band.top() - origin.y, band.bottom() - origin.y);
-    let first = p.layout.tops.partition_point(|&t| t < y0).saturating_sub(1);
-    let keep = ui.input(|i| i.modifiers.ctrl);
-    if !keep { p.clear_sel(); }
-    for ri in first..p.layout.rows.len() {
-        let top = p.layout.tops[ri];
-        if top > y1 { break; }
-        if let Row::Items(a, b) = p.layout.rows[ri] {
-            for (c, pos) in (a as usize..b as usize).enumerate() {
-                let r = Rect::from_min_size(origin + vec2(c as f32 * (p.layout.cell.x + GAP), top), p.layout.cell);
-                let hit = if p.mode == ViewMode::Details { r.y_range().intersects(band.y_range()) && band.left() < r.left() + 40.0 + name_w } else { r.intersects(band) };
-                if hit { let i = p.view[pos] as usize; p.sel[i] = true; }
-            }
+/// Is `at` on the item's picture or its name? Those are what a drag picks up; from anywhere else
+/// on the item it draws the selection box.
+fn on_content(ui: &Ui, p: &Pane, s: &Settings, i: u32, rect: Rect, at: Pos2) -> bool {
+    let e = &p.shown()[i as usize];
+    let name = display_name(e, s);
+    match p.mode {
+        ViewMode::Icons => {
+            let side = rect.width() - 16.0;
+            let pic = Rect::from_min_size(rect.min + vec2(8.0, 8.0), vec2(side, side));
+            // a thumbnail fills the square, an icon only its middle
+            let icon = if s.thumbnails && thumb_job(p, i).is_some() { side } else { (side * 0.62).min(128.0) };
+            let g = tile_label(ui.painter(), name, rect.width() - 12.0);
+            let label = Rect::from_min_size(pos2(rect.center().x - g.size().x / 2.0, pic.bottom() + 4.0), g.size());
+            Rect::from_center_size(pic.center(), vec2(icon, icon)).contains(at) || label.expand(3.0).contains(at)
+        }
+        ViewMode::Details | ViewMode::List => {
+            let room = if p.mode == ViewMode::Details { p.cols[0] - 14.0 } else { rect.width() - 48.0 };
+            let w = ui.painter().layout_no_wrap(name.to_string(), egui::FontId::proportional(13.5), TEXT).size().x.min(room);
+            at.x < rect.left() + 40.0 + if p.mode == ViewMode::Details { 8.0 } else { 0.0 } + w + 4.0
         }
     }
-    // auto-scroll near the edges
-    let clip = ui.clip_rect();
-    if now.y > clip.bottom() - 20.0 { ui.scroll_with_delta(vec2(0.0, -12.0)); }
-    if now.y < clip.top() + 20.0 { ui.scroll_with_delta(vec2(0.0, 12.0)); }
-    ui.ctx().request_repaint();
 }
 
 /// One UI floating pill bar with the main actions for the selection.

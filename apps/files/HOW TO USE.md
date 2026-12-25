@@ -19,6 +19,7 @@ The other Cosmos Suite apps (Gallery, Photo, Studio, Motion, Share, Mail, Index)
 - **Search box** on the right:
   - Typing filters the current folder instantly.
   - Press **Enter** to search all subfolders too. Results appear live while the search runs.
+  - If instant file search is turned on in Cosmos Suite, the names come at once on this PC's own drives. Everywhere else (network, USB sticks, archives) Files looks through the folders as before.
   - If Cosmos Index is installed, Enter also finds files by their content (photos by what's in them, PDFs by text). Those hits show "Content: …" in the details.
 - **Command bar** (kept simple, like Samsung My Files):
   - **New** (folder, text document, and the file types your installed programs offer, such as Word or Excel), and **Paste** when you've copied something.
@@ -257,6 +258,9 @@ A clean-up version: many bug fixes, nothing looks or works differently.
 ## What's new in 0.5.1
 - **Cosmos Files can be the default app for ZIP and RAR files** (Settings → General).
 - Takes in the newest shared updater, and no longer names one laptop model.
+
+## What's new in 0.7.1
+- Searching a folder and its subfolders is instant when Cosmos Suite's instant file search is on.
 
 ## What's new in 0.7.0
 More of what Windows' Explorer does:

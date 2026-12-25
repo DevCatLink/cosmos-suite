@@ -936,12 +936,13 @@ dependencies = [
 
 [[package]]
 name = "galaxy-files"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "cc",
  "egui",
  "egui-winit",
  "flate2",
+ "galaxy-find-client",
  "galaxy-gfx",
  "galaxy-index-client",
  "galaxy-power",
@@ -955,6 +956,13 @@ dependencies = [
  "windows",
  "windows-core 0.101.0",
  "winit",
+]
+
+[[package]]
+name = "galaxy-find-client"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

@@ -1,6 +1,6 @@
 [package]
 name = "galaxy-files"
-version = "0.7.0"
+version = "0.7.1"
 edition = "2024"
 license = "GPL-3.0-only"
 build = "build.rs"
@@ -17,6 +17,8 @@ galaxy-power = { path = "../common/power" }
 galaxy_update = { path = "../galaxy-update", features = ["egui"] }
 egui = "0.38.1"
 egui-winit = "0.38.1"
+# finds files by name at once, if that service is on
+galaxy-find-client = { path = "../find/client" }
 galaxy-index-client = { path = "../index/client" }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 # writes .rar files; independent of UnRAR (see src/fs/rar_pack.rs)

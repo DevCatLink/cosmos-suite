@@ -109,6 +109,16 @@ fn is_task_window(h: HWND) -> bool {
     }
 }
 
+/// The program a running file belongs to: an update renames the running exe out of the way
+/// ("GalaxyFiles.exe.old"), and Windows shows such a file as a blank page.
+fn installed_exe(path: String, is_file: impl Fn(&str) -> bool) -> String {
+    let name = path.rfind('\\').map_or(0, |i| i + 1);
+    match path[name..].to_ascii_lowercase().find(".exe.") {
+        Some(i) if is_file(&path[..name + i + 4]) => path[..name + i + 4].to_string(),
+        _ => path,
+    }
+}
+
 pub fn process_path(pid: u32) -> Option<String> {
     unsafe {
         let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
@@ -116,7 +126,7 @@ pub fn process_path(pid: u32) -> Option<String> {
         let mut n = buf.len() as u32;
         let ok = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut n).is_ok();
         let _ = CloseHandle(p);
-        ok.then(|| String::from_utf16_lossy(&buf[..n as usize]))
+        ok.then(|| installed_exe(String::from_utf16_lossy(&buf[..n as usize]), |p| std::path::Path::new(p).is_file()))
     }
 }
 
@@ -319,5 +329,18 @@ impl Tasks {
         self.order.insert(to, k);
         let order = &self.order;
         self.groups.sort_by_key(|g| match g.pin { Some(i) => (0usize, i), None => (1, order.iter().position(|x| *x == g.key).unwrap_or(usize::MAX)) });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_renamed_running_exe_is_still_its_app() {
+        let new = |p: &str| p == r"C:\c\GalaxyFiles.exe";
+        for p in [r"C:\c\GalaxyFiles.exe.old", r"C:\c\GalaxyFiles.exe.before-2", r"C:\c\GalaxyFiles.exe"] { assert_eq!(installed_exe(p.into(), new), r"C:\c\GalaxyFiles.exe"); }
+        // nothing took its place, or another name altogether
+        for p in [r"C:\c\Other.exe.old", r"C:\a.exe.d\tool.bin", r"C:\c\tool.com"] { assert_eq!(installed_exe(p.into(), new), p); }
     }
 }

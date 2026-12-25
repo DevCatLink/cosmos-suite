@@ -3,9 +3,9 @@
 
 use std::io::{Read, Write};
 
-use crate::index::Index;
+use crate::index::{Index, Links};
 
-const MAGIC: &[u8; 8] = b"CFIND\0\0\x01";
+const MAGIC: &[u8; 8] = b"CFIND\0\0\x02";
 
 /// Where in the drive's change journal the list stands.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -32,12 +32,12 @@ impl Sum {
 pub fn write(w: &mut impl Write, x: &Index, m: &Mark) -> std::io::Result<()> {
     let mut head = Vec::with_capacity(64);
     head.extend_from_slice(MAGIC);
-    for v in [m.volume, m.journal, m.next as u64, m.read_at, x.at.len() as u64, x.names.len() as u64, x.count as u64, x.waste as u64] { head.extend_from_slice(&v.to_le_bytes()); }
+    for v in [m.volume, m.journal, m.next as u64, m.read_at, x.at.len() as u64, x.names.len() as u64, x.count as u64, x.waste as u64, x.links.at.len() as u64] { head.extend_from_slice(&v.to_le_bytes()); }
     let mut sum = Sum(1);
     let mut put = |b: &[u8]| { sum.add(b); w.write_all(b) };
     put(&head)?;
     let mut buf = Vec::with_capacity(1 << 16);
-    for array in [&x.parent, &x.at] {
+    for array in [&x.parent, &x.at, &x.links.parent, &x.links.at, &x.links.of] {
         for part in array.chunks(1 << 14) {
             buf.clear();
             for v in part { buf.extend_from_slice(&v.to_le_bytes()); }
@@ -51,15 +51,16 @@ pub fn write(w: &mut impl Write, x: &Index, m: &Mark) -> std::io::Result<()> {
 
 /// `size`: of the file, so a broken header can't ask for more memory than that.
 pub fn read(r: &mut impl Read, size: u64) -> Option<(Index, Mark)> {
-    let mut head = [0u8; 72];
+    let mut head = [0u8; 80];
     r.read_exact(&mut head).ok()?;
     if &head[..8] != MAGIC { return None; }
     let v = |i: usize| u64::from_le_bytes(head[8 + i * 8..16 + i * 8].try_into().unwrap());
     let (records, names, count, waste) = (v(4), v(5), v(6), v(7));
-    if records.checked_mul(8)?.checked_add(names)?.checked_add(80)? != size || count > records || waste > names { return None; }
+    let links = v(8);
+    if records.checked_mul(8)?.checked_add(links.checked_mul(12)?)?.checked_add(names)?.checked_add(88)? != size || count > records || waste > names { return None; }
     let mut sum = Sum(1);
     sum.add(&head);
-    let mut array = |r: &mut dyn Read| -> Option<Vec<u32>> {
+    let mut array = |r: &mut dyn Read, records: u64| -> Option<Vec<u32>> {
         let mut out = Vec::with_capacity(records as usize + (1 << 14));
         let mut buf = vec![0u8; 1 << 16];
         while out.len() < records as usize {
@@ -70,7 +71,8 @@ pub fn read(r: &mut impl Read, size: u64) -> Option<(Index, Mark)> {
         }
         Some(out)
     };
-    let (parent, at) = (array(r)?, array(r)?);
+    let (parent, at) = (array(r, records)?, array(r, records)?);
+    let further = Links::from_disk(array(r, links)?, array(r, links)?, array(r, links)?);
     let mut text = Vec::with_capacity(names as usize + (1 << 20));
     text.resize(names as usize, 0);
     r.read_exact(&mut text).ok()?;
@@ -78,7 +80,7 @@ pub fn read(r: &mut impl Read, size: u64) -> Option<(Index, Mark)> {
     let mut end = [0u8; 8];
     r.read_exact(&mut end).ok()?;
     if u64::from_le_bytes(end) != sum.0 { return None; }
-    let x = Index { parent, at, names: text, count: count as u32, waste: waste as usize };
+    let x = Index { parent, at, names: text, count: count as u32, links: further, waste: waste as usize };
     x.check().then_some((x, Mark { volume: v(0), journal: v(1), next: v(2) as i64, read_at: v(3) }))
 }
 
@@ -93,11 +95,14 @@ mod tests {
         x.put(20, ROOT, "Users", DIR);
         x.put(70_000, 20, "Größe.txt", 0);
         x.put(70_000, 20, "b.txt", 0);
+        x.put(30, 20, "one", 0);
+        x.set_names(30, &[(20, "one".into()), (ROOT, "two".into())]);
         let m = Mark { volume: 7, journal: 9, next: -3, read_at: 11 };
         let mut f = Vec::new();
         write(&mut f, &x, &m).unwrap();
         let (y, n) = read(&mut &f[..], f.len() as u64).unwrap();
-        assert_eq!((n, y.len(), y.waste, y.path(70_000)), (m, 2, x.waste, x.path(70_000)));
+        assert_eq!((n, y.len(), y.waste, y.path(70_000)), (m, 3, x.waste, x.path(70_000)));
+        assert_eq!((y.has_links(30), y.path(1 << 31).as_deref()), (true, Some("two")));
         for i in [0, 8, 41, 60, 100, f.len() / 2, f.len() - 30, f.len() - 1] {
             let mut g = f.clone();
             g[i] ^= 0x10;

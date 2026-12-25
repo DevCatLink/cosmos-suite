@@ -4,6 +4,8 @@
 //! number, hold the record of its folder and where its name is; the names lie one after the other in
 //! one block. That is 8 bytes per record plus the name and 3 bytes.
 
+use std::collections::HashMap;
+
 /// Record number of the drive's root folder on NTFS.
 pub const ROOT: u32 = 5;
 /// Records below this are NTFS's own files ($MFT, $Bitmap, …).
@@ -22,6 +24,9 @@ pub const WIDE: u8 = 4;
 pub const LINK: u8 = 8;
 
 const HEAD: usize = 3;
+/// Entries from this number on are further names of a file (hard links). Windows keeps most of its own
+/// files under two names, one of them in WinSxS.
+const LINKS: u32 = 1 << 31;
 
 #[derive(Default)]
 pub struct Index {
@@ -31,8 +36,27 @@ pub struct Index {
     /// flags, length (2 bytes), name in UTF-8. The byte at 0 is unused.
     pub(crate) names: Vec<u8>,
     pub(crate) count: u32,
+    pub(crate) links: Links,
     /// Bytes of `names` that belong to files that are gone.
     pub(crate) waste: usize,
+}
+
+/// Further names: like `parent` and `at`, plus the record each belongs to.
+#[derive(Default)]
+pub(crate) struct Links {
+    pub parent: Vec<u32>,
+    pub at: Vec<u32>,
+    pub of: Vec<u32>,
+    by_record: HashMap<u32, Vec<u32>>,
+    free: Vec<u32>,
+}
+
+impl Links {
+    pub fn from_disk(parent: Vec<u32>, at: Vec<u32>, of: Vec<u32>) -> Links {
+        let mut l = Links { parent, at, of, ..Links::default() };
+        for i in 0..l.at.len() { if l.at[i] == 0 { l.free.push(i as u32) } else { l.by_record.entry(l.of[i]).or_default().push(i as u32) } }
+        l
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -55,13 +79,13 @@ impl Index {
         let n = records.min(MAX_RECORD as usize);
         let mut names = Vec::with_capacity(1 + n * 28);
         names.push(0);
-        Index { parent: Vec::with_capacity(n), at: Vec::with_capacity(n), names, count: 0, waste: 0 }
+        Index { parent: Vec::with_capacity(n), at: Vec::with_capacity(n), names, count: 0, links: Links::default(), waste: 0 }
     }
 
     pub fn len(&self) -> usize { self.count as usize }
     pub fn is_empty(&self) -> bool { self.count == 0 }
     pub fn records(&self) -> u32 { self.at.len() as u32 }
-    pub fn memory(&self) -> usize { self.parent.capacity() * 4 + self.at.capacity() * 4 + self.names.capacity() }
+    pub fn memory(&self) -> usize { self.parent.capacity() * 4 + self.at.capacity() * 4 + self.names.capacity() + self.links.at.capacity() * 40 }
 
     /// A file is there with this name in this folder, new or changed.
     pub fn put(&mut self, rec: u32, parent: u32, name: &str, flags: u8) {
@@ -82,17 +106,54 @@ impl Index {
             }
         }
         self.drop_entry(i);
-        let at = self.names.len();
-        if at > u32::MAX as usize - (1 << 17) { return; } // 4 GB of names: can't happen on a real drive
-        self.names.push(flags);
-        self.names.extend_from_slice(&(name.len() as u16).to_le_bytes());
-        self.names.extend_from_slice(name.as_bytes());
-        self.at[i] = at as u32;
+        let at = self.store(flags, name);
+        if at == 0 { return; }
+        self.at[i] = at;
         self.count += 1;
         if self.waste > 4 << 20 && self.waste * 5 > self.names.len() { self.tidy(); }
     }
 
-    pub fn remove(&mut self, rec: u32) { if (rec as usize) < self.at.len() { self.drop_entry(rec as usize); } }
+    fn store(&mut self, flags: u8, name: &str) -> u32 {
+        let at = self.names.len();
+        if at > u32::MAX as usize - (1 << 17) { return 0; } // 4 GB of names: can't happen on a real drive
+        self.names.push(flags);
+        self.names.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        self.names.extend_from_slice(name.as_bytes());
+        at as u32
+    }
+
+    pub fn has_links(&self, rec: u32) -> bool { self.links.by_record.contains_key(&rec) }
+
+    /// All names of a file (folder, name). The first name it had stays the first if it is still among them.
+    pub fn set_names(&mut self, rec: u32, all: &[(u32, String)]) {
+        let Some(e) = self.get(rec) else { return };
+        let flags = e.flags;
+        let first = all.iter().position(|(p, n)| *p == e.parent && n == e.name).unwrap_or(0);
+        self.drop_links(rec);
+        let Some((p, n)) = all.get(first) else { return };
+        self.put(rec, *p, n, flags);
+        let mut ids = Vec::new();
+        for (i, (parent, name)) in all.iter().enumerate() {
+            if i == first || *parent == EXTEND || name.is_empty() || name.len() > u16::MAX as usize { continue; }
+            let at = self.store((flags & !WIDE) | if name.is_ascii() { 0 } else { WIDE }, name);
+            if at == 0 { break; }
+            let l = &mut self.links;
+            let id = l.free.pop().unwrap_or_else(|| { l.parent.push(0); l.at.push(0); l.of.push(0); l.at.len() as u32 - 1 });
+            (l.parent[id as usize], l.at[id as usize], l.of[id as usize]) = (*parent, at, rec);
+            ids.push(id);
+        }
+        if !ids.is_empty() { self.links.by_record.insert(rec, ids); }
+    }
+
+    fn drop_links(&mut self, rec: u32) {
+        for id in self.links.by_record.remove(&rec).into_iter().flatten() {
+            self.waste += HEAD + self.name_len(self.links.at[id as usize] as usize);
+            self.links.at[id as usize] = 0;
+            self.links.free.push(id);
+        }
+    }
+
+    pub fn remove(&mut self, rec: u32) { self.drop_links(rec); if (rec as usize) < self.at.len() { self.drop_entry(rec as usize); } }
 
     fn drop_entry(&mut self, i: usize) {
         let at = self.at[i] as usize;
@@ -108,12 +169,30 @@ impl Index {
     /// Flags and name as bytes, for the search loop.
     #[inline]
     pub(crate) fn raw(&self, i: usize) -> Option<(u8, &[u8])> {
-        let at = self.at[i] as usize;
+        self.name_at(self.at[i])
+    }
+
+    /// The same for a further name, with its entry number.
+    #[inline]
+    pub(crate) fn raw_link(&self, k: usize) -> Option<(u32, u8, &[u8])> { self.name_at(self.links.at[k]).map(|(f, n)| (LINKS + k as u32, f, n)) }
+
+    #[inline]
+    fn name_at(&self, at: u32) -> Option<(u8, &[u8])> {
+        let at = at as usize;
         if at == 0 { return None; }
         Some((self.names[at], &self.names[at + HEAD..at + HEAD + self.name_len(at)]))
     }
 
+    /// The folder an entry is in.
+    #[inline]
+    pub(crate) fn folder_of(&self, id: u32) -> u32 { if id >= LINKS { self.links.parent[(id - LINKS) as usize] } else { self.parent[id as usize] } }
+
     pub fn get(&self, rec: u32) -> Option<Item<'_>> {
+        if rec >= LINKS {
+            let k = (rec - LINKS) as usize;
+            let (flags, name) = self.name_at(*self.links.at.get(k)?)?;
+            return Some(Item { parent: self.links.parent[k], flags, name: std::str::from_utf8(name).ok()? });
+        }
         let i = rec as usize;
         if i >= self.at.len() { return None; }
         let (flags, name) = self.raw(i)?;
@@ -130,6 +209,13 @@ impl Index {
             let end = at + HEAD + self.name_len(at);
             self.at[i] = names.len() as u32;
             names.extend_from_slice(&self.names[at..end]);
+        }
+        for at in &mut self.links.at {
+            let old = *at as usize;
+            if old == 0 { continue; }
+            let end = old + HEAD + u16::from_le_bytes([self.names[old + 1], self.names[old + 2]]) as usize;
+            *at = names.len() as u32;
+            names.extend_from_slice(&self.names[old..end]);
         }
         self.names = names;
         self.waste = 0;
@@ -174,13 +260,13 @@ impl Index {
     pub(crate) fn check(&self) -> bool {
         if self.names.first() != Some(&0) || self.parent.len() != self.at.len() { return false; }
         let mut n = 0u32;
-        for &at in &self.at {
+        for (i, &at) in self.at.iter().chain(&self.links.at).enumerate() {
             let at = at as usize;
             if at == 0 { continue; }
             if at + HEAD > self.names.len() { return false; }
             let end = at + HEAD + self.name_len(at);
             if end > self.names.len() || std::str::from_utf8(&self.names[at + HEAD..end]).is_err() { return false; }
-            n += 1;
+            if i < self.at.len() { n += 1; }
         }
         n == self.count
     }
@@ -215,6 +301,26 @@ mod tests {
         x.tidy();
         assert_eq!((x.get(50).unwrap().name, x.waste), ("b.txt", 0));
         assert!(x.check());
+    }
+
+    #[test]
+    fn two_names() {
+        let mut x = Index::new(0);
+        x.put(20, ROOT, "WinSxS", DIR);
+        x.put(21, ROOT, "System32", DIR);
+        x.put(30, 20, "notepad.exe", HIDDEN);
+        let (a, b, c) = ((20, "notepad.exe".to_string()), (21, "notepad.exe".to_string()), (21, "Größe.exe".to_string()));
+        x.set_names(30, &[b.clone(), a.clone(), c.clone()]);
+        assert_eq!((x.path(30).as_deref(), x.path(LINKS).as_deref(), x.path(LINKS + 1).as_deref()), (Some("WinSxS\\notepad.exe"), Some("System32\\notepad.exe"), Some("System32\\Größe.exe")));
+        assert!(x.get(LINKS).unwrap().is_hidden() && x.has_links(30) && x.check() && x.len() == 3);
+        x.set_names(30, &[c.clone()]);
+        assert_eq!((x.path(30).as_deref(), x.get(LINKS).is_none(), x.has_links(30)), (Some("System32\\Größe.exe"), true, false));
+        x.set_names(30, &[c, a]);
+        x.tidy();
+        assert_eq!((x.links.at.len(), x.waste), (2, 0));
+        assert!((0..2).filter_map(|k| x.get(LINKS + k)).map(|e| e.name).eq(["notepad.exe"]) && x.check());
+        x.remove(30);
+        assert!((0..2).all(|k| x.get(LINKS + k).is_none()));
     }
 
     #[test]

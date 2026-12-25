@@ -115,6 +115,12 @@ pub fn search(x: &Index, m: &Matcher, root: u32, hidden: bool) -> Vec<u32> {
             if !hidden && flags & crate::index::HIDDEN != 0 { continue; }
             if let Some(r) = m.rank(name, flags & WIDE != 0, &mut buf) { out.push((i as u32, r, name.len() as u16)); }
         }
+        // further names of files, all in the first part: there are few of them
+        for k in 0..if from == 0 { x.links.at.len() } else { 0 } {
+            let Some((id, flags, name)) = x.raw_link(k) else { continue };
+            if !hidden && flags & crate::index::HIDDEN != 0 { continue; }
+            if let Some(r) = m.rank(name, flags & WIDE != 0, &mut buf) { out.push((id, r, name.len() as u16)); }
+        }
         out
     };
     let parts: Vec<Vec<(u32, u8, u16)>> = std::thread::scope(|s| {
@@ -128,7 +134,7 @@ pub fn search(x: &Index, m: &Matcher, root: u32, hidden: bool) -> Vec<u32> {
     let mut found: Vec<(u64, u32)> = Vec::new();
     let mut way = Vec::new();
     for (rec, r, len) in parts.into_iter().flatten() {
-        let f = folder(x, x.parent[rec as usize], hidden, &mut known, &mut way);
+        let f = folder(x, x.folder_of(rec), hidden, &mut known, &mut way);
         if !f.shown { continue; }
         let class = r as u64 + if f.programs { 2 } else { 0 };
         found.push((class << 32 | (f.depth as u64) << 16 | len as u64, rec));
@@ -197,6 +203,14 @@ mod tests {
         let x = sample();
         // exact, start, then a word inside and Windows' own exact one, then the middle of a word
         assert_eq!(search(&x, &Matcher::new("report"), ROOT, false), [30, 31, 34, 32, 33]);
+    }
+
+    #[test]
+    fn second_name() {
+        let mut x = sample();
+        x.set_names(34, &[(24, "report.exe".into()), (22, "zz report.exe".into())]);
+        let hits = search(&x, &Matcher::new("report.exe"), ROOT, false);
+        assert_eq!(hits.iter().map(|&h| x.path(h).unwrap()).collect::<Vec<_>>(), ["Windows\\report.exe", "Users\\Mia\\Documents\\zz report.exe"]);
     }
 
     #[test]

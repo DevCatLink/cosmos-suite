@@ -1,0 +1,21 @@
+[package]
+name = "cosmos-notes-core"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Cosmos Notes without a window: the document, editing, ink, and reading and writing files"
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive", "rc"] }
+serde_json = "1.0.157"
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
+roxmltree = "0.21.3"
+unicode-segmentation = "1.14.0"
+
+# a matter of style only; the code is written in this compact form on purpose
+[lints.clippy]
+collapsible_if = "allow"
+collapsible_match = "allow"
+type_complexity = "allow"
+too_many_arguments = "allow"
+needless_range_loop = "allow"

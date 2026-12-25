@@ -286,6 +286,15 @@ def g_lock(small):
     return [S(shackle), S(rrect(5, 10.6, 19, 20.4, 3)), F(circle(12, 14.9, 1.45)), S("M12,15.6 V17.6", 1.6)]
 
 
+def g_notes(small):
+    # a page with lines, and a pen writing on it
+    page = "M13.4,20.6 H7 Q4.6,20.6 4.6,18.2 V5.8 Q4.6,3.4 7,3.4 H15 Q17.4,3.4 17.4,5.8 V8.2"
+    pen = poly([(12.5, 17.3), (18.6, 11.2), (20.9, 13.5), (14.8, 19.6), (11.9, 20.2)])
+    if small:
+        return [S(page), FS(pen, 1.0), S("M8.4,8.4 H13.4")]
+    return [S(page), FS(pen, 1.1), S("M8.2,8 H13.8", 1.6), S("M8.2,11.8 H12.4", 1.6)]
+
+
 AI = ("#7C5CFF", "#3E91FF")   # Cosmos AI gradient (top-left -> bottom-right)
 APPS = [
     # key, display name, colour (or gradient), glyph
@@ -312,6 +321,7 @@ APPS = [
     ("link", "Link", "#1FA8FF", g_link),
     ("relay", "Relay", "#14B8A6", g_relay),
     ("lock", "Lock", "#3E91FF", g_lock),
+    ("notes", "Notes", ("#FF9A3D", "#FF5470"), g_notes),
 ]
 
 # ---------------------------------------------------------------------------------------------

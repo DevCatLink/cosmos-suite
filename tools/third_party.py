@@ -12,6 +12,8 @@ FOLDERS = {"display": ["display/windows"], "taskbar": ["taskbar", "taskbar-guard
 LICENCE = re.compile(r"(un)?licen[cs]e|copying|copyright|notice", re.I)
 WEBVIEW2 = ("chat", "lounge", "messenger", "music")
 GL = ("video", "motion")
+# crates that leave their licence text with another crate of the same project
+SIBLING = {"alloc-stdlib": "alloc-no-stdlib"}
 
 
 def read(path):
@@ -82,9 +84,12 @@ def main(platform, app, out):
     if app in GL:
         parts.append(f"gl-transitions\n    MIT; https://gl-transitions.com; text {cite([read(os.path.join(ROOT, 'apps/common/gl-transitions/assets/LICENSE-gl-transitions'))])}")
     missing = []
-    for (name, version), p in sorted(crates(platform, app).items()):
+    all_crates = crates(platform, app)
+    for (name, version), p in sorted(all_crates.items()):
         licence = p["license"] or "see text"
         found = texts(os.path.dirname(p["manifest_path"]))
+        if not found and name in SIBLING:
+            found = [t for (n, _), q in all_crates.items() if n == SIBLING[name] for t in texts(os.path.dirname(q["manifest_path"]))]
         if not found:
             found = [read(path) for k, path in generic.items() if k in licence]
         if not found:

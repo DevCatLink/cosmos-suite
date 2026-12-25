@@ -50,6 +50,7 @@ pub const APPS: &[AppDef] = &[
     app("Mail", Group::Productivity, "Email for all your accounts"),
     app("Chat", Group::Productivity, "claude.ai in tabs, several accounts, and a writing helper on a hotkey"),
     app("Messenger", Group::Productivity, "WhatsApp Web in its own window (unofficial)"),
+    app("Notes", Group::Productivity, "Documents and handwriting on one page; opens and saves Word files"),
     app("Write", Group::Productivity, "Checks your grammar and spelling while you type"),
     app("Select", Group::Productivity, "Search anything on the screen"),
     AppDef { start_entry: false, aumid: false, desktop_icon: false,

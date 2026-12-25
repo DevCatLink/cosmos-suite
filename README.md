@@ -1,11 +1,11 @@
 <div align="center">
 
-<a href="https://devcatlink.github.io/cosmos-suite/"><img src="docs/pictures/banner.webp" alt="Cosmos Suite: 23 fast apps for Windows 11 that belong together" width="100%"></a>
+<a href="https://devcatlink.github.io/cosmos-suite/"><img src="docs/pictures/banner.webp" alt="Cosmos Suite: 24 fast apps for Windows 11 that belong together" width="100%"></a>
 
 **Files, photos, video, mail, even the taskbar: one look and one feel, written from scratch in Rust.**<br>
 Free and open source, for x64 PCs and Snapdragon laptops.
 
-**[Download](../../tree/downloads)** &nbsp;·&nbsp; **[Website](https://devcatlink.github.io/cosmos-suite/)** &nbsp;·&nbsp; [All 23 apps](#all-23-apps) &nbsp;·&nbsp; [Build it yourself](#build-it-yourself)
+**[Download](../../tree/downloads)** &nbsp;·&nbsp; **[Website](https://devcatlink.github.io/cosmos-suite/)** &nbsp;·&nbsp; [All 24 apps](#all-24-apps) &nbsp;·&nbsp; [Build it yourself](#build-it-yourself)
 
 </div>
 
@@ -26,7 +26,7 @@ Free and open source, for x64 PCs and Snapdragon laptops.
 
 <sub>The real apps, running in Wine with sample content. Fonts and icons differ a little from Windows. Taskbar, Desktop, Tasks and Photo needed small changes to run there, and the desktop picture is put together from their windows. Picture credits: rocket by SpaceX (CC0), deep field by NASA/ESA Hubble, cat and coffee from scikit-image (CC0).</sub>
 
-## All 23 apps
+## All 24 apps
 
 ### Files and media
 
@@ -46,6 +46,7 @@ Free and open source, for x64 PCs and Snapdragon laptops.
 | | App | What it does | Program |
 |---|---|---|---|
 | <img src="apps/icons/out/png/chat/64.png" width="36" height="36" alt=""> | **AI** | claude.ai in tabs (unofficial), and a writing helper that runs on the PC | `GalaxyChat.exe` |
+| <img src="apps/icons/svg/notes.svg" width="36" height="36" alt=""> | **Notes** | Documents and handwriting on one page: formatted text, tables, pens, Word files and PDFs (new; not in the download yet) | `GalaxyNotes.exe` |
 | <img src="apps/write/assets/write.svg" width="36" height="36" alt=""> | **Write** | Checks spelling and grammar while you type, English and German, on the PC | `GalaxyWrite.exe` |
 | <img src="apps/icons/out/png/select/64.png" width="36" height="36" alt=""> | **Select** | Search anything you see on the screen | `GalaxySelect.exe` |
 | <img src="apps/icons/out/png/index/64.png" width="36" height="36" alt=""> | **Index** | On-device search in photos and PDFs, works in the background | `GalaxyIndex.exe` |

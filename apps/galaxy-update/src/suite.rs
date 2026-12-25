@@ -39,6 +39,7 @@ pub const APPS: &[AppInfo] = &[
     AppInfo { id: "Write", optional: true },
     AppInfo { id: "Music", optional: true },
     AppInfo { id: "Lounge", optional: true },
+    AppInfo { id: "Notes", optional: true },
 ];
 
 /// The taskbar replaces the Windows one, so it is closed with `--quit` and given back with

@@ -10,7 +10,7 @@ These technical names stay, because installed copies, paired phones and saved fi
 | App IDs, window classes, pipes, links | `GalaxyStudio.Files`, `\\.\pipe\GalaxyIndex-…`, `galaxystudio-…:` |
 | Entries in Windows for sign-in, default apps and the firewall | `Galaxy Select`, `Galaxy Files`, `Galaxy Share` |
 | Folders with your files | `Downloads\Galaxy Share`, `Pictures\Galaxy Select`, `Videos\Galaxy Record` |
-| Project files | `.galaxyvideo`, `.galaxyphoto.json` |
+| Project files | `.galaxyvideo`, `.galaxyphoto.json`; the newer Cosmos Notes uses `.cosmosnote` |
 | Android packages | `com.galaxystudio.link` |
 | Crates and source folders | `galaxy_update`, `apps/galaxy-link-proto` |
 

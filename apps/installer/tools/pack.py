@@ -28,12 +28,12 @@ CRATES = {
     "Settings": "apps/settings", "Taskbar": "apps/taskbar", "Desktop": "apps/desktop", "Chat": "apps/chat",
     "Select": "apps/select", "Share": "apps/share", "Mail": "apps/mail", "Index": "apps/index", "Record": "apps/record",
     "Display": "apps/display/windows", "Tasks": "apps/tasks", "Play": "apps/play", "Update": "apps/galaxy-update",
-    "Messenger": "apps/messenger", "Write": "apps/write",
+    "Messenger": "apps/messenger", "Write": "apps/write", "Notes": "apps/notes",
 }
 # further exes that belong to an app (all others beside its own are left out)
 MORE_EXES = {"Taskbar": {"GalaxyShellGuard.exe"}, "Chat": {"GalaxyAI.exe", "GalaxyAIEngine.exe"}}
 # packed when it is there, but the setup doesn't wait for it
-OPTIONAL = {"Write"}
+OPTIONAL = {"Write", "Notes"}
 # names the crates build under -> names that ship
 RENAME = {("Update", "GalaxyUpdateCli.exe"): "GalaxyUpdate.com", ("Video", "splice-rs.exe"): "GalaxyVideo.exe"}
 # files that belong to an app but aren't built: used when its folder doesn't bring them itself

@@ -19,7 +19,7 @@ case "${1:-}" in
 esac
 platform=$1; shift
 tc=/opt/llvm-mingw
-all="files gallery music tasks photo motion video mail select record share taskbar desktop display index play settings write chat messenger lounge move galaxy-update"
+all="files gallery music tasks photo motion video mail select record share taskbar desktop display index play settings write notes chat messenger lounge move galaxy-update"
 apps=${*:-$all}
 export PATH="$tc/bin:$PATH" RUSTC_BOOTSTRAP=1 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target/$platform}"
 sysroot=$(rustc --print sysroot)

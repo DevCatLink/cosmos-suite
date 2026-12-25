@@ -1,0 +1,52 @@
+[package]
+name = "galaxy-notes"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+
+[[bin]]
+name = "GalaxyNotes"
+path = "src/main.rs"
+
+[dependencies]
+cosmos-notes-core = { path = "core" }
+galaxy-window-state = { path = "../common/window_state" }
+galaxy-gfx = { path = "../common/gfx" }
+galaxy-power = { path = "../common/power" }
+galaxy-picker = { path = "../common/picker" }
+galaxy_update = { path = "../galaxy-update", features = ["egui"] }
+egui = "0.38.1"
+egui-winit = "0.38.1"
+winit = "0.30.13"
+serde = { version = "1.0.230", features = ["derive", "rc"] }
+serde_json = "1.0.157"
+unicode-segmentation = "1.14.0"
+# PDF: writing, and showing the pages of one that is written on
+krilla = { version = "0.8.2", default-features = false, features = ["raster-images", "pdf"] }
+hayro = "0.10.0"
+windows-numerics = "0.101.0"
+windows-core = "0.101.0"
+windows = { version = "0.101.0", features = ["Foundation", "Foundation_Collections", "Globalization", "UI_Input_Inking", "UI_Input_Inking_Analysis", "Win32_Data_HtmlHelp", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_DirectWrite", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Graphics_Imaging", "Win32_Storage_FileSystem", "Win32_Storage_Xps", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Time", "Win32_System_Threading", "Win32_System_Variant", "Win32_UI_Controls", "Win32_UI_Controls_Dialogs", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Pointer", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+
+# a matter of style only; the code is written in this compact form on purpose
+[lints.clippy]
+collapsible_if = "allow"
+collapsible_match = "allow"
+possible_missing_else = "allow"
+suspicious_else_formatting = "allow"
+type_complexity = "allow"
+too_many_arguments = "allow"
+needless_range_loop = "allow"
+wrong_self_convention = "allow"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+# unwind (not abort): a PDF that the reader stumbles over must not end the app
+panic = "unwind"
+strip = true
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 2

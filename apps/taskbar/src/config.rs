@@ -443,7 +443,7 @@ pub fn sibling_exe(stem: &str) -> Option<PathBuf> {
 /// The name an app is shown with: the suite was called Cosmos before, and exes, older shortcuts and
 /// saved pins still carry those names. Names of other makers ("Galaxy Buds") stay.
 pub fn shown_name(name: &str) -> String {
-    const OURS: &[&str] = &["AI", "Desktop", "Display", "Files", "Gallery", "Index", "Lounge", "Mail", "Messenger", "Motion", "Move", "Music",
+    const OURS: &[&str] = &["AI", "Desktop", "Display", "Files", "Gallery", "Index", "Lounge", "Mail", "Messenger", "Motion", "Move", "Music", "Notes",
         "Photo", "Play", "Record", "Select", "Settings", "Share", "Studio", "Taskbar", "Tasks", "Update", "Write"];
     let Some((suite, app)) = name.split_once(' ') else { return name.into() };
     if !suite.eq_ignore_ascii_case("Galaxy") && !suite.eq_ignore_ascii_case("Cosmos") { return name.into(); }

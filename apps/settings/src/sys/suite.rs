@@ -52,6 +52,7 @@ pub const APPS: &[GApp] = &[
     GApp { stem: "GalaxyRecord", short: "Record", name: "Cosmos Record", what: "Screen recorder", types: &[], mailto: false, autostart: Some(("Galaxy Record", "--background")) },
     GApp { stem: "GalaxyDisplay", short: "Display", name: "Cosmos Display", what: "Tablet as a second screen", types: &[], mailto: false, autostart: None },
     GApp { stem: "GalaxyPlay", short: "Play", name: "Cosmos Play", what: "Game streaming (Moonlight)", types: &[], mailto: false, autostart: None },
+    GApp { stem: "GalaxyNotes", short: "Notes", name: "Cosmos Notes", what: "Documents and handwriting", types: &[".cosmosnote", ".docx", ".md"], mailto: false, autostart: None },
     GApp { stem: "GalaxyWrite", short: "Write", name: "Cosmos Write", what: "Grammar checker, only on this PC", types: &[], mailto: false, autostart: Some(("GalaxyWrite", "--background")) },
     GApp { stem: "GalaxyIndex", short: "Index", name: "Cosmos Index", what: "On-device AI search index (no window)", types: &[], mailto: false, autostart: Some(("GalaxyIndex", "--worker")) },
     GApp { stem: "GalaxyTasks", short: "Tasks", name: "Cosmos Tasks", what: "Task manager", types: &[], mailto: false, autostart: None },

@@ -25,8 +25,10 @@ pub fn panels(ui: &mut Ui, app: &mut App, g0: Color32) {
     });
     egui::Panel::bottom("status").show_separator_line(false).exact_size(36.0).frame(egui::Frame::new().fill(g0).inner_margin(m(24, 24, 2, 6))).show(ui, |ui| status(ui, app));
     if app.set.outline { egui::Panel::left("outline").show_separator_line(false).exact_size(260.0).frame(egui::Frame::new().fill(g0).inner_margin(m(16, 0, 0, 2))).show(ui, |ui| outline(ui, app)); }
+    let list = app.mistakes();
+    if app.tile() { egui::Panel::right("checks").show_separator_line(false).exact_size(316.0).frame(egui::Frame::new().fill(g0).inner_margin(m(0, 16, 0, 2))).show(ui, |ui| super::checks::tile(ui, app, &list)); }
     let left = if app.set.outline { 12 } else { 16 };
-    egui::CentralPanel::default().frame(egui::Frame::new().fill(g0).inner_margin(m(left, 16, 0, 2))).show(ui, |ui| {
+    egui::CentralPanel::default().frame(egui::Frame::new().fill(g0).inner_margin(m(left, if app.tile() { 12 } else { 16 }, 0, 2))).show(ui, |ui| {
         let r = ui.available_rect_before_wrap();
         super::canvas::ui(ui, app);
         if app.find.open { find(ui.ctx(), app, r); }
@@ -75,6 +77,8 @@ fn first(ui: &mut Ui, app: &mut App) {
         });
         if icon_button(ui, ic::SHEET, "Page: size, paper, margins", false).clicked() { app.ask = Some(Ask::Page); }
         if icon_button(ui, ic::SEARCH, "Find and replace (Ctrl+F)", app.find.open).clicked() { app.find.open = !app.find.open; app.find.focus = app.find.open; }
+        let list = app.mistakes();
+        super::checks::button(ui, app, &list);
         if icon_button(ui, ic::OUTLINE, "Outline of the headings", app.set.outline).clicked() { app.set.outline = !app.set.outline; }
     });
 }

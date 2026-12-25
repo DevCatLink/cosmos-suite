@@ -70,6 +70,8 @@ pub struct Settings {
     pub paper: Paper,
     pub template: Template,
     pub spelling: bool,
+    /// The tile with the mistakes is open.
+    pub tile: bool,
     pub outline: bool,
     pub text_color: Rgb,
     pub mark_color: Rgb,
@@ -77,7 +79,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings { backdrop: Backdrop::Mica, palette: 0, pen: Pen::Fountain, widths: [2.2, 1.6, 1.8, 5.0, 13.0], colors: [[0x12, 0x12, 0x14], [0x1F, 0x5F, 0xBF], [0x4A, 0x4A, 0x50], [0xD8, 0x3A, 0x3A], [0xFF, 0xD6, 0x3A]],
-            eraser: 10.0, whole: false, finger: true, shapes: true, paper: Paper::White, template: Template::Blank, spelling: true, outline: false, text_color: [0xD8, 0x3A, 0x3A], mark_color: [0xFF, 0xE8, 0x7A] }
+            eraser: 10.0, whole: false, finger: true, shapes: true, paper: Paper::White, template: Template::Blank, spelling: true, tile: true, outline: false, text_color: [0xD8, 0x3A, 0x3A], mark_color: [0xFF, 0xE8, 0x7A] }
     }
 }
 impl Settings {
@@ -139,13 +141,14 @@ pub struct App {
     pub textures: Vec<(u64, ID3D11ShaderResourceView)>,
     pub pdf: crate::pdf::Pages,
     pub spell: crate::spell::Spell,
+    pub checks: crate::ui::checks::Tile,
 }
 
 impl App {
     pub fn new(ctx: &egui::Context, set: Settings, sh: Shaper, draw: Draw, gpu_name: String) -> App {
         let fonts = sh.families();
         App { set, translucent_ok: true, gpu_name, tabs: Vec::new(), tab: None, lib: Library::new(ctx), sh, draw, fonts, saver: Saver::new(ctx), tool: Tool::Text, canvas: Default::default(), find: Find::default(), ask: None, toast: None,
-            settings_open: false, settings_page: 0, settings_msg: String::new(), upd: galaxy_update::ui::Updater::new("Notes", env!("CARGO_PKG_VERSION")), quit: false, textures: Vec::new(), pdf: crate::pdf::Pages::new(ctx), spell: crate::spell::Spell::new(ctx) }
+            settings_open: false, settings_page: 0, settings_msg: String::new(), upd: galaxy_update::ui::Updater::new("Notes", env!("CARGO_PKG_VERSION")), quit: false, textures: Vec::new(), pdf: crate::pdf::Pages::new(ctx), spell: crate::spell::Spell::new(ctx), checks: Default::default() }
     }
 
     pub fn say(&mut self, t: impl Into<String>) { self.toast = Some((t.into(), Instant::now())); }
@@ -324,7 +327,8 @@ impl App {
     pub fn close(&mut self, i: usize, sure: bool) {
         let Some(e) = self.tabs.get(i) else { return };
         if e.format == Format::Note { self.save_note(i); } else if e.unsaved() && !sure { self.ask = Some(Ask::Close(e.key)); return; }
-        self.tabs.remove(i);
+        let gone = self.tabs.remove(i);
+        self.spell.forget(gone.key);
         match self.tab {
             Some(t) if t == i => if self.tabs.is_empty() { self.tab = None; } else { self.arrive(i.min(self.tabs.len() - 1)); },
             Some(t) if t > i => self.tab = Some(t - 1),

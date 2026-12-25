@@ -6,6 +6,7 @@ pub mod edit;
 pub mod file;
 pub mod ink;
 pub mod model;
+pub mod proof;
 pub mod shape;
 pub mod text;
 

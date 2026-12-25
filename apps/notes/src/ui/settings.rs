@@ -77,7 +77,8 @@ fn writing(ui: &mut Ui, app: &mut App) {
     switch(ui, &mut app.set.whole, "The eraser takes away whole lines");
     ui.label(RichText::new("A pen always draws. Its eraser end erases, its button selects.").color(MUTED).size(12.5));
     section(ui, "Text");
-    switch(ui, &mut app.set.spelling, "Mark spelling mistakes (German and English, with Windows' own dictionaries)");
+    switch(ui, &mut app.set.spelling, "Mark spelling and grammar mistakes in the text (German and English)");
+    switch(ui, &mut app.set.tile, "Show the tile with all mistakes next to the page");
     if serde_json::to_string(&app.set).ok() != was { app.set.save(); }
 }
 
@@ -85,7 +86,7 @@ const KEYS: &[(&str, &[(&str, &str)])] = &[
     ("Files", &[("New handwritten note", "Ctrl+N"), ("New text document", "Ctrl+Shift+N"), ("Open", "Ctrl+O"), ("Save (Word, Markdown and text files)", "Ctrl+S"), ("Save as Word document", "Ctrl+Shift+S"), ("Print", "Ctrl+P"), ("Close", "Ctrl+W"), ("Next document", "Ctrl+Tab")]),
     ("Text", &[("Bold, italic, underline", "Ctrl+B, I, U"), ("Strikethrough", "Ctrl+Shift+X"), ("Heading 1 to 3, normal", "Ctrl+Alt+1 to 3, 0"), ("Left, centred, right, justified", "Ctrl+L, E, R, J"), ("Bullets, numbers, checklist", "Ctrl+Shift+L, 7, 9"), ("Larger, smaller", "Ctrl+Shift+. and ,"), ("Remove formatting", "Ctrl+Space"), ("Link", "Ctrl+K"), ("New page", "Ctrl+Enter"), ("New line in the same paragraph", "Shift+Enter"), ("Paste without formatting", "Ctrl+Shift+V")]),
     ("At the start of a line", &[("Heading", "# and a space, ## for smaller ones"), ("Bullets, numbers", "- or 1. and a space"), ("Checklist", "[] and a space"), ("Quote", "> and a space")]),
-    ("Page", &[("Find and replace", "Ctrl+F"), ("Next, previous hit", "F3, Shift+F3"), ("Zoom", "Ctrl+wheel, Ctrl+plus, minus"), ("Fit to the window", "Ctrl+0"), ("Undo, redo", "Ctrl+Z, Ctrl+Y"), ("Straight line with a pen", "Shift")]),
+    ("Page", &[("Find and replace", "Ctrl+F"), ("Next, previous hit", "F3, Shift+F3"), ("Next spelling or grammar mistake", "F7"), ("Zoom", "Ctrl+wheel, Ctrl+plus, minus"), ("Fit to the window", "Ctrl+0"), ("Undo, redo", "Ctrl+Z, Ctrl+Y"), ("Straight line with a pen", "Shift")]),
 ];
 
 fn shortcuts(ui: &mut Ui) {
@@ -161,5 +162,5 @@ fn about(ui: &mut Ui, app: &mut App) {
     section(ui, "About");
     ui.label(RichText::new(format!("Notes are files in {}. Undo works until a note is closed.", app.lib.root.display())).size(13.0));
     ui.label(RichText::new(format!("Native {} · {}", if cfg!(target_arch = "x86_64") { "x64" } else { "ARM64" }, app.gpu_name)).color(MUTED).size(12.5));
-    ui.label(RichText::new("PDF: krilla and hayro. Window: egui. Text: DirectWrite and Windows' spelling. All of it runs on this PC; nothing is sent anywhere.").color(MUTED).size(12.5));
+    ui.label(RichText::new("PDF: krilla and hayro. Window: egui. Text: DirectWrite. Spelling and grammar: Cosmos Write, or Windows' dictionaries without it. All of it runs on this PC; nothing is sent anywhere.").color(MUTED).size(12.5));
 }

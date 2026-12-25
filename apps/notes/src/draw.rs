@@ -33,12 +33,14 @@ pub struct Look<'a> {
     pub skip: &'a [Id],
     pub selection: &'a [(u32, [f32; 4])],
     pub finds: &'a [(u32, [f32; 4])],
+    /// Spelling mistakes and grammar mistakes.
     pub wrong: &'a [(u32, [f32; 4])],
+    pub grammar: &'a [(u32, [f32; 4])],
     pub accent: Rgb,
 }
 
 impl Look<'_> {
-    pub fn file() -> Look<'static> { Look { paper: Paper::White, sheet: true, text: true, items: true, ink: true, skip: &[], selection: &[], finds: &[], wrong: &[], accent: [0; 3] } }
+    pub fn file() -> Look<'static> { Look { paper: Paper::White, sheet: true, text: true, items: true, ink: true, skip: &[], selection: &[], finds: &[], wrong: &[], grammar: &[], accent: [0; 3] } }
 }
 
 pub struct Draw {
@@ -284,7 +286,7 @@ impl Draw {
                 if let Some((_, r)) = l.check_box(d, i) { self.check(r, done, paper, look_accent(look)); }
             }
         }
-        for (p, r) in look.wrong { if *p == pg && !boxes { self.wave(r); } }
+        for (list, c) in [(look.wrong, [0xE8, 0x3A, 0x3A]), (look.grammar, [0x2F, 0x7B, 0xF0])] { for (p, r) in list { if *p == pg && !boxes { self.wave(r, c); } } }
         if !boxes {
             let [w, h] = d.page_size(pg as usize);
             // header, footer and page number; a PDF keeps its own
@@ -319,11 +321,11 @@ impl Draw {
         }
     }
 
-    /// Red waves under words that aren't in the dictionary.
-    fn wave(&self, r: &[f32; 4]) {
+    /// Waves under mistakes.
+    fn wave(&self, r: &[f32; 4], c: Rgb) {
         let y = r[1] + r[3] - 1.6;
         let (mut x, mut up) = (r[0], false);
-        while x < r[0] + r[2] { let n = (x + 1.8).min(r[0] + r[2]); self.line(v(x, y + if up { -0.7 } else { 0.7 }), v(n, y + if up { 0.7 } else { -0.7 }), [0xE8, 0x3A, 0x3A], 0.9, 0.7); x = n; up = !up; }
+        while x < r[0] + r[2] { let n = (x + 1.8).min(r[0] + r[2]); self.line(v(x, y + if up { -0.7 } else { 0.7 }), v(n, y + if up { 0.7 } else { -0.7 }), c, 0.9, 0.7); x = n; up = !up; }
     }
 }
 

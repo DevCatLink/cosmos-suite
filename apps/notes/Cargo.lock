@@ -880,6 +880,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "galaxy-checker"
+version = "1.0.0"
+dependencies = [
+ "galaxy-window-state",
+ "serde",
+ "serde_json",
+ "windows",
+]
+
+[[package]]
 name = "galaxy-gfx"
 version = "1.0.0"
 dependencies = [
@@ -889,11 +899,12 @@ dependencies = [
 
 [[package]]
 name = "galaxy-notes"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cosmos-notes-core",
  "egui",
  "egui-winit",
+ "galaxy-checker",
  "galaxy-gfx",
  "galaxy-picker",
  "galaxy-power",

@@ -20,7 +20,7 @@ use winit::window::{Window, WindowId};
 use galaxy_gfx::{Gfx, painter::Painter};
 use crate::theme::*;
 use crate::win::config::{self, APP, Config};
-use crate::win::{background, host::Host, perf::Perf};
+use crate::win::{background, host::host, perf::Perf};
 
 const CLASS: &str = "GalaxyStudio.Write";
 const SAMPLE: &str = "now add a grammar checker that scans life what i am tipping\nIch habe gestern ein Hund gesehen und die Haus war groß.";
@@ -63,7 +63,7 @@ impl App {
         let (tx, answers) = channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let mut host = Host::default();
+            let mut host = host();
             loop {
                 let wait = host.idle().unwrap_or(Duration::from_secs(3600)).max(Duration::from_millis(50));
                 let mut q = match questions.recv_timeout(wait) {

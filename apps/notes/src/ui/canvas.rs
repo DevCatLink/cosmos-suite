@@ -23,7 +23,7 @@ struct Target { w: u32, h: u32, bmp: ID2D1Bitmap1 }
 
 /// Everything the drawing of the pages depends on.
 #[derive(PartialEq, Clone)]
-struct Key_ { doc: (u64, u64), size: (u32, u32, u32), place: [u32; 3], sel: Option<Sel>, find: (usize, usize, u64), spell: u64, look: (usize, Paper, bool) }
+struct Key_ { doc: (u64, u64), size: (u32, u32, u32), place: [u32; 3], sel: Option<Sel>, find: (usize, usize, u64), spell: Arc<[crate::spell::Hit]>, look: (usize, Paper, bool) }
 
 /// A pen line while it is drawn.
 struct Live { page: u32, s: Stroke, smooth: ink::Smoother, start: [f32; 2], last: [f32; 2], at: Instant, speed: f32, still: (Instant, [f32; 2]), clean: bool }
@@ -61,8 +61,8 @@ pub struct State {
     pub pages: std::ops::Range<usize>,
     pen_at: Option<Pos2>,
     active: Instant,
-    /// The misspelled word the menu is about.
-    word: Option<(Pos, Pos, String, Vec<String>)>,
+    /// The mistake the menu is about.
+    word: Option<crate::spell::Hit>,
     pub focus: bool,
 }
 impl Default for State {
@@ -658,22 +658,21 @@ fn right(app: &mut App, g: &Geo, p: Pos2) {
     let at = e.layout.hit(&e.doc, page, q[0], q[1]);
     let (a, b) = e.sel.range();
     if e.sel.empty() || at < a || at > b { e.go(at, false); e.reveal = false; }
-    let para = e.doc.paras[at.para].clone();
-    if app.set.spelling && let Some(r) = app.spell.wrong(&para).iter().find(|r| r.start <= at.off && at.off <= r.end).cloned() {
-        let w = para.text[r.clone()].to_string();
-        let s = app.spell.suggest(&w);
-        app.canvas.word = Some((Pos::new(at.para, r.start), Pos::new(at.para, r.end), w, s));
-    }
+    app.canvas.word = app.mistakes().iter().find(|h| h.para == at.para && h.m.at.start <= at.off && at.off <= h.m.at.end).cloned();
 }
 
 fn context(app: &mut App, _g: &Geo, resp: &egui::Response) {
     if app.tab.is_none() { return; }
     resp.context_menu(|ui| {
         ui.set_min_width(200.0);
-        if let Some((a, b, w, list)) = app.canvas.word.clone() {
-            for s in &list { if super::menu_item(ui, "", &s.clone(), "").clicked() { if let Some(e) = app.ed() { let p = e.edit(Step::Once, |d, _| d.replace(a, b, s)); e.sel = Sel::at(p); } app.canvas.word = None; ui.close(); } }
-            if list.is_empty() { ui.weak("No suggestions"); }
-            if super::menu_item(ui, "", &format!("Add “{w}” to the dictionary"), "").clicked() { app.spell.add(&w); app.canvas.word = None; ui.close(); }
+        if let Some(h) = app.canvas.word.clone() {
+            use cosmos_notes_core::proof::What;
+            ui.set_max_width(320.0);
+            if !h.m.message.is_empty() { ui.horizontal(|ui| { ui.add_space(8.0); ui.add(egui::Label::new(egui::RichText::new(&h.m.message).color(super::MUTED).size(12.5)).wrap()); }); }
+            for f in &h.m.fixes { if super::menu_item(ui, "", &if f.is_empty() { format!("Remove “{}”", h.word) } else { f.clone() }, "").clicked() { app.correct(&h, f); app.canvas.word = None; ui.close(); } }
+            if h.m.fixes.is_empty() { ui.weak("No suggestions"); }
+            if super::menu_item(ui, super::icons::EYE_OFF, "Ignore", "").clicked() { app.ignore(&h); app.canvas.word = None; ui.close(); }
+            if h.m.what == What::Spelling && super::menu_item(ui, super::icons::PLUS, &format!("Add “{}” to the dictionary", h.word), "").clicked() { app.spell.add(&h.word); app.canvas.word = None; ui.close(); }
             ui.separator();
         }
         let (some, picked) = app.ed().map_or((false, false), |e| (!e.sel.empty() || !e.picked.is_empty(), !e.picked.is_empty()));
@@ -709,34 +708,28 @@ fn target(slot: &mut Option<Target>, app_draw: &crate::draw::Draw, out: &mut Vec
 fn paint(ui: &mut Ui, app: &mut App, g: &Geo, ppp: f32) {
     let (w, h) = (((g.rect.width() * ppp).round() as u32).clamp(1, 16384), ((g.rect.height() * ppp).round() as u32).clamp(1, 16384));
     let t = app.tab.unwrap();
+    let list = if app.set.spelling { app.mistakes() } else { Arc::from([]) };
     let e = &app.tabs[t];
     let pages = app.canvas.pages.clone();
     let k = g.k * ppp;
     let new_pdf = app.pdf.want(&e.doc, pages.clone(), (g.sizes[pages.start.min(g.sizes.len() - 1)][0] * k) as u32, &mut app.draw);
-    if app.set.spelling { app.spell.poll(); }
     let ac = accent();
     let key = Key_ { doc: (e.key, e.rev), size: (w, h, ppp.to_bits()), place: [e.scroll[0].to_bits(), e.scroll[1].to_bits(), e.zoom.to_bits()], sel: (!e.sel.empty()).then_some(e.sel),
-        find: if app.find.open { (app.find.at, app.find.hits.len(), app.find.key.1) } else { (0, 0, 0) }, spell: if app.set.spelling { app.spell.rev } else { u64::MAX }, look: (app.set.palette, e.doc.page.paper, app.canvas.busy()) };
+        find: if app.find.open { (app.find.at, app.find.hits.len(), app.find.key.1) } else { (0, 0, 0) }, spell: list.clone(), look: (app.set.palette, e.doc.page.paper, app.canvas.busy()) };
     let fresh = target(&mut app.canvas.base, &app.draw, &mut app.textures, BASE_TEX, w, h);
     if fresh && (app.canvas.key.as_ref() != Some(&key) || new_pdf) {
         let t0 = Instant::now();
         let marks = |v: &[(Pos, Pos)]| v.iter().flat_map(|(a, b)| e.layout.selection(&e.doc, *a, *b)).collect::<Vec<_>>();
         let sel = if e.sel.empty() { Vec::new() } else { let (a, b) = e.sel.range(); marks(&[(a, b)]) };
         let finds = if app.find.open { marks(&app.find.hits) } else { Vec::new() };
-        let mut wrong = Vec::new();
-        if app.set.spelling {
-            for (i, l) in e.layout.paras.iter().enumerate() {
-                let (Some(a), Some(b), Some(p)) = (l.lines.first(), l.lines.last(), e.doc.paras.get(i)) else { continue };
-                if (b.0 as usize) < pages.start || a.0 as usize >= pages.end || p.text.is_empty() || p.style == Style::Code { continue; }
-                for r in app.spell.wrong(p) {
-                    // not while the word is still being typed
-                    if e.sel.to.para == i && e.sel.empty() && e.sel.to.off == r.end { continue; }
-                    wrong.extend(e.layout.selection(&e.doc, Pos::new(i, r.start), Pos::new(i, r.end)));
-                }
-            }
-            app.spell.tidy();
+        let (mut wrong, mut grammar) = (Vec::new(), Vec::new());
+        for h in list.iter() {
+            let Some((a, b)) = e.layout.paras.get(h.para).and_then(|l| l.lines.first().zip(l.lines.last())) else { continue };
+            if (b.0 as usize) < pages.start || a.0 as usize >= pages.end { continue; }
+            let (from, to) = h.range();
+            if h.m.what == cosmos_notes_core::proof::What::Spelling { &mut wrong } else { &mut grammar }.extend(e.layout.selection(&e.doc, from, to));
         }
-        let look = Look { paper: e.doc.page.paper, selection: &sel, finds: &finds, wrong: &wrong, accent: [ac.r(), ac.g(), ac.b()], ..Look::file() };
+        let look = Look { paper: e.doc.page.paper, selection: &sel, finds: &finds, wrong: &wrong, grammar: &grammar, accent: [ac.r(), ac.g(), ac.b()], ..Look::file() };
         let c = bg(1);
         let f = |v: u8| v as f32 / 255.0;
         app.draw.begin(&app.canvas.base.as_ref().unwrap().bmp, Some([f(c.r()), f(c.g()), f(c.b()), 1.0]));

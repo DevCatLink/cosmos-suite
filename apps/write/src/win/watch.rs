@@ -20,7 +20,8 @@ use windows::core::Interface;
 
 use super::config::Config;
 use super::field::{self, Target};
-use super::host::Host;
+use super::host::host;
+use galaxy_checker::Host;
 use super::perf::Perf;
 
 pub enum Cmd {
@@ -110,7 +111,7 @@ pub fn run(rx: Receiver<Cmd>, show: impl Fn(View)) {
     if let Some(u) = uia.as_ref().and_then(|u| u.cast::<IUIAutomation2>().ok()) {
         unsafe { let _ = u.SetConnectionTimeout(1000); let _ = u.SetTransactionTimeout(1000); }
     }
-    let mut w = Worker { cfg: Config::load(), paused: false, uia, host: Host::default(), active: None, ignored: HashSet::new(), next_id: 1,
+    let mut w = Worker { cfg: Config::load(), paused: false, uia, host: host(), active: None, ignored: HashSet::new(), next_id: 1,
         view: View::default(), app: String::new(), typed: 0, show, input: 0, input_at: Instant::now(), cursor: (POINT::default(), Instant::now()) };
     let mut perf = Perf::new("background");
     let mut focus = true;

@@ -1,6 +1,7 @@
 //! The window: look and widgets shared by the pages, the bar with the open documents, and what lies on top.
 
 pub mod canvas;
+pub mod checks;
 pub mod dialogs;
 pub mod home;
 pub mod icons;
@@ -288,6 +289,7 @@ fn keys(ctx: &egui::Context, app: &mut App) {
             app.find.open = true;
             app.find.focus = true;
         }
+        if hit(M::NONE, Key::F7) { app.next_mistake(); }
         if hit(M::NONE, Key::F3) { app.jump(1); }
         if hit(M::SHIFT, Key::F3) { app.jump(-1); }
         if hit(M::COMMAND, Key::Plus) || hit(M::COMMAND, Key::Equals) { canvas::zoom_step(app, 1); }

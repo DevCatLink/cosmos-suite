@@ -20,7 +20,19 @@ To open Word files with it by default: Settings → About → Default app. This 
 - **Table** in the first row: choose the size. Tab goes to the next cell; in the last one it adds a row.
 - Headings make the outline (the button with the lines on the right). A click jumps there.
 - Page size, margins, paper, lines, header, footer and page numbers: the page button on the right.
-- Spelling mistakes in German and English are underlined, with the dictionaries Windows has installed. Right-click a word for suggestions.
+
+## Spelling and grammar
+
+- The tile on the right lists the mistakes in the document, in German and English, also mixed. In the text, spelling has a
+  red wave and grammar a blue one.
+- Click a correction to use it, or click the sentence to see it in the document. The crossed-out eye ignores a mistake,
+  **+** puts a word in your dictionary. **F7** goes to the next mistake. A right-click on a marked word offers the same.
+- **Correct all** changes everything that has one clear correction. Names and words with several possible corrections stay
+  for you to decide. One Ctrl+Z undoes it.
+- The button with the A and the tick opens and closes the tile. The marks can be turned off in Settings → Writing.
+- The checker is the one of Cosmos Write, which has to be in the folder `GalaxyWrite` next to this app; its background
+  part doesn't have to run. It shares Write's dictionary and languages. Without Cosmos Write, only spelling is checked,
+  with the dictionaries Windows has. No text leaves this PC.
 
 ## Pen
 

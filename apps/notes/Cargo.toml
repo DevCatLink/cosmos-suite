@@ -1,6 +1,6 @@
 [package]
 name = "galaxy-notes"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "GPL-3.0-only"
 
@@ -13,6 +13,7 @@ cosmos-notes-core = { path = "core" }
 galaxy-window-state = { path = "../common/window_state" }
 galaxy-gfx = { path = "../common/gfx" }
 galaxy-power = { path = "../common/power" }
+galaxy-checker = { path = "../common/checker" }
 galaxy-picker = { path = "../common/picker" }
 galaxy_update = { path = "../galaxy-update", features = ["egui"] }
 egui = "0.38.1"

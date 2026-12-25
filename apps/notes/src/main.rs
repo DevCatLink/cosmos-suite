@@ -206,6 +206,7 @@ impl ApplicationHandler<Wake> for Handler {
                     if s.palette != rt.app.set.palette { rt.app.set.palette = s.palette; ui::set_palette(s.palette); ui::apply_visuals(&rt.egui); }
                     rt.app.set.backdrop = s.backdrop;
                     if rt.app.tab.is_none() { rt.app.lib.scan(); }
+                    rt.app.spell.look();
                 } else { rt.app.set.save(); }
                 rt.window.request_redraw();
             }

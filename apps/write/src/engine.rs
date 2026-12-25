@@ -14,36 +14,9 @@ mod lang;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
-
 pub use lang::Lang;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
-pub enum Kind { Spelling, Grammar, Comma, Capital }
-
-/// One mistake. `start`/`len` count characters (Unicode scalars) in the checked text.
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
-pub struct Issue {
-    pub start: usize,
-    pub len: usize,
-    pub kind: Kind,
-    pub message: String,
-    pub fixes: Vec<String>,
-}
-
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Options {
-    pub english: bool,
-    pub german: bool,
-    /// Leave small letters and missing commas alone (chat style).
-    pub casual: bool,
-    /// Personal dictionary.
-    pub words: Vec<String>,
-}
-impl Default for Options {
-    fn default() -> Self { Options { english: true, german: true, casual: false, words: vec![] } }
-}
+pub use galaxy_checker::{Issue, Kind, Options};
 
 /// Paragraph results kept, so a keystroke only re-checks the sentence run it is in.
 const CACHE: usize = 64;

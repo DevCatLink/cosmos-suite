@@ -11,6 +11,7 @@ Crates (a `path` dependency in the app's `Cargo.toml`):
 | `power` | `galaxy-power` | Battery saver and power state, threads for background work | Display, Files, Gallery, Mail, Motion, Music, Photo, Settings, Share |
 | `gl-transitions` | `galaxy-transitions` | The transitions of gl-transitions.com as HLSL | Studio, Motion |
 | `window_state` | `galaxy-window-state` | Window size and position, folders of the suite | most apps |
+| `checker` | `galaxy-checker` | Asks Cosmos Write's engine about spelling and grammar | Write, Notes |
 | `device_info` | `galaxy-device-info` | Name and kind of the PC | Index, Play, Settings, Share, Tasks |
 
 Source files (taken in with `#[path]`, because they use modules of the app that takes them in):

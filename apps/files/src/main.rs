@@ -221,16 +221,18 @@ impl Runtime {
             self.window.set_visible(true);
             self.app.perf.start_ms = perf::since_process_start_ms().unwrap_or(self.t0.elapsed().as_secs_f32() * 1000.0);
         }
+        if self.app.fullscreen != self.window.fullscreen().is_some() { self.window.set_fullscreen(self.app.fullscreen.then_some(winit::window::Fullscreen::Borderless(None))); }
         if self.app.window_title_dirty() { self.window.set_title(&self.app.window_title); }
         self.app.perf.frames.push(t_frame.elapsed().as_secs_f32() * 1000.0);
         if self.app.perf.frames.len() > 240 { self.app.perf.frames.drain(..120); }
         perf::publish(&self.app);
 
         // an internal drag left the window: hand it to Windows as a real shell drag
+        let right = self.app.drag.as_ref().is_some_and(|d| d.right);
         if let Some((paths, copy_only)) = self.app.drag_out_now() {
             shell::dnd::drag_out(self.hwnd, &paths, copy_only);
             // OLE ate the button release; tell egui the button is up again
-            let release = WindowEvent::MouseInput { device_id: winit::event::DeviceId::dummy(), state: winit::event::ElementState::Released, button: winit::event::MouseButton::Left };
+            let release = WindowEvent::MouseInput { device_id: winit::event::DeviceId::dummy(), state: winit::event::ElementState::Released, button: if right { winit::event::MouseButton::Right } else { winit::event::MouseButton::Left } };
             let _ = self.state.on_window_event(&self.window, &release);
             self.next_repaint = Some(Instant::now());
             return;

@@ -113,6 +113,9 @@ pub fn get_files(hwnd: HWND) -> Option<(Vec<PathBuf>, bool)> {
 /// Anything pasteable? (cheap: no clipboard open)
 pub fn has_files() -> bool { unsafe { IsClipboardFormatAvailable(CF_HDROP).is_ok() } }
 
+/// Changes with every change of the clipboard.
+pub fn number() -> u32 { unsafe { GetClipboardSequenceNumber() } }
+
 /// After pasting a Cut, empty the clipboard like Explorer (the files are gone from the source).
 pub fn clear(hwnd: HWND) {
     unsafe { if OpenClipboard(Some(hwnd)).is_ok() { let _ = EmptyClipboard(); let _ = CloseClipboard(); } }

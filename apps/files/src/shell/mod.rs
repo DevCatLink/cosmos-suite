@@ -4,6 +4,7 @@
 pub mod assoc;
 pub mod clip;
 pub mod dnd;
+pub mod extra;
 pub mod menu;
 pub mod ops;
 pub mod recycle;

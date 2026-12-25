@@ -1,6 +1,8 @@
 //! Application state: tabs, panes (one or two per tab), file actions, undo/redo and background
 //! results. The UI (ui/*) draws from here and calls the actions; nothing in here blocks on IO.
 
+use crate::ui::flyout::{self, Flyout};
+pub use crate::shell::dnd::How;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -237,6 +239,16 @@ impl Pane {
             self.back.push(cur);
             self.load(l);
         }
+    }
+
+    /// `n` steps back or forward at once (a row in the history).
+    pub fn jump(&mut self, back: bool, n: usize) {
+        for _ in 1..n {
+            let (from, to) = if back { (&mut self.back, &mut self.fwd) } else { (&mut self.fwd, &mut self.back) };
+            if from.len() < 2 { break; }
+            if let Some(l) = from.pop() { to.push(std::mem::replace(&mut self.loc, l)); }
+        }
+        if back { self.go_back(); } else { self.go_forward(); }
     }
 
     pub fn go_up(&mut self) {
@@ -632,6 +644,7 @@ pub enum UndoRec {
     Move { pairs: Vec<(PathBuf, PathBuf)> },
     Copy { pairs: Vec<(PathBuf, PathBuf)> },
     NewFolder { path: PathBuf },
+    Shortcuts { src: Vec<PathBuf>, dst: PathBuf, made: Vec<PathBuf> },
     /// Sent to the Recycle Bin at `since` (FILETIME); undo restores the newest matching items.
     Recycle { originals: Vec<PathBuf>, since: u64 },
 }
@@ -644,6 +657,7 @@ impl UndoRec {
             UndoRec::Move { pairs } => format!("move of {} item{}", pairs.len(), if pairs.len() == 1 { "" } else { "s" }),
             UndoRec::Copy { pairs } => format!("copy of {} item{}", pairs.len(), if pairs.len() == 1 { "" } else { "s" }),
             UndoRec::NewFolder { .. } => "new folder".into(),
+            UndoRec::Shortcuts { made, .. } => if made.len() == 1 { "new shortcut".into() } else { format!("{} new shortcuts", made.len()) },
             UndoRec::Recycle { originals, .. } => format!("delete of {} item{}", originals.len(), if originals.len() == 1 { "" } else { "s" }),
         }
     }
@@ -718,7 +732,7 @@ pub struct Menu { pub pos: egui::Pos2, pub pane: usize, pub items: Vec<u32>, pub
 /// the pointer has rested on it for `DROP_ARM` (view::drag_ghost), so a slip of the finger over a
 /// neighbouring folder at the moment of release no longer moves anything into it.
 /// `archive`: the items are inside this archive and have to be unpacked first.
-pub struct Drag { pub paths: Vec<PathBuf>, pub archive: Option<PathBuf>, pub count: usize, pub over: Option<(shell::dnd::Target, Instant)> }
+pub struct Drag { pub paths: Vec<PathBuf>, pub archive: Option<PathBuf>, pub count: usize, /** with the right mouse button: letting go asks what to do */ pub right: bool, pub over: Option<(shell::dnd::Target, Instant)> }
 
 /// Files unpacked for a drag out of the window: a second try with the same ones starts at once.
 struct DragReady { archive: PathBuf, inner: Vec<PathBuf>, stamp: Option<(u64, Option<std::time::SystemTime>)>, files: Vec<PathBuf> }
@@ -776,6 +790,14 @@ pub struct App {
     /// The size of the selected folder, for the preview pane.
     pub sizer: Option<Sizer>,
     pub menu: Option<Menu>,
+    pub flyout: Option<Flyout>,
+    /// Tabs closed in this window, the last one last.
+    pub closed: Vec<Loc>,
+    /// Files that were cut (lower-case paths, shown faded) and the clipboard's number at that moment.
+    pub cut: (HashSet<String>, u32),
+    pub fullscreen: bool,
+    /// Folders that fit what is typed in the address bar.
+    pub suggest: Option<crate::ui::chrome::Suggest>,
     pub settings_open: bool,
     pub settings_page: usize,
     pub address: Option<String>,
@@ -822,7 +844,7 @@ impl App {
             keymap, tabs: vec![Tab { panes: vec![pane], active: 0 }], tab: 0, hwnd: HWND::default(),
             icons: Icons::new(), thumbs: Thumbs::new(), previewer: Previewer::new(), preview: None, ops: ops::Ops::new(),
             undo: Vec::new(), redo: Vec::new(), watcher: fs::watch::Watcher::new(), drives, drive_done, drives_asked: Instant::now(),
-            known: fs::drives::known_folders(), recent: Arc::new(Mutex::new(Vec::new())), toast: None, undo_toast: None, confirm: None, batch: None, sizer: None, menu: None,
+            known: fs::drives::known_folders(), recent: Arc::new(Mutex::new(Vec::new())), toast: None, undo_toast: None, confirm: None, batch: None, sizer: None, menu: None, flyout: None, closed: Vec::new(), cut: Default::default(), fullscreen: false, suggest: None,
             upd: galaxy_update::ui::Updater::new("Files", env!("CARGO_PKG_VERSION")), quit: false,
             settings_open: false, settings_page: 0, address: None, focus_address: false, focus_search: false, drag: None, password: None, zip: None, drag_ready: None,
             perf: Perf::default(), perf_hud: false, translucent_ok: false, binding: None, tab_drag: None, ppp: 1.0,
@@ -896,7 +918,9 @@ impl App {
         for d in self.ops.poll() { self.on_op_done(d); }
         // drops from other apps
         let drops = std::mem::take(&mut *shell::dnd::DROPPED.lock().unwrap());
-        for d in drops { self.drop_files(d.paths, d.target, d.copy); }
+        for d in drops { self.drop_any(d.paths, d.target, d.how, d.ask); }
+        // something else is on the clipboard, or it was pasted: nothing is cut any more
+        if !self.cut.0.is_empty() && self.cut.1 != shell::clip::number() { self.cut = Default::default(); }
         // folders changed on disk
         for dir in self.watcher.take() {
             for t in &mut self.tabs { for p in &mut t.panes {
@@ -1059,6 +1083,7 @@ impl App {
     pub fn open_location(&mut self, loc: Loc) {
         self.settings_open = false;
         self.menu = None;
+        self.flyout = None;
         self.pane_mut().navigate(loc);
     }
 
@@ -1072,10 +1097,14 @@ impl App {
 
     pub fn close_tab(&mut self, i: usize) -> bool {
         if self.tabs.len() == 1 { return false; }
-        self.tabs.remove(i);
+        let t = self.tabs.remove(i);
+        self.closed.push(t.pane().loc.clone());
+        if self.closed.len() > 30 { self.closed.remove(0); }
         if self.tab >= self.tabs.len() || self.tab > i { self.tab = self.tab.saturating_sub(1).min(self.tabs.len() - 1); }
         true
     }
+
+    pub fn close_right(&mut self, i: usize) { while self.tabs.len() > i + 1 { self.close_tab(self.tabs.len() - 1); } }
 
     /// Drag a tab to another place; the tab on screen stays the same one.
     pub fn move_tab(&mut self, from: usize, to: usize) {
@@ -1116,7 +1145,7 @@ impl App {
             let _ = ClientToScreen(self.hwnd, &mut br);
             let inside = pt.x >= tl.x && pt.x < br.x && pt.y >= tl.y && pt.y < br.y;
             if inside { return None; }
-            if GetAsyncKeyState(0x01) >= 0 { self.drag = None; self.drag_let_go(); return None; } // button already up
+            if GetAsyncKeyState(if self.drag.as_ref().is_some_and(|d| d.right) { 0x02 } else { 0x01 }) >= 0 { self.drag = None; self.drag_let_go(); return None; } // button already up
         }
         // outside this window they would arrive under the bin's internal names
         if self.drag.as_ref().is_some_and(|d| d.paths.iter().any(|p| shell::recycle::is_binned(p))) {
@@ -1190,6 +1219,7 @@ impl App {
                 let paths = self.pane().selected_paths();
                 if paths.is_empty() || matches!(self.pane().loc, Loc::Recycle) { return; }
                 if shell::clip::set_files(hwnd, &paths, id == "cut") {
+                    self.cut = if id == "cut" { (paths.iter().map(|p| p.to_string_lossy().to_lowercase()).collect(), shell::clip::number()) } else { Default::default() };
                     let n = paths.len();
                     self.toast(format!("{} {n} item{}", if id == "cut" { "Cut" } else { "Copied" }, if n == 1 { "" } else { "s" }));
                 }
@@ -1211,12 +1241,22 @@ impl App {
                     self.ops.start(hwnd, ops::Kind::NewFolder { dir, name: "New folder".into() }, ops::Tag::User);
                 } else { self.toast("Open a folder first."); }
             }
+            "invert" => { let p = self.pane_mut(); for &i in &p.view.clone() { p.sel[i as usize] = !p.sel[i as usize]; } }
+            "paste_link" => self.paste_link(),
+            "reopen_tab" => match self.closed.pop() { Some(l) => { self.tab = self.tabs.len() - 1; self.new_tab(Some(l)); } None => self.toast("No closed tab to reopen.") },
+            "fullscreen" => self.fullscreen = !self.fullscreen,
             "select_all" => { let p = self.pane_mut(); for &i in &p.view.clone() { p.sel[i as usize] = true; } }
             "open" => {
                 let sel = self.pane().selected();
                 if sel.len() == 1 { self.open_entry(sel[0], false); }
                 else if matches!(self.pane().loc, Loc::Recycle) { self.toast("Restore them first to open them."); }
-                else { for i in sel.into_iter().take(16) { let p = self.pane().path_of(i); if !self.pane().shown()[i as usize].is_dir() { shell::open(hwnd, p); } } }
+                else {
+                    // files with their programs, folders in tabs
+                    let (dirs, files): (Vec<u32>, Vec<u32>) = sel.into_iter().take(16).partition(|&i| self.pane().shown()[i as usize].is_dir());
+                    for i in files { shell::open(hwnd, self.pane().path_of(i)); }
+                    let dirs: Vec<PathBuf> = dirs.into_iter().map(|i| self.pane().path_of(i)).collect();
+                    for d in dirs { self.new_tab(Some(Loc::Folder(d))); }
+                }
             }
             "properties" => {
                 let paths = self.pane().selected_paths();
@@ -1305,8 +1345,55 @@ impl App {
         self.ops.start(self.hwnd, kind, ops::Tag::User);
     }
 
+    pub fn paste_link(&mut self) {
+        let Some(dst) = self.pane().folder().map(Path::to_path_buf) else { self.toast("Open a folder to paste into."); return };
+        let Some((src, _)) = shell::clip::get_files(self.hwnd) else { self.toast("Nothing to paste."); return };
+        self.ops.start(self.hwnd, ops::Kind::Shortcuts { src, dst }, ops::Tag::User);
+    }
+
+    /// Shortcuts to the selected files, next to them.
+    pub fn create_shortcuts(&mut self) {
+        let src = self.pane().selected_paths();
+        let Some(dst) = src.first().and_then(|p| p.parent()).map(Path::to_path_buf) else { return };
+        self.ops.start(self.hwnd, ops::Kind::Shortcuts { src, dst }, ops::Tag::User);
+    }
+
+    /// Tab in the rename box: this name is done, on to the next file (or the one before).
+    pub fn rename_next(&mut self, back: bool) {
+        let p = self.pane();
+        let Some(at) = p.rename.as_ref().and_then(|r| p.view.iter().position(|&i| i == r.idx)) else { return };
+        let next = if back { at.checked_sub(1) } else { Some(at + 1).filter(|&n| n < p.view.len()) };
+        let next = next.map(|n| (n, p.view[n]));
+        self.commit_rename();
+        let p = self.pane_mut();
+        if p.rename.is_some() { return; } // not allowed: the box says why
+        let Some((pos, i)) = next else { return };
+        p.pending_select.clear();
+        p.select_only(pos);
+        p.scroll_to = Some(pos);
+        let text = p.shown()[i as usize].name.to_string();
+        p.rename = Some(Rename { idx: i, text, fresh: true, focus: false, error: None });
+    }
+
+    /// Copy, move or link into the folder, also into the one they are in already ("Copy here").
+    pub fn drop_here(&mut self, src: Vec<PathBuf>, dst: PathBuf, how: How) {
+        let kind = match how { How::Copy => ops::Kind::Copy { src, dst }, How::Move => ops::Kind::Move { src, dst }, How::Link => ops::Kind::Shortcuts { src, dst } };
+        self.ops.start(self.hwnd, kind, ops::Tag::Drag);
+    }
+
+    /// `ask`: dragged with the right button.
+    pub fn drop_any(&mut self, paths: Vec<PathBuf>, target: shell::dnd::Target, how: How, ask: bool) {
+        match target {
+            shell::dnd::Target::Folder(dst) if ask && !paths.is_empty() && !paths.iter().any(|p| shell::recycle::is_binned(p)) => {
+                self.menu = None;
+                self.flyout = Flyout::new(self.last_pointer.unwrap_or(egui::pos2(420.0, 240.0)), flyout::Kind::Drop { paths, dst });
+            }
+            t => self.drop_files(paths, t, how),
+        }
+    }
+
     /// Files dropped (from another app or from our own drag) onto a folder or the Recycle Bin.
-    pub fn drop_files(&mut self, paths: Vec<PathBuf>, target: shell::dnd::Target, copy: bool) {
+    pub fn drop_files(&mut self, paths: Vec<PathBuf>, target: shell::dnd::Target, how: How) {
         if paths.is_empty() { return; }
         // items out of the Recycle Bin get their own names back; "deleting" them again would be for good
         let binned: Vec<(PathBuf, PathBuf)> = paths.iter().filter_map(|p| Some((p.clone(), shell::recycle::original_of(p)?))).collect();
@@ -1316,10 +1403,11 @@ impl App {
                 ops::Kind::Restore { items: binned.into_iter().filter_map(|(r, o)| { let to = dst.join(o.file_name()?); Some((r, to)) }).collect() },
             shell::dnd::Target::Pin => { for p in paths.into_iter().filter(|p| p.is_dir()) { self.pin(p); } return; }
             shell::dnd::Target::RecycleBin => ops::Kind::Recycle { paths },
+            shell::dnd::Target::Folder(dst) if how == How::Link => ops::Kind::Shortcuts { src: paths, dst },
             shell::dnd::Target::Folder(dst) => {
                 let paths: Vec<PathBuf> = paths.into_iter().filter(|p| !ops::same_dir(p, &dst) && *p != dst).collect();
                 if paths.is_empty() { return; }
-                if copy { ops::Kind::Copy { src: paths, dst } } else { ops::Kind::Move { src: paths, dst } }
+                if how == How::Copy { ops::Kind::Copy { src: paths, dst } } else { ops::Kind::Move { src: paths, dst } }
             }
         };
         // drag & drop: when it's done, a toast offers Undo
@@ -1428,6 +1516,7 @@ impl App {
             ops::Kind::Move { .. } | ops::Kind::MoveTo { .. } if !d.undoable.is_empty() => Some(UndoRec::Move { pairs: d.undoable.clone() }),
             ops::Kind::Copy { .. } | ops::Kind::CopyTo { .. } if !d.undoable.is_empty() => Some(UndoRec::Copy { pairs: d.undoable.clone() }),
             ops::Kind::NewFolder { .. } => d.created.first().map(|p| UndoRec::NewFolder { path: p.clone() }),
+            ops::Kind::Shortcuts { src, dst } if !d.created.is_empty() => Some(UndoRec::Shortcuts { src: src.clone(), dst: dst.clone(), made: d.created.clone() }),
             ops::Kind::Recycle { .. } if !d.deleted.is_empty() => Some(UndoRec::Recycle { originals: d.deleted.clone(), since: d.started_ft }),
             _ => None,
         };
@@ -1453,7 +1542,7 @@ impl App {
             let keys: Vec<String> = made.iter().filter(|p| p.parent().map(Path::to_path_buf) == parent).map(|p| name_key(p)).collect();
             let new_folder = matches!(d.kind, ops::Kind::NewFolder { .. }) && matches!(d.tag, ops::Tag::User);
             let p = self.pane_mut();
-            if p.loc.path().map(Path::to_path_buf) == parent && p.search.is_none() {
+            if p.loc.path().map(Path::to_path_buf) == parent && p.search.is_none() && p.rename.is_none() {
                 p.pending_select = keys;
                 p.pending_rename = new_folder;
             }
@@ -1496,6 +1585,7 @@ impl App {
             UndoRec::Move { pairs } => ops::Kind::MoveTo { pairs: pairs.iter().map(|(a, b)| (b.clone(), a.clone())).collect() },
             UndoRec::Copy { pairs } => ops::Kind::Recycle { paths: pairs.iter().map(|x| x.1.clone()).collect() },
             UndoRec::NewFolder { path } => ops::Kind::Recycle { paths: vec![path.clone()] },
+            UndoRec::Shortcuts { made, .. } => ops::Kind::Recycle { paths: made.clone() },
             UndoRec::Recycle { originals, since } => {
                 let items: Vec<(PathBuf, PathBuf)> = shell::recycle::find_deleted(originals, *since).into_iter().map(|i| (i.r_path, i.original)).collect();
                 if items.is_empty() { self.toast("Those items aren't in the Recycle Bin any more."); return; }
@@ -1513,6 +1603,7 @@ impl App {
             UndoRec::Move { pairs } => ops::Kind::MoveTo { pairs: pairs.clone() },
             UndoRec::Copy { pairs } => ops::Kind::CopyTo { pairs: pairs.clone() },
             UndoRec::NewFolder { path } => ops::Kind::NewFolder { dir: path.parent().unwrap_or(Path::new("")).to_path_buf(), name: path.file_name().unwrap_or_default().to_string_lossy().into_owned() },
+            UndoRec::Shortcuts { src, dst, .. } => ops::Kind::Shortcuts { src: src.clone(), dst: dst.clone() },
             UndoRec::Recycle { originals, .. } => ops::Kind::Recycle { paths: originals.clone() },
         };
         self.ops.start(self.hwnd, kind, ops::Tag::Redo);

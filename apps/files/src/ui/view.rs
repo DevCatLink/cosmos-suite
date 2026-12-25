@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use egui::{Color32, Pos2, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};
 
 use super::*;
-use crate::app::{App, Drag, Loc, Menu, Pane, State};
+use crate::app::{App, Drag, How, Loc, Menu, Pane, State};
 use crate::fs::{self, Entry, Kind};
 use crate::icons::{Icons, Size};
 use crate::settings::{GroupBy, Settings, SortBy, ViewMode};
@@ -91,7 +91,7 @@ fn group_label(g: GroupBy, e: &Entry, icons: &mut Icons) -> String {
 }
 
 /// Things the view asks the app to do after drawing (keeps borrows simple).
-enum Act { Open(u32, bool), Menu(Pos2, Vec<u32>), Activate, Drag(Vec<PathBuf>, usize), CommitRename, Navigate(Loc), Refresh }
+enum Act { Open(u32, bool), Menu(Pos2, Vec<u32>), Activate, Drag(Vec<PathBuf>, usize, bool), CommitRename, RenameNext(bool), Navigate(Loc), Refresh }
 
 // ---------------------------------------------------------------- panes
 
@@ -112,13 +112,17 @@ pub fn panes(ui: &mut Ui, app: &mut App) {
                 Act::Activate => app.tabs[app.tab].active = k,
                 Act::Open(i, tab) => app.open_entry(i, tab),
                 Act::Menu(pos, items) => app.menu = Some(Menu { pos, pane: k, items, opened: std::time::Instant::now() }),
-                Act::Drag(paths, count) => { let archive = app.tabs[app.tab].panes[k].archive.clone(); app.drag = Some(Drag { paths, archive, count, over: None }) }
+                Act::Drag(paths, count, right) => { let archive = app.tabs[app.tab].panes[k].archive.clone(); app.drag = Some(Drag { paths, archive, count, right, over: None }) }
                 Act::CommitRename => app.commit_rename(),
+                Act::RenameNext(back) => app.rename_next(back),
                 Act::Navigate(l) => app.open_location(l),
                 Act::Refresh => app.tabs[app.tab].panes[k].refresh(),
             }
         }
     }
+    // Ctrl and the mouse wheel: the size of the icons (saved with the other settings when the window closes)
+    let z = ui.input(|i| i.zoom_delta());
+    if z != 1.0 && ui.rect_contains_pointer(full) && app.pane().mode == ViewMode::Icons { app.settings.tile = (app.settings.tile * z).clamp(80.0, 300.0); }
     ui.allocate_rect(full, Sense::hover());
 }
 
@@ -148,7 +152,9 @@ fn pane(ui: &mut Ui, app: &mut App, k: usize, outline: bool) -> Vec<Act> {
             _ => {}
         }
     }
-    let App { tabs, icons, thumbs, settings, drag, touch, .. } = app;
+    let App { tabs, icons, thumbs, settings, drag, touch, cut, flyout, .. } = app;
+    let dragging = drag.is_some() || flyout.is_some();
+    let cut = &cut.0;
     let p = &mut tabs[t].panes[k];
     // a search started or cleared earlier in this frame changed the list
     p.rebuild_view_if_needed(settings);
@@ -182,10 +188,10 @@ fn pane(ui: &mut Ui, app: &mut App, k: usize, outline: bool) -> Vec<Act> {
         let r = Rect::from_min_size(pos2(avail.center().x - table / 2.0, avail.top()), vec2(table, avail.height()));
         let mut t = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::top_down(egui::Align::Min)));
         details_header(&mut t, p, settings);
-        file_view(&mut t, p, icons, thumbs, settings, drag.is_some(), *touch, p.sel_count() > 0, k, &pane_bg, &mut acts);
+        file_view(&mut t, p, icons, thumbs, settings, dragging, *touch, p.sel_count() > 0, k, &pane_bg, cut, &mut acts);
     }
     let sel_bar = p.sel_count() > 0;
-    if p.mode != ViewMode::Details { file_view(&mut ui, p, icons, thumbs, settings, drag.is_some(), *touch, sel_bar, k, &pane_bg, &mut acts); }
+    if p.mode != ViewMode::Details { file_view(&mut ui, p, icons, thumbs, settings, dragging, *touch, sel_bar, k, &pane_bg, cut, &mut acts); }
     // (not in the way of the selection box)
     if sel_bar && p.band.is_none() { selection_bar(&mut ui, app, k, rect); }
     acts
@@ -287,7 +293,7 @@ fn details_header(ui: &mut Ui, p: &mut Pane, s: &mut Settings) {
 // ---------------------------------------------------------------- the virtualized view
 
 #[allow(clippy::too_many_arguments)]
-fn file_view(ui: &mut Ui, p: &mut Pane, icons: &mut Icons, thumbs: &mut Thumbs, s: &Settings, dragging: bool, touch: bool, bottom_pad: bool, k: usize, pane_bg: &egui::Response, acts: &mut Vec<Act>) {
+fn file_view(ui: &mut Ui, p: &mut Pane, icons: &mut Icons, thumbs: &mut Thumbs, s: &Settings, dragging: bool, touch: bool, bottom_pad: bool, k: usize, pane_bg: &egui::Response, cut: &std::collections::HashSet<String>, acts: &mut Vec<Act>) {
     let width = ui.available_width() - 10.0;
     build_layout(p, icons, s, width, ui.available_height());
     let mut sa = egui::ScrollArea::vertical().id_salt(("view", k)).auto_shrink([false, false]);
@@ -302,7 +308,7 @@ fn file_view(ui: &mut Ui, p: &mut Pane, icons: &mut Icons, thumbs: &mut Thumbs, 
         // background first, so items (added later) win the hit test
         let bg_resp = ui.interact(content_rect, ui.scope_id().with(("bg", k)), if touch { Sense::click() } else { Sense::click_and_drag() });
         let press = ui.input(|i| i.pointer.press_origin());
-        let may_box = !touch && !dragging && p.band.is_none() && p.rename.is_none() && past_drag_threshold(ui);
+        let may_box = ui.input(|i| i.pointer.primary_down()) && !touch && !dragging && p.band.is_none() && p.rename.is_none() && past_drag_threshold(ui);
         if may_box && (bg_resp.is_pointer_button_down_on() || pane_bg.is_pointer_button_down_on()) {
             if let Some(at) = press { band::begin(ui, p, at, origin); }
         }
@@ -313,7 +319,11 @@ fn file_view(ui: &mut Ui, p: &mut Pane, icons: &mut Icons, thumbs: &mut Thumbs, 
         }
         // keyboard scroll-to
         if let Some(pos) = p.scroll_to.take() {
-            if let Some(r) = item_rect(p, pos, origin) { ui.scroll_to_rect(r.expand(4.0), None); }
+            if let Some(r) = item_rect(p, pos, origin) {
+                let mut r = r.expand(4.0);
+                if bottom_pad { r.max.y += 60.0; } // clear of the selection bar
+                ui.scroll_to_rect(r, None);
+            }
         }
         let first = p.layout.tops.partition_point(|&t| t < vp.min.y).saturating_sub(1);
         let look_ahead = vp.height() * 0.6;
@@ -339,8 +349,10 @@ fn file_view(ui: &mut Ui, p: &mut Pane, icons: &mut Icons, thumbs: &mut Thumbs, 
                             if p.mode == ViewMode::Icons && s.thumbnails { if let Some(j) = thumb_job(p, i) { thumbs_ahead.push(j); } }
                             continue;
                         }
-                        let e = p.shown()[i as usize].clone();
+                        let mut e = p.shown()[i as usize].clone();
                         let path = || p.path_of(i);
+                        // cut files are faded like hidden ones until they are pasted
+                        if !cut.is_empty() && cut.contains(&path().to_string_lossy().to_lowercase()) { e.attrs |= fs::ATTR_HIDDEN; }
                         let id = ui.scope_id().with(("item", k, i));
                         let sense = if touch { Sense::click() } else { Sense::click_and_drag() };
                         let resp = ui.interact(rect, id, sense);
@@ -365,7 +377,10 @@ fn file_view(ui: &mut Ui, p: &mut Pane, icons: &mut Icons, thumbs: &mut Thumbs, 
                         // Windows' drag rectangle (SM_CXDRAG/SM_CYDRAG at this DPI, at least 8 px);
                         // a finger swipe scrolls (touch: long-press selects, see the touch rules)
                         if !touch && !dragging && p.band.is_none() && p.rename.is_none() && resp.is_pointer_button_down_on() && past_drag_threshold(ui) {
-                            if let Some(at) = press.filter(|&at| !p.sel[i as usize] && !on_content(ui, p, s, i, rect, at)) {
+                            // (the right button always picks up the file: it asks what to do when it is let go)
+                            let right = ui.input(|i| i.pointer.secondary_down());
+                            if right && (p.archive.is_some() || p.loc == Loc::Recycle) { continue; }
+                            if let Some(at) = press.filter(|&at| !right && !p.sel[i as usize] && !on_content(ui, p, s, i, rect, at)) {
                                 band::begin(ui, p, at, origin);
                                 ui.ctx().request_repaint(); // it is followed from the next frame on
                                 continue;
@@ -373,7 +388,7 @@ fn file_view(ui: &mut Ui, p: &mut Pane, icons: &mut Icons, thumbs: &mut Thumbs, 
                             if !p.sel[i as usize] { p.select_only(pos); }
                             let paths = p.selected_paths();
                             let n = paths.len();
-                            acts.push(Act::Drag(paths, n));
+                            acts.push(Act::Drag(paths, n, right));
                         }
                         if resp.hovered() && !dragging && p.band.is_none() {
                             let tip = tooltip(&e, icons, p, i);
@@ -401,11 +416,11 @@ fn file_view(ui: &mut Ui, p: &mut Pane, icons: &mut Icons, thumbs: &mut Thumbs, 
 /// Inset of a folder tile's drop zone (points).
 const DROP_INSET: f32 = 6.0;
 
-/// Has the primary button, held since its press, moved far enough for a drag? See
+/// Has the mouse button, held since its press, moved far enough for a drag? See
 /// shell::drag_rect_px (SM_CXDRAG/SM_CYDRAG at this DPI, at least 8 px). Holding still, however
 /// long, is never a drag.
 fn past_drag_threshold(ui: &Ui) -> bool {
-    let (origin, now, down, ppp) = ui.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos(), i.pointer.primary_down(), i.pixels_per_point()));
+    let (origin, now, down, ppp) = ui.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos(), i.pointer.primary_down() || i.pointer.secondary_down(), i.pixels_per_point()));
     let (Some(o), Some(n), true) = (origin, now, down) else { return false };
     let (cx, cy) = crate::shell::drag_rect_px(ppp);
     let d = (n - o) * ppp; // pixels
@@ -606,7 +621,11 @@ fn rename_box(ui: &mut Ui, p: &mut Pane, rect: Rect, k: usize, acts: &mut Vec<Ac
         ui.painter().text(er.left_center() + vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, e, egui::FontId::proportional(12.0), Color32::WHITE);
     }
     if ui.input(|i| i.key_pressed(egui::Key::Escape)) { p.rename = None; return; }
-    if resp.lost_focus() { acts.push(Act::CommitRename); }
+    if resp.lost_focus() {
+        // Tab goes on to the next file, Shift+Tab to the one before
+        let (tab, back) = ui.input(|i| (i.key_pressed(egui::Key::Tab), i.modifiers.shift));
+        acts.push(if tab { Act::RenameNext(back) } else { Act::CommitRename });
+    }
 }
 
 /// Is `at` on the item's picture or its name? Those are what a drag picks up; from anywhere else
@@ -700,10 +719,12 @@ pub fn drag_ghost(ctx: &egui::Context, app: &mut App) {
     let zone = ZONES.lock().unwrap().iter().rev().find(|(r, _)| r.contains(pos)).cloned();
     let lower = |p: &std::path::Path| p.to_string_lossy().to_lowercase();
     // never onto a dragged item itself, the folder it's already in, or inside a dragged folder
+    let link = d.archive.is_none() && !crate::shell::recycle::is_binned(&d.paths[0]) && ctx.input(|i| i.modifiers.alt || i.modifiers.ctrl && i.modifiers.shift);
+    let right = d.right;
     let zone = zone.filter(|(_, t)| match t {
         Target::Folder(f) => {
             let fl = lower(f);
-            !d.paths.iter().any(|p| { let pl = lower(p); fl == pl || fl.starts_with(&format!("{pl}\\")) || p.parent().is_some_and(|x| lower(x) == fl) })
+            !d.paths.iter().any(|p| { let pl = lower(p); fl == pl || fl.starts_with(&format!("{pl}\\")) || !d.right && !link && p.parent().is_some_and(|x| lower(x) == fl) })
         }
         Target::Pin => d.archive.is_none() && d.paths.iter().all(|p| p.is_dir()),
         Target::RecycleBin => d.archive.is_none() && !d.paths.iter().any(|p| crate::shell::recycle::is_binned(p)),
@@ -724,6 +745,8 @@ pub fn drag_ghost(ctx: &egui::Context, app: &mut App) {
     let hint = match zone.as_ref().map(|z| &z.1) {
         Some(Target::RecycleBin) => Some(format!("Delete {what}")),
         Some(Target::Pin) => Some("Pin to the sidebar".to_string()),
+        Some(Target::Folder(f)) if right => Some(format!("Drop in {}", crate::app::folder_title(f))),
+        Some(Target::Folder(f)) if link => Some(format!("{} in {}", if d.count == 1 { "Create shortcut" } else { "Create shortcuts" }, crate::app::folder_title(f))),
         Some(Target::Folder(f)) => Some(format!("{} to {}", if copy_to(f) { "Copy" } else { "Move" }, crate::app::folder_title(f))),
         None => None,
     };
@@ -748,14 +771,14 @@ pub fn drag_ghost(ctx: &egui::Context, app: &mut App) {
         });
     });
     if !armed && zone.is_some() { ctx.request_repaint_after(DROP_ARM); }
-    if ctx.input(|i| i.pointer.primary_released()) {
+    if ctx.input(|i| if right { i.pointer.secondary_released() } else { i.pointer.primary_released() }) {
         let d = app.drag.take().unwrap();
         match zone {
             Some((_, t)) if armed => {
-                let copy = match &t { Target::Folder(f) => copy_to(f), _ => false };
+                let how = match &t { Target::Folder(_) if link => How::Link, Target::Folder(f) if copy_to(f) => How::Copy, _ => How::Move };
                 match (d.archive, t) {
                     (Some(a), Target::Folder(dst)) => { let inner = d.paths.iter().filter_map(|p| p.strip_prefix(&a).ok()).map(|p| p.to_path_buf()).collect(); app.take(a, inner, crate::app::To::Folder(dst, true)); }
-                    (_, t) => app.drop_files(d.paths, t, copy),
+                    (_, t) => app.drop_any(d.paths, t, how, right),
                 }
             }
             Some(_) => app.toast("Nothing moved: rest on a folder until it lights up, then let go."),

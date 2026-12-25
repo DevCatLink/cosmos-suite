@@ -25,12 +25,16 @@ use windows::core::{Ref, implement};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target { Folder(PathBuf), RecycleBin, /** the sidebar's Pinned section */ Pin }
 
+/// What a drop does.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum How { Move, Copy, Link }
+
 /// Drop zones of the last frame, in egui points (the UI rewrites the list every frame).
 pub static ZONES: Mutex<Vec<(egui::Rect, Target)>> = Mutex::new(Vec::new());
 /// egui points per pixel (f32 bits), for converting OLE screen coordinates.
 pub static PPP: AtomicU32 = AtomicU32::new(0x3F80_0000);
 
-pub struct Dropped { pub paths: Vec<PathBuf>, pub target: Target, pub copy: bool }
+pub struct Dropped { pub paths: Vec<PathBuf>, pub target: Target, pub how: How, /** dragged with the right button: ask what to do */ pub ask: bool }
 
 #[derive(Default)]
 pub struct Hover { pub pos: Option<egui::Pos2>, pub target: Option<Target> }
@@ -41,6 +45,8 @@ pub static DROPPED: Mutex<Vec<Dropped>> = Mutex::new(Vec::new());
 
 thread_local! {
     static HELPER: Option<IDropTargetHelper> = unsafe { CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok() };
+    /// Dragged with the right mouse button (Drop itself doesn't say).
+    static RIGHT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static SOURCES: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -67,7 +73,7 @@ fn hit(hwnd: isize, pt: &POINTL) -> (egui::Pos2, Option<Target>) {
     (pos, t)
 }
 
-/// Copy or move? Ctrl = copy, Shift = move, otherwise move on the same drive and copy across drives
+/// Copy or move? Ctrl = copy, Shift = move, both or Alt = a shortcut, otherwise move on the same drive and copy across drives
 /// (Explorer's rule). Never onto itself or into one of the dragged folders.
 fn effect(keys: MODIFIERKEYS_FLAGS, allowed: DROPEFFECT, target: &Option<Target>, sources: &[PathBuf]) -> DROPEFFECT {
     let Some(t) = target else { return DROPEFFECT_NONE };
@@ -82,7 +88,9 @@ fn effect(keys: MODIFIERKEYS_FLAGS, allowed: DROPEFFECT, target: &Option<Target>
     if sources.iter().any(|s| { let sl = lower(s); dl == sl || dl.starts_with(&format!("{sl}\\")) || s.parent().is_some_and(|p| lower(p) == dl) }) {
         return DROPEFFECT_NONE;
     }
-    let want = if keys.0 & 0x8 != 0 { DROPEFFECT_COPY }
+    let link = keys.0 & 0x20 != 0 || keys.0 & 0xC == 0xC;
+    let want = if link && allowed.0 & DROPEFFECT_LINK.0 != 0 { DROPEFFECT_LINK }
+        else if keys.0 & 0x8 != 0 { DROPEFFECT_COPY }
         else if keys.0 & 0x4 != 0 { DROPEFFECT_MOVE }
         else {
             let root = |p: &str| p.chars().take(2).collect::<String>();
@@ -98,6 +106,7 @@ impl IDropTarget_Impl for DropTarget_Impl {
         let e = unsafe { effect(keys, *eff, &t, &files) };
         *HOVER.lock().unwrap() = Hover { pos: Some(pos), target: t };
         SOURCES.with(|s| *s.borrow_mut() = files);
+        RIGHT.set(keys.0 & 0x2 != 0);
         unsafe {
             *eff = e;
             HELPER.with(|h| if let (Some(h), Some(d)) = (h, data.as_ref()) { let _ = h.DragEnter(HWND(self.hwnd as _), d, &POINT { x: pt.x, y: pt.y }, e); });
@@ -135,7 +144,7 @@ impl IDropTarget_Impl for DropTarget_Impl {
         }
         *HOVER.lock().unwrap() = Hover::default();
         if let Some(target) = t.filter(|_| e != DROPEFFECT_NONE) {
-            DROPPED.lock().unwrap().push(Dropped { paths: files, target, copy: e == DROPEFFECT_COPY });
+            DROPPED.lock().unwrap().push(Dropped { paths: files, target, how: if e == DROPEFFECT_COPY { How::Copy } else if e == DROPEFFECT_LINK { How::Link } else { How::Move }, ask: RIGHT.get() });
             unsafe { *eff = DROPEFFECT_COPY; }
         } else {
             unsafe { *eff = DROPEFFECT_NONE; }

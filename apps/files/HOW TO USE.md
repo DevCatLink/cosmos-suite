@@ -10,23 +10,27 @@ Cosmos Files is a fast file explorer for Windows 11. It is part of Cosmos Suite 
 The other Cosmos Suite apps (Gallery, Photo, Studio, Motion, Share, Mail, Index) are found automatically when they sit next to it in the same `Cosmos Suite` folder. If one of them isn't installed, its buttons are hidden.
 
 ## The window
-- **Tabs** run along the top. Ctrl+T opens a new tab and Ctrl+W closes one. Middle-click also closes a tab, and you can drag tabs to reorder them.
+- **Tabs** run along the top. Ctrl+T opens a new tab and Ctrl+W closes one. Middle-click also closes a tab, and you can drag tabs to reorder them. Right-click a tab to duplicate it or close the others. Ctrl+Shift+T reopens a closed one.
 - **Back / Forward / Up / Refresh**, then the **address bar**. Click a part of the path to jump there, or click the empty space (or press Ctrl+L) to type a path. You can type things like `%USERPROFILE%\Desktop`, `D:`, `home` or `recycle bin`.
+  - The arrows between the parts list the folders inside, so you can jump sideways.
+  - While you type a path, a list suggests folders. Pick one with ↓ and Enter, or click it.
+  - Right-click **Back** or **Forward** to see where you have been.
   - When the window isn't in front yet, the first click on the address bar only opens it for typing; it never jumps to the part you happened to click.
 - **Search box** on the right:
   - Typing filters the current folder instantly.
   - Press **Enter** to search all subfolders too. Results appear live while the search runs.
   - If Cosmos Index is installed, Enter also finds files by their content (photos by what's in them, PDFs by text). Those hits show "Content: …" in the details.
 - **Command bar** (kept simple, like Samsung My Files):
-  - **New** (folder or text document), and **Paste** when you've copied something.
+  - **New** (folder, text document, and the file types your installed programs offer, such as Word or Excel), and **Paste** when you've copied something.
   - **View** (Icons / List / Details) and **Sort**. Each folder remembers its own view. Folders you never switched open as Icons when they are mostly photos and videos, otherwise as Details.
   - **More**: Undo/Redo, Select all, Group, Hidden files, File extensions, Preview pane, Two panes and Settings.
 - **Select files** and a floating bar appears at the bottom with Copy, Cut, Share, Delete and ⋯.
 - **Sidebar**:
   - Home, your Desktop, Downloads, Documents, Pictures, Videos and Music.
-  - **Pinned** folders. Drag a folder onto "Pinned", or right-click it and choose "Pin to sidebar". Right-click a pinned folder to unpin it.
+  - **Pinned** folders. Drag a folder onto "Pinned", or right-click it and choose "Pin to sidebar". Right-click a pinned folder and choose "Unpin from sidebar" to remove it.
   - Your drives, with free-space bars. The SD card is marked, and a drive that doesn't answer says "Not responding" instead of freezing the window.
   - The **Recycle Bin**.
+  - Right-click any of them for more: open in a new tab, eject (memory cards, USB sticks and discs), properties, or Windows' own menu.
 - **Home** shows your folders, your storage and your recent files.
 
 ## Icons view
@@ -43,11 +47,15 @@ The other Cosmos Suite apps (Gallery, Photo, Studio, Motion, Share, Mail, Index)
   - The top row has Cut, Copy, Rename, Share and Delete.
   - Below are the main actions, and **More** shows the rest (Open with, Copy as path, Pin, Terminal…).
   - **Show more options** at the bottom opens the full Windows menu, so 7-Zip, Defender, OneDrive and other add-ons all still work.
-- To move or copy, drag files onto a folder, a sidebar entry, a tab, or the other pane. Drag them out of the window to move them to the desktop, File Explorer or mail. Ctrl while dropping = copy, and Shift = move.
+- To move or copy, drag files onto a folder, a sidebar entry, a tab, or the other pane. Drag them out of the window to move them to the desktop, File Explorer or mail. Ctrl while dropping = copy, Shift = move, and Alt (or Ctrl+Shift) = make a shortcut.
+  - Drag with the **right mouse button** and Files asks when you let go: copy here, move here or create a shortcut.
   - A drag only starts once you clearly move the pointer with the button held (at least 10 px at 125 % scaling), so a click, also on the touchpad, never moves anything. Holding still does not start a drag either. With a finger, swiping always scrolls.
   - Rest on the folder for a moment. It lights up in amber, and the chip next to the pointer says **Move to <folder>** (or **Copy to …**). Only then does letting go move the files. If you let go before it lights up, nothing happens.
   - After a move or copy, a bar at the bottom says, for example, *Moved 'GalaxyDesktop' to GalaxyShare*. Press **Undo** there, or **Ctrl+Z**, to put it back.
-- The **F2** box only selects the name part, not the extension. Enter saves and Esc cancels.
+- The **F2** box only selects the name part, not the extension. Enter saves and Esc cancels. **Tab** saves and goes on to the next file, Shift+Tab to the one before.
+- Files you **cut** look faded until they are pasted.
+- **More** in the right-click menu also has Create shortcut, Run as administrator (programs) and Set as desktop background (pictures). On empty space it has Paste shortcut and Invert selection.
+- **Ctrl and the mouse wheel** change the size of the icons, and **F11** fills the whole screen.
 - **Delete** sends to the Recycle Bin, and **Ctrl+Z** brings it back. **Shift+Delete** deletes permanently, and asks first.
 - **F3** turns dual pane on or off, and **F6** switches between the panes.
 
@@ -64,7 +72,9 @@ All shortcuts follow File Explorer and can be changed in **Settings → More set
 | Ctrl+L, Alt+D, F4 | Address bar |
 | Ctrl+F, Ctrl+E | Search |
 | Ctrl+T / Ctrl+W / Ctrl+Tab | New / close / next tab |
+| Ctrl+Shift+T | Reopen closed tab |
 | Ctrl+N | New window |
+| F11 | Full screen |
 | F5 | Refresh |
 | F3 / F6 | Dual pane / switch pane |
 | Alt+P | Preview pane |
@@ -247,6 +257,17 @@ A clean-up version: many bug fixes, nothing looks or works differently.
 ## What's new in 0.5.1
 - **Cosmos Files can be the default app for ZIP and RAR files** (Settings → General).
 - Takes in the newest shared updater, and no longer names one laptop model.
+
+## What's new in 0.7.0
+More of what Windows' Explorer does:
+- **Tab in the rename box** goes on to the next file.
+- **Cut files look faded** until they are pasted.
+- **Dragging with the right mouse button** asks whether to copy, move or create a shortcut. New: Create shortcut and Paste shortcut.
+- **Address bar:** the arrows list the folders inside, and typing suggests folders.
+- **Menus** for tabs, for drives and sidebar folders (with Eject), and the history on Back and Forward.
+- **New** offers the file types of your installed programs.
+- Reopen closed tab, Run as administrator, Set as desktop background, Invert selection, several folders open in tabs, full screen, Ctrl+wheel for the icon size.
+- The rename box and the arrow keys no longer end up behind the bar with Copy and Cut.
 
 ## What's new in 0.6.2
 - **Fixed: dragging a box to select several files.** It only worked from a few spots, because the rows and tiles took the drag. Now it works in every view, with Ctrl, Shift and scrolling at the edge.

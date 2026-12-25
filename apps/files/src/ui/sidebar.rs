@@ -9,7 +9,7 @@ use crate::app::{App, Loc};
 use crate::fs::drives::DriveKind;
 use crate::shell::dnd::{Target, ZONES};
 
-enum Click { None, Open(Loc), NewTab(Loc), Unpin(std::path::PathBuf) }
+enum Click { None, Open(Loc), NewTab(Loc), Menu(flyout::Kind) }
 
 pub fn ui(ui: &mut Ui, app: &mut App) {
     // app badge
@@ -30,7 +30,9 @@ pub fn ui(ui: &mut Ui, app: &mut App) {
         for (name, glyph, path) in app.known.clone() {
             let loc = Loc::Folder(path.clone());
             let hot = hover_target == Some(Target::Folder(path.clone()));
-            if let Some(c) = act(&row(ui, glyph, name, None, cur == loc, hot, Some(Target::Folder(path))), loc) { click = c; }
+            let r = row(ui, glyph, name, None, cur == loc, hot, Some(Target::Folder(path.clone())));
+            if menu(&r) { click = Click::Menu(flyout::Kind::Place { path, eject: false, pinned: false }); }
+            if let Some(c) = act(&r, loc) { click = c; }
         }
         // pinned (drop folders here to pin them)
         ui.add_space(12.0);
@@ -47,8 +49,8 @@ pub fn ui(ui: &mut Ui, app: &mut App) {
             let hot = hover_target == Some(Target::Folder(path.clone()));
             let name = crate::app::folder_title(&path);
             let resp = row(ui, ic::PIN, &name, None, cur == loc, hot, Some(Target::Folder(path.clone())));
-            if resp.secondary_clicked() { click = Click::Unpin(path.clone()); }
-            let resp = resp.on_hover_text(format!("{}\nRight-click to unpin", path.display()));
+            if menu(&resp) { click = Click::Menu(flyout::Kind::Place { path: path.clone(), eject: false, pinned: true }); }
+            let resp = resp.on_hover_text(path.display().to_string());
             if let Some(c) = act(&resp, loc) { click = c; }
         }
         // drives
@@ -60,17 +62,21 @@ pub fn ui(ui: &mut Ui, app: &mut App) {
             let hot = hover_target == Some(Target::Folder(d.root.clone()));
             let sub = if d.unavailable { Some((None, "Not responding".to_string())) }
                 else { d.space.map(|(free, total)| (Some(1.0 - free as f32 / total.max(1) as f32), format!("{} free of {}", crate::fs::size_label(free), crate::fs::size_label(total)))) };
-            if let Some(c) = act(&drive_row(ui, glyph, &d.title(), sub, cur == loc, hot, Target::Folder(d.root.clone())), loc) { click = c; }
+            let r = drive_row(ui, glyph, &d.title(), sub, cur == loc, hot, Target::Folder(d.root.clone()));
+            if menu(&r) { click = Click::Menu(flyout::Kind::Place { path: d.root.clone(), eject: matches!(d.kind, DriveKind::Removable | DriveKind::Optical), pinned: false }); }
+            if let Some(c) = act(&r, loc) { click = c; }
         }
         ui.add_space(8.0);
         let hot = hover_target == Some(Target::RecycleBin);
         let n = app.recycle_count;
-        if let Some(c) = act(&row(ui, ic::RECYCLE, "Recycle Bin", (n > 0).then(|| n.to_string()), cur == Loc::Recycle, hot, Some(Target::RecycleBin)), Loc::Recycle) { click = c; }
+        let r = row(ui, ic::RECYCLE, "Recycle Bin", (n > 0).then(|| n.to_string()), cur == Loc::Recycle, hot, Some(Target::RecycleBin));
+        if menu(&r) { click = Click::Menu(flyout::Kind::Bin); }
+        if let Some(c) = act(&r, Loc::Recycle) { click = c; }
     });
     match click {
         Click::Open(l) => app.open_location(l),
         Click::NewTab(l) => app.new_tab(Some(l)),
-        Click::Unpin(p) => { app.unpin(&p); app.toast("Unpinned"); }
+        Click::Menu(k) => { app.menu = None; app.flyout = flyout::Flyout::new(ui.ctx().pointer_latest_pos().unwrap_or_default(), k); }
         Click::None => {}
     }
 }
@@ -80,6 +86,8 @@ fn section_label(ui: &mut Ui, text: &str) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
     ui.painter().text(r.left_center() + vec2(16.0, 0.0), egui::Align2::LEFT_CENTER, text, egui::FontId::proportional(13.0), MUTED);
 }
+
+fn menu(r: &egui::Response) -> bool { r.secondary_clicked() || r.long_touched() }
 
 /// Click = open here, middle click = open in a new tab.
 fn act(r: &egui::Response, loc: Loc) -> Option<Click> {

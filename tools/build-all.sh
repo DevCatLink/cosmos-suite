@@ -40,6 +40,10 @@ for app in $apps; do
   if [ "$app" = taskbar ] && ! (cd "$root/apps/taskbar-guard" && cargo build --release --locked --target "$target" --config "target.$target.rustflags=[$maps]") >>"$log" 2>&1; then
     echo "$app: FAILED, see $log"; failed+=" $app"; continue
   fi
+  # the instant file search, a Windows service with its own small program
+  if [ "$app" = index ] && ! (cd "$root/apps/find" && cargo build --release --locked --target "$target" --config "target.$target.rustflags=[$maps]") >>"$log" 2>&1; then
+    echo "$app: FAILED, see $log"; failed+=" $app"; continue
+  fi
   built=$CARGO_TARGET_DIR/$target/release
   case $app in
     display) id=Display ;; galaxy-update) id=Update ;; lockbar) id=LockBar ;; *) id=${app^} ;;
@@ -49,6 +53,7 @@ for app in $apps; do
     video) cp "$built/splice-rs.exe" "$out/GalaxyVideo.exe" ;;
     chat) cp "$built/GalaxyChat.exe" "$built/GalaxyAI.exe" "$out/" ;;
     taskbar) cp "$built/GalaxyTaskbar.exe" "$built/GalaxyShellGuard.exe" "$out/" ;;
+    index) cp "$built/GalaxyIndex.exe" "$built/GalaxyFind.exe" "$out/" ;;
     galaxy-update) cp "$built/GalaxyUpdate.exe" "$out/"; cp "$built/GalaxyUpdateCli.exe" "$out/GalaxyUpdate.com" ;;
     *) cp "$built/Galaxy$id.exe" "$out/" ;;
   esac

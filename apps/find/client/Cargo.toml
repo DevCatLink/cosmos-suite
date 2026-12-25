@@ -1,0 +1,10 @@
+[package]
+name = "galaxy-find-client"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+
+[dependencies]
+serde_json = "1"
+
+[workspace]

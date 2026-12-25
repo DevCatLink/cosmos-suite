@@ -31,7 +31,7 @@ CRATES = {
     "Messenger": "apps/messenger", "Write": "apps/write", "Notes": "apps/notes",
 }
 # further exes that belong to an app (all others beside its own are left out)
-MORE_EXES = {"Taskbar": {"GalaxyShellGuard.exe"}, "Chat": {"GalaxyAI.exe", "GalaxyAIEngine.exe"}}
+MORE_EXES = {"Index": {"GalaxyFind.exe"}, "Taskbar": {"GalaxyShellGuard.exe"}, "Chat": {"GalaxyAI.exe", "GalaxyAIEngine.exe"}}
 # packed when it is there, but the setup doesn't wait for it
 OPTIONAL = {"Write", "Notes"}
 # names the crates build under -> names that ship

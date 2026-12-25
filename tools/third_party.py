@@ -8,7 +8,7 @@ import hashlib, json, os, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 TARGETS = {"x64": "x86_64-pc-windows-gnullvm", "arm64": "aarch64-pc-windows-gnullvm"}
-FOLDERS = {"display": ["display/windows"], "taskbar": ["taskbar", "taskbar-guard"]}
+FOLDERS = {"display": ["display/windows"], "taskbar": ["taskbar", "taskbar-guard"], "index": ["index", "find"]}
 LICENCE = re.compile(r"(un)?licen[cs]e|copying|copyright|notice", re.I)
 WEBVIEW2 = ("chat", "lounge", "messenger", "music")
 GL = ("video", "motion")

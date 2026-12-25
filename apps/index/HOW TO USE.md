@@ -277,3 +277,9 @@ downloaded on request, and their licences are listed in section 1 and stored in 
 - A speed test from another PC no longer decides which chip is used here.
 - The number of threads follows the number of fast cores, and `--bench` finds the best one on a Snapdragon X.
 - Cosmos Index no longer names the Book S's chips on other laptops.
+
+## Instant file search
+
+`GalaxyFind.exe` beside this file finds any file on the built-in drives by its name. Cosmos Taskbar and Cosmos Files
+use it in their search. It is off until you turn it on there, or here: `GalaxyFind.exe --install`. Windows asks for an
+administrator once, because it runs as a Windows service. `GalaxyFind.exe --uninstall` removes it again.

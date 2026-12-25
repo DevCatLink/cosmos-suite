@@ -11,6 +11,8 @@ use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTa
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
+use crate::startlinks;
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct AppEntry { pub name: String, pub id: String }
 
@@ -130,22 +132,19 @@ impl Launcher {
     }
 }
 
-/// Every app: the Start menu's Apps folder (shortcuts from ProgramData and the user's folder,
-/// Store/packaged apps, apps with an AppUserModelID) plus the Cosmos Studio apps, which live in
-/// Downloads\Galaxy Studio and usually have no Start-menu entry. Cached in apps.json.
+/// Every app: Windows' list (the Start menu's Apps folder: desktop and Store apps), the Start menu's
+/// shortcut files themselves (see startlinks.rs) and the Cosmos apps next to this one. Cached in apps.json.
 fn enumerate_apps() -> Vec<AppEntry> {
     let t0 = std::time::Instant::now();
-    let mut out = apps_folder();
-    let a = out.len();
+    let win = windows_apps();
+    let links = startlinks::scan(&startlinks::folders());
+    startlinks::remember(&links);
     let suite = suite_apps();
-    let s = suite.len();
-    for e in suite {
-        // a Start-menu entry with the same name wins (it has the proper AUMID)
-        if !out.iter().any(|o| o.name.eq_ignore_ascii_case(&e.name)) { out.push(e); }
-    }
+    let (a, l, s) = (win.len(), links.len(), suite.len());
+    let mut out = merged(win, &links, suite);
     out.sort_by_key(|a| a.name.to_lowercase());
     out.dedup_by(|a, b| a.name == b.name);
-    crate::modules::log(&format!("search: apps indexed {} (appsfolder {a}, suite {s}) in {} ms", out.len(), t0.elapsed().as_millis()));
+    crate::modules::log(&format!("search: apps indexed {} (appsfolder {a}, shortcuts {l}, suite {s}) in {} ms", out.len(), t0.elapsed().as_millis()));
     if let Ok(b) = serde_json::to_vec(&out) {
         let p = cache_path();
         let tmp = p.with_extension("json.tmp");
@@ -154,7 +153,15 @@ fn enumerate_apps() -> Vec<AppEntry> {
     out
 }
 
-fn apps_folder() -> Vec<AppEntry> {
+/// `startlinks::merge` with what this computer says about the ids and files.
+pub fn merged(win: Vec<AppEntry>, links: &[startlinks::Link], suite: Vec<AppEntry>) -> Vec<AppEntry> {
+    let win = win.into_iter().map(|e| startlinks::WinApp { path: startlinks::path_of(&e.id), name: e.name, id: e.id }).collect();
+    let real = |p: &str| std::fs::canonicalize(p).map_or_else(|_| p.to_string(), |r| r.to_string_lossy().to_string());
+    startlinks::merge(win, links, suite, &|a, b| crate::config::same_path(Some(a), Some(b)) || crate::config::same_path(Some(&real(a)), Some(&real(b))))
+}
+
+/// Windows' own list.
+pub fn windows_apps() -> Vec<AppEntry> {
     let mut out = Vec::new();
     unsafe {
         let Ok(folder) = SHGetKnownFolderItem::<IShellItem>(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None) else { return out };
@@ -181,11 +188,15 @@ fn apps_folder() -> Vec<AppEntry> {
 
 /// Cosmos Studio apps next to this one or in Downloads\Cosmos Studio (not *.new.exe / *.old).
 fn suite_apps() -> Vec<AppEntry> {
-    let mut out: Vec<AppEntry> = Vec::new();
     let roots = [crate::config::exe_dir().parent().map(|p| p.to_path_buf()),
         std::env::var_os("USERPROFILE").map(|u| std::path::PathBuf::from(u).join("Downloads").join("Galaxy Studio"))];
-    for root in roots.into_iter().flatten() {
-        let Ok(rd) = std::fs::read_dir(&root) else { continue };
+    suite_in(&roots.into_iter().flatten().collect::<Vec<_>>())
+}
+
+pub fn suite_in(roots: &[std::path::PathBuf]) -> Vec<AppEntry> {
+    let mut out: Vec<AppEntry> = Vec::new();
+    for root in roots {
+        let Ok(rd) = std::fs::read_dir(root) else { continue };
         for d in rd.flatten() {
             let stem = d.file_name().to_string_lossy().to_string();
             if !stem.starts_with("Galaxy") || stem.len() <= 6 { continue; }

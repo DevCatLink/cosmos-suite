@@ -2694,7 +2694,8 @@ impl App {
     /// The icon of the app a Windows notification came from.
     fn win_icon(&mut self, aumid: &str, px: u32) -> Option<egui::TextureId> {
         if aumid.is_empty() { return None; }
-        self.icons.get(&format!("notif:{aumid}"), Some(aumid), None, 0, px)
+        // Windows knows an app ID only from its list, where newer programs are missing
+        self.icons.get(&format!("notif:{aumid}"), Some(aumid), crate::startlinks::exe_of(aumid).as_deref(), 0, px)
     }
 
     fn local_offset_ms() -> i64 {

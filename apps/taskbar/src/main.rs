@@ -55,6 +55,7 @@ mod buds;
 mod lockbar;
 mod buds_proto;
 mod spotify;
+mod startlinks;
 mod startmenu;
 mod startup;
 mod status;
@@ -337,11 +338,10 @@ fn main() {
     };
     let (suite_w, live_w) = (watch(&suite_dir), watch(&live));
     // the Start menu folders (yours and all users'): installs and uninstalls refresh the app list
-    let start_w: Vec<HANDLE> = [std::env::var_os("APPDATA"), std::env::var_os("ProgramData")].into_iter().flatten()
-        .map(|b| std::path::PathBuf::from(b).join(r"Microsoft\Windows\Start Menu\Programs"))
+    let start_w: Vec<HANDLE> = startlinks::folders().into_iter()
         .filter_map(|d| {
             let w = HSTRING::from(d.as_os_str());
-            let h = unsafe { ffi::FindFirstChangeNotificationW(PCWSTR(w.as_ptr()), true.into(), ffi::FILE_NOTIFY_CHANGE_FILE_NAME | ffi::FILE_NOTIFY_CHANGE_DIR_NAME) };
+            let h = unsafe { ffi::FindFirstChangeNotificationW(PCWSTR(w.as_ptr()), true.into(), ffi::FILE_NOTIFY_CHANGE_FILE_NAME | ffi::FILE_NOTIFY_CHANGE_DIR_NAME | ffi::FILE_NOTIFY_CHANGE_LAST_WRITE) };
             (!h.is_invalid() && h.0 as isize != -1).then_some(h)
         }).collect();
     run_loop(suite_w, live_w, musicbar::watch_dir().and_then(|d| watch(&d)), start_w);

@@ -469,6 +469,9 @@ pub fn lnk_target(p: &Path) -> Option<String> {
     }
 }
 
+/// PKEY_AppUserModel_ID
+pub const PKEY_AUMID: windows::Win32::Foundation::PROPERTYKEY = windows::Win32::Foundation::PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3), pid: 5 };
+
 /// A shortcut's target exe and/or explicit AppUserModelID (Store apps' pins have only the latter).
 fn resolve_lnk(p: &Path) -> Option<(Option<String>, Option<String>)> {
     use windows::Win32::System::Com::*;
@@ -483,8 +486,7 @@ fn resolve_lnk(p: &Path) -> Option<(Option<String>, Option<String>)> {
             .map(|_| String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0).unwrap_or(0)]))
             .filter(|s| s.to_lowercase().ends_with(".exe"));
         let aumid = link.cast::<IPropertyStore>().ok().and_then(|st| {
-            let key = windows::Win32::Foundation::PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3), pid: 5 };
-            let v = st.GetValue(&key).ok()?;
+            let v = st.GetValue(&PKEY_AUMID).ok()?;
             let s = windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc(&v).ok()?;
             let out = s.to_string().ok();
             CoTaskMemFree(Some(s.0 as _));

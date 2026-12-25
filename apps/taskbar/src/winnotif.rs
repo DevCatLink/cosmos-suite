@@ -174,7 +174,7 @@ fn open(n: &WinNotif) {
     crate::modules::log(&format!("notifications: clicked one from {}, opening {how}", n.aumid));
     match link {
         Some(l) => crate::shell::open_path(&l),
-        None => if !n.aumid.is_empty() { crate::shell::launch(Some(&n.aumid), None); }
+        None => if !n.aumid.is_empty() { crate::shell::launch(Some(&n.aumid), crate::startlinks::exe_of(&n.aumid).as_deref()); }
     }
 }
 

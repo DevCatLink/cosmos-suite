@@ -9,7 +9,7 @@
 //! - `applying.json`   only while files are being swapped: what to put back after a power cut
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -272,6 +272,9 @@ impl Restart {
         let mut c = Command::new(&self.exe);
         c.args(&self.args);
         if let Some(d) = self.exe.parent() { c.current_dir(d); }
+        // whoever reads what this helper prints must not wait for the app to end as well
+        c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        sys::keep_output_private();
         sys::detached(&mut c).spawn().ok()
     }
 }
@@ -336,6 +339,34 @@ pub fn recover_all(p: &Paths) {
         let app = e.file_name().to_string_lossy().into_owned();
         if manifest::valid_app(&app) && journal_file(p, &app).exists() && let Ok(_lock) = Lock::take(p, &app) { recover(p, &app); }
     }
+}
+
+/// `--apply … --from-nowbar`: the user clicked Install in the Now Bar. An open window or a background
+/// program that can't be asked to quit gets a hint instead of being ended.
+pub fn apply_clicked(p: &Paths, app: &str, install_dir: &Path, log: &mut dyn FnMut(&str)) -> Result<String> {
+    if !manifest::valid_app(app) { return Err(Error::Unsafe(format!("bad app name {app}"))); }
+    let name = crate::suite::display_name(app);
+    let exe = install_dir.join(paths::exe_name(app));
+    let from = installed(p, app).map(|i| i.version).unwrap_or_default();
+    let Some(rel) = stage::ready_in(p, app, &from).filter(|_| exe.is_file()) else {
+        return Err(Error::Failed(format!("There's no update waiting for {name}.")));
+    };
+    let running = !sys::pids_of(&exe).is_empty();
+    if running {
+        if sys::has_app_window(&exe) { return Err(Error::Failed(format!("Close {name} first, then click Install again."))); }
+        if !crate::suite::quits_when_asked(app) { return Err(Error::Failed(format!("{name} is running in the background. Its update is installed when it closes."))); }
+    }
+    let restart = running.then(|| Restart { exe: exe.clone(), args: vec!["--background".into()] });
+    if running {
+        let _ = sys::no_window(Command::new(&exe).arg("--quit")).spawn();
+        if !sys::wait_exit(&exe, None, Duration::from_secs(10)) {
+            return reopen(Err(Error::Failed(format!("{name} is still busy. Try again in a moment."))), restart);
+        }
+    }
+    let msg = apply(p, app, install_dir, None, restart, log)?;
+    // it didn't start and was taken back
+    if installed(p, app).is_none_or(|i| i.version != rel.version) { return Err(Error::Failed(msg)); }
+    Ok(msg)
 }
 
 /// `--apply`: wait for the app to exit, swap the staged files in (old ones become `.old`), record
@@ -521,6 +552,16 @@ fn restore(rec: &LastApply) -> std::io::Result<()> {
             if r.is_ok() { break; }
             std::thread::sleep(Duration::from_millis(200));
             r = std::fs::rename(&old, &cur);
+        }
+        if r.is_err() {
+            // Windows doesn't replace a program that just ran while something still holds it, but it lets
+            // it be renamed
+            let aside = cur.with_file_name(format!("{}.failed", cur.file_name().unwrap_or_default().to_string_lossy()));
+            let _ = std::fs::remove_file(&aside);
+            if std::fs::rename(&cur, &aside).is_ok() {
+                r = std::fs::rename(&old, &cur).inspect_err(|_| { let _ = std::fs::rename(&aside, &cur); });
+                let _ = std::fs::remove_file(&aside);
+            }
         }
         if r.is_err() { result = r; }
     }

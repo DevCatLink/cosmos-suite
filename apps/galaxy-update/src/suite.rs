@@ -47,6 +47,10 @@ pub const TASKBAR: &str = "Taskbar";
 /// Cosmos Update itself: replaced while it runs (Windows lets a running exe be renamed).
 pub const SELF: &str = "Update";
 
+/// The app's background part closes by itself when its exe is started with `--quit`, and comes back
+/// with `--background`.
+pub fn quits_when_asked(app: &str) -> bool { app == "Write" }
+
 /// The name people see. The video editor is called Cosmos Studio and Cosmos Chat became Cosmos AI;
 /// their ids, exes and folders stay "Video" and "Chat".
 pub fn display_name(app: &str) -> String {

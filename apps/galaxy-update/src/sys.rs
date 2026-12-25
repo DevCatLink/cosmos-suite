@@ -157,23 +157,29 @@ mod imp {
 
     /// Processes running this exact exe.
     /// One of the program's windows is on screen.
-    pub fn has_window(exe: &Path) -> bool {
-        use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsWindowVisible};
-        struct C { pids: Vec<u32>, found: bool }
+    pub fn has_window(exe: &Path) -> bool { window_of(exe, true) }
+    /// Like `has_window`, without the small panels a background program draws over other apps.
+    pub fn has_app_window(exe: &Path) -> bool { window_of(exe, false) }
+    fn window_of(exe: &Path, panels: bool) -> bool {
+        use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GWL_EXSTYLE, GetWindowLongW, GetWindowThreadProcessId, IsWindowVisible, WS_EX_TOOLWINDOW};
+        struct C { pids: Vec<u32>, panels: bool, found: bool }
         unsafe extern "system" fn f(h: windows::Win32::Foundation::HWND, l: windows::Win32::Foundation::LPARAM) -> windows::core::BOOL {
             let c = unsafe { &mut *(l.0 as *mut C) };
             let mut pid = 0u32;
             unsafe { GetWindowThreadProcessId(h, Some(&mut pid)); }
-            c.found |= c.pids.contains(&pid) && unsafe { IsWindowVisible(h) }.as_bool();
+            c.found |= c.pids.contains(&pid) && unsafe { IsWindowVisible(h) }.as_bool()
+                && (c.panels || unsafe { GetWindowLongW(h, GWL_EXSTYLE) } as u32 & WS_EX_TOOLWINDOW.0 == 0);
             true.into()
         }
-        let mut c = C { pids: pids_of(exe), found: false };
+        let mut c = C { pids: pids_of(exe), panels, found: false };
         if !c.pids.is_empty() { unsafe { let _ = EnumWindows(Some(f), windows::Win32::Foundation::LPARAM(&mut c as *mut _ as isize)); } }
         c.found
     }
     pub fn pids_of(exe: &Path) -> Vec<u32> {
         use windows::Win32::System::Diagnostics::ToolHelp::*;
+        // Windows names a process by its real folder, also when it was started through a folder link
         let want = exe.to_string_lossy().to_lowercase();
+        let real = std::fs::canonicalize(exe).map(|p| p.to_string_lossy().trim_start_matches(r"\\?\").to_lowercase()).unwrap_or_default();
         let file = exe.file_name().map(|f| f.to_string_lossy().to_lowercase()).unwrap_or_default();
         let mut out = vec![];
         unsafe {
@@ -184,7 +190,7 @@ mod imp {
                 let len = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
                 if String::from_utf16_lossy(&e.szExeFile[..len]).to_lowercase() == file
                     && e.th32ProcessID != std::process::id()
-                    && image_path(e.th32ProcessID).is_some_and(|p| p.to_lowercase() == want) {
+                    && image_path(e.th32ProcessID).is_some_and(|p| { let p = p.to_lowercase(); p == want || p == real }) {
                     out.push(e.th32ProcessID);
                 }
                 more = Process32NextW(snap, &mut e).is_ok();
@@ -201,6 +207,16 @@ mod imp {
             let r = WaitForSingleObject(h, timeout.as_millis().min(u32::MAX as u128 - 1) as u32);
             let _ = CloseHandle(h);
             r == WAIT_OBJECT_0
+        }
+    }
+
+    /// Programs started from now on don't get this one's input and output handles: a started program
+    /// inherits every inheritable handle, also when its own output goes elsewhere.
+    pub fn keep_output_private() {
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::Foundation::{HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, SetHandleInformation};
+        for h in [std::io::stdin().as_raw_handle(), std::io::stdout().as_raw_handle(), std::io::stderr().as_raw_handle()] {
+            if !h.is_null() { unsafe { let _ = SetHandleInformation(HANDLE(h), HANDLE_FLAG_INHERIT.0, HANDLE_FLAGS(0)); } }
         }
     }
 
@@ -239,6 +255,8 @@ mod imp {
     }
     pub fn pids_of(_exe: &Path) -> Vec<u32> { vec![] }
     pub fn has_window(_exe: &Path) -> bool { false }
+    pub fn has_app_window(_exe: &Path) -> bool { false }
+    pub fn keep_output_private() {}
     pub fn wait_pid(_pid: u32, _timeout: Duration) -> bool { true }
     pub fn gone(pid: u32) -> bool { !Path::new(&format!("/proc/{pid}")).exists() }
     pub fn kill(_pid: u32) {}

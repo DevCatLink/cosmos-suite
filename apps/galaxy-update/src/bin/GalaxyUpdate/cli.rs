@@ -36,6 +36,8 @@ const HELP: &str = "Cosmos Update — keeps the Cosmos Suite apps up to date fro
       Exit codes: 0 done, 1 failed, 2 not a valid code, 3 none stored.
   GalaxyUpdate --find-home          Look for an own server in your home network and remember its address.
   GalaxyUpdate --find-web-folder    Look (read-only) for the folder the web server shares.
+  GalaxyUpdate --apply <App> <install folder> --from-nowbar
+      Install what's downloaded for an app: what Install in the Now Bar does.
   GalaxyUpdate --apply <App> <install folder> [--pid N] [--restart \"<exe> args\"]
   GalaxyUpdate --rollback <App> [--pid N] [--restart \"<exe> args\"]
       Used by the apps themselves.";
@@ -56,6 +58,7 @@ pub fn run(args: Args) -> i32 {
     let mut say = |m: &str| println!("{m}");
     let r: Result<String> = if args.flag("--apply") {
         match (args.positional("--apply", 0), args.positional("--apply", 1)) {
+            (Some(app), Some(dir)) if args.flag("--from-nowbar") => lifecycle::apply_clicked(&p, &app, Path::new(&dir), &mut say),
             (Some(app), Some(dir)) => lifecycle::apply(&p, &app, Path::new(&dir), pid(&args), restart(&args), &mut say),
             _ => Err(Error::Failed("--apply needs <App> <install folder>".into())),
         }

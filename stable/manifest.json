@@ -1,7 +1,7 @@
 {
   "format": 1,
   "channel": "stable",
-  "updated": 1798126440,
+  "updated": 1798171674,
   "releases": [
     {
       "app": "Chat",
@@ -429,6 +429,41 @@
       ]
     },
     {
+      "app": "Notes",
+      "platform": "windows-arm64",
+      "version": "0.1.0",
+      "dir": "Notes/0.1.0",
+      "notes": "New app: write and draw on the same page, like Word and Samsung Notes in one. Opens and saves Word files.",
+      "published": 1798171674,
+      "files": [
+        {
+          "path": "GalaxyNotes.exe",
+          "size": 12423168,
+          "sha256": "9d1f76ea96aec3bcd320d4b3f541cbf51e99409f52006c7b90bcbe958d1de727"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 2984,
+          "sha256": "4b6ccda862272ce29780ded5bcaa61d7994c81142a4a2fbb02fc5817aaaf63ce"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 424186,
+          "sha256": "7bd4aefa0f4deff68448e841c449a7a1fd153197586f11e7cd1dc14255ca99e2"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        }
+      ]
+    },
+    {
       "app": "Photo",
       "platform": "windows-arm64",
       "version": "0.3.1",
@@ -581,20 +616,20 @@
     {
       "app": "Settings",
       "platform": "windows-arm64",
-      "version": "0.4.17",
-      "dir": "Settings/0.4.17",
-      "notes": "New switch Cosmos pointers under Bluetooth and devices, Mouse: black, rounded mouse pointers with a white edge. It is off until you turn it on, and turning it off brings your earlier pointers back. The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
-      "published": 1798126440,
+      "version": "0.4.18",
+      "dir": "Settings/0.4.18",
+      "notes": "Knows the new app Cosmos Notes.",
+      "published": 1798171674,
       "files": [
         {
           "path": "GalaxySettings.exe",
-          "size": 7014912,
-          "sha256": "bd6b74f4846fd7db378a5a7c09c011a7026bec3942eedb3013691862f7a2144a"
+          "size": 7011328,
+          "sha256": "c47d4a4b8e89585eabebf92998b617c4fccf94b2ff684a1427cf6383070c7c52"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 30774,
-          "sha256": "3be8b0e6a7bb99d23543443eeb499b45447068da830bd268ff3eb82884f41cc3"
+          "size": 30834,
+          "sha256": "75a3ece806b2c97f230a30f8e0bdb72097fafb4bab7895e27ec495ec3c0fde11"
         },
         {
           "path": "LICENSE.txt",
@@ -656,10 +691,10 @@
     {
       "app": "Taskbar",
       "platform": "windows-arm64",
-      "version": "0.3.31",
-      "dir": "Taskbar/0.3.31",
-      "notes": "New Alt+Tab with live previews, window snapping in Cosmos Shell, and faster startup programs. The record button opens the mode you used last. Fixes the taskbar ending when the Control Center was opened in the first minute after switching on.",
-      "published": 1798126440,
+      "version": "0.3.32",
+      "dir": "Taskbar/0.3.32",
+      "notes": "Knows the new app Cosmos Notes.",
+      "published": 1798171674,
       "files": [
         {
           "path": "GalaxyShellGuard.exe",
@@ -668,13 +703,13 @@
         },
         {
           "path": "GalaxyTaskbar.exe",
-          "size": 13025792,
-          "sha256": "6921e94d609d4760ae6d743396e64fe4d2959126629d2a9f3b8b2fe2f2d12f85"
+          "size": 13023744,
+          "sha256": "8bd0c5233796c9785bfc74379b252304e1f4f03a8282bbdd89689691d324577d"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 63036,
-          "sha256": "a041a36baa47780fc170c9f398875a216d7f712beffc7d519e93b024efb592d8"
+          "size": 63096,
+          "sha256": "2d6c3e5ce1f273d788807dc17a1c66bf8a12646fb1dc21132cde708542182f2d"
         },
         {
           "path": "LICENSE.txt",
@@ -726,15 +761,15 @@
     {
       "app": "Tasks",
       "platform": "windows-arm64",
-      "version": "0.4.2",
-      "dir": "Tasks/0.4.2",
-      "notes": "The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
-      "published": 1798126440,
+      "version": "0.4.3",
+      "dir": "Tasks/0.4.3",
+      "notes": "Knows the new app Cosmos Notes.",
+      "published": 1798171674,
       "files": [
         {
           "path": "GalaxyTasks.exe",
           "size": 4910592,
-          "sha256": "2385f670dd982bb551aa6c18adb44813922953715df9dc2b281757f42831a975"
+          "sha256": "05e40a7887c29ea04460f0b780edecf1ffeb544fe7fe46b1dd76cb65d5674d36"
         },
         {
           "path": "HOW TO USE.md",
@@ -761,25 +796,25 @@
     {
       "app": "Update",
       "platform": "windows-arm64",
-      "version": "1.4.1",
-      "dir": "Update/1.4.1",
-      "notes": "The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
-      "published": 1798126440,
+      "version": "1.4.2",
+      "dir": "Update/1.4.2",
+      "notes": "Knows the new app Cosmos Notes, so you can install it from here.",
+      "published": 1798171674,
       "files": [
         {
           "path": "GalaxyUpdate.com",
           "size": 344064,
-          "sha256": "f9fd50a1dcda05668e078623ac0679924977093286d904474001f841595d6d66"
+          "sha256": "948aa992f5858f0c5f68b0332e2c6ff05bf018a636515e0b816757f5cbdeb4f4"
         },
         {
           "path": "GalaxyUpdate.exe",
-          "size": 4915712,
-          "sha256": "5e881bce95d8e92ccae4655647b12c565580ab170068c253f44f7ca11defccf9"
+          "size": 4924928,
+          "sha256": "1a1a887770ac2fdbca0569eaf2d94f0b8ea1e7e225f152681fc45e075c978a37"
         },
         {
           "path": "HOW TO USE.md",
           "size": 11563,
-          "sha256": "2797edc3c69fad0e4ac8119ab41649c55f588dfc3474cfa6a6a6e4115e5c16fd"
+          "sha256": "6a042273ff1ebccc220623c8e3bf7ff178bcdec96161911df5ba0273e135de4c"
         },
         {
           "path": "LICENSE.txt",

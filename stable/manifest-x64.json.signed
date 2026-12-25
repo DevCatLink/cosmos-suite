@@ -1,8 +1,8 @@
-eaa0e5ce1a4d6f6330261c340db510fb1dc17d28692b3acc55f5365fbbf0f4b114249928fe2f1992f7c9e7fc1ed86bc6bb482fd9c434a3b429d552eebb828308
+88a95e1b13c3eaf04067fa41b734e79ac4605453a728a778c77b62011d82281c85ca9b6e7606b2e229800c53bbacb163e1059f0bf79076589a1b8211e0e3660f
 {
   "format": 1,
   "channel": "stable",
-  "updated": 1798126463,
+  "updated": 1798171682,
   "releases": [
     {
       "app": "Chat",
@@ -430,6 +430,41 @@ eaa0e5ce1a4d6f6330261c340db510fb1dc17d28692b3acc55f5365fbbf0f4b114249928fe2f1992
       ]
     },
     {
+      "app": "Notes",
+      "platform": "windows-x64",
+      "version": "0.1.0",
+      "dir": "Notes/0.1.0-x64",
+      "notes": "New app: write and draw on the same page, like Word and Samsung Notes in one. Opens and saves Word files.",
+      "published": 1798171682,
+      "files": [
+        {
+          "path": "GalaxyNotes.exe",
+          "size": 14775808,
+          "sha256": "f4837c2aa85b3df9685391ebd0ecd6e0b031841cd91029951c62bf1e86c669ac"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 2984,
+          "sha256": "4b6ccda862272ce29780ded5bcaa61d7994c81142a4a2fbb02fc5817aaaf63ce"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 424302,
+          "sha256": "f87fdeb42eae865e4300491c85135cbe24819bb4f525fd744cc2ddc624ec9eb6"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        }
+      ]
+    },
+    {
       "app": "Photo",
       "platform": "windows-x64",
       "version": "0.3.1",
@@ -582,20 +617,20 @@ eaa0e5ce1a4d6f6330261c340db510fb1dc17d28692b3acc55f5365fbbf0f4b114249928fe2f1992
     {
       "app": "Settings",
       "platform": "windows-x64",
-      "version": "0.4.17",
-      "dir": "Settings/0.4.17-x64",
-      "notes": "New switch Cosmos pointers under Bluetooth and devices, Mouse: black, rounded mouse pointers with a white edge. It is off until you turn it on, and turning it off brings your earlier pointers back. The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
-      "published": 1798126463,
+      "version": "0.4.18",
+      "dir": "Settings/0.4.18-x64",
+      "notes": "Knows the new app Cosmos Notes.",
+      "published": 1798171682,
       "files": [
         {
           "path": "GalaxySettings.exe",
           "size": 8456192,
-          "sha256": "9a2d6e2bee2fe5247ea1e282821be17e5b350fb667e2a5a9d74d110698412811"
+          "sha256": "9e747d3749a4670fe73fec31c9034e68df5f3e9e7dd284213072b3feb0a77aeb"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 30774,
-          "sha256": "3be8b0e6a7bb99d23543443eeb499b45447068da830bd268ff3eb82884f41cc3"
+          "size": 30834,
+          "sha256": "75a3ece806b2c97f230a30f8e0bdb72097fafb4bab7895e27ec495ec3c0fde11"
         },
         {
           "path": "LICENSE.txt",
@@ -657,10 +692,10 @@ eaa0e5ce1a4d6f6330261c340db510fb1dc17d28692b3acc55f5365fbbf0f4b114249928fe2f1992
     {
       "app": "Taskbar",
       "platform": "windows-x64",
-      "version": "0.3.31",
-      "dir": "Taskbar/0.3.31-x64",
-      "notes": "New Alt+Tab with live previews, window snapping in Cosmos Shell, and faster startup programs. The record button opens the mode you used last. Fixes the taskbar ending when the Control Center was opened in the first minute after switching on.",
-      "published": 1798126463,
+      "version": "0.3.32",
+      "dir": "Taskbar/0.3.32-x64",
+      "notes": "Knows the new app Cosmos Notes.",
+      "published": 1798171682,
       "files": [
         {
           "path": "GalaxyShellGuard.exe",
@@ -669,13 +704,13 @@ eaa0e5ce1a4d6f6330261c340db510fb1dc17d28692b3acc55f5365fbbf0f4b114249928fe2f1992
         },
         {
           "path": "GalaxyTaskbar.exe",
-          "size": 15407104,
-          "sha256": "f70a4b5a7c4a83aa0ad42548bee310ce02b4254a3296fcc7917394ae64591eb9"
+          "size": 15410176,
+          "sha256": "c01cad02d17032555c4ec3de481b7e46ee8c814d287fc88cf5688ac3c620bf70"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 63036,
-          "sha256": "a041a36baa47780fc170c9f398875a216d7f712beffc7d519e93b024efb592d8"
+          "size": 63096,
+          "sha256": "2d6c3e5ce1f273d788807dc17a1c66bf8a12646fb1dc21132cde708542182f2d"
         },
         {
           "path": "LICENSE.txt",
@@ -727,15 +762,15 @@ eaa0e5ce1a4d6f6330261c340db510fb1dc17d28692b3acc55f5365fbbf0f4b114249928fe2f1992
     {
       "app": "Tasks",
       "platform": "windows-x64",
-      "version": "0.4.2",
-      "dir": "Tasks/0.4.2-x64",
-      "notes": "The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
-      "published": 1798126463,
+      "version": "0.4.3",
+      "dir": "Tasks/0.4.3-x64",
+      "notes": "Knows the new app Cosmos Notes.",
+      "published": 1798171682,
       "files": [
         {
           "path": "GalaxyTasks.exe",
           "size": 6076928,
-          "sha256": "899dc23a8393c79ebf7ae18d2e31021cbb4000634ec9cb1c528809ea46f6202a"
+          "sha256": "dfc81025c88e05e43112ffba81d0d8379a063494d0fa9efa80156857d267899f"
         },
         {
           "path": "HOW TO USE.md",
@@ -762,25 +797,25 @@ eaa0e5ce1a4d6f6330261c340db510fb1dc17d28692b3acc55f5365fbbf0f4b114249928fe2f1992
     {
       "app": "Update",
       "platform": "windows-x64",
-      "version": "1.4.1",
-      "dir": "Update/1.4.1-x64",
-      "notes": "The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
-      "published": 1798126463,
+      "version": "1.4.2",
+      "dir": "Update/1.4.2-x64",
+      "notes": "Knows the new app Cosmos Notes, so you can install it from here.",
+      "published": 1798171682,
       "files": [
         {
           "path": "GalaxyUpdate.com",
           "size": 391680,
-          "sha256": "49acf909beb9cc0ec98fcdafa88c727f9fe11dea1e2fc5d75564c8b9fcdb6bd0"
+          "sha256": "5caca9864b65513443ada285e9e64c254b9a585c601ee4ab82293a5d98767994"
         },
         {
           "path": "GalaxyUpdate.exe",
-          "size": 5995520,
-          "sha256": "350bc1aa205ba41c9760be0c0f70816d517a73717de70180f0845c10c66c83db"
+          "size": 6004736,
+          "sha256": "e61045991cba5d81f4077cc32ba99210f9309aa9df56f28f1e6ffc2bc349661a"
         },
         {
           "path": "HOW TO USE.md",
           "size": 11563,
-          "sha256": "2797edc3c69fad0e4ac8119ab41649c55f588dfc3474cfa6a6a6e4115e5c16fd"
+          "sha256": "6a042273ff1ebccc220623c8e3bf7ff178bcdec96161911df5ba0273e135de4c"
         },
         {
           "path": "LICENSE.txt",

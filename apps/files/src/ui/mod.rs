@@ -4,6 +4,7 @@
 pub mod band;
 pub mod batch;
 pub mod chrome;
+pub mod flyout;
 pub mod glyphs;
 pub mod menu;
 pub mod preview;
@@ -308,6 +309,8 @@ pub fn draw(ui: &mut Ui, app: &mut App) {
             .show(ui, |ui| view::panes(ui, app));
     }
     menu::ui(ui.ctx(), app);
+    flyout::ui(ui.ctx(), app);
+    chrome::suggestions(ui.ctx(), app);
     dialogs(ui.ctx(), app);
     batch::ui(ui.ctx(), app);
     password_box(ui.ctx(), app);

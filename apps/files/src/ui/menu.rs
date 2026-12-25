@@ -18,7 +18,7 @@ enum Do {
     Run(&'static str),
     OpenNewTab, OpenNewWindow, OpenWith, Sibling(&'static str, Vec<String>), Share, Email, Compress, CompressRar, Extract, ExtractSelected, OpenInsideWith,
     Pin(PathBuf), Unpin(PathBuf), Terminal(PathBuf), Explorer(PathBuf, bool), Native, Restore, EmptyBin,
-    View(ViewMode), Sort(SortBy), Group(GroupBy), NewText, OpenLocation(PathBuf),
+    View(ViewMode), Sort(SortBy), Group(GroupBy), New(chrome::NewFile), Shortcut, PasteLink, Admin, Background, OpenLocation(PathBuf),
 }
 
 thread_local! {
@@ -27,19 +27,10 @@ thread_local! {
 }
 
 pub fn ui(ctx: &egui::Context, app: &mut App) {
-    let Some(m) = &app.menu else { NAV.with(|n| n.set((None, 0, false))); MORE_OPEN.with(|x| x.set(false)); return };
-    // keys: move the highlight, Enter activates it (rows count from the previous frame)
-    let (down, up, enter) = ctx.input_mut(|i| (i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown), i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp), i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)));
-    NAV.with(|n| {
-        let (mut f, count, _) = n.get();
-        if count > 0 {
-            if down { f = Some(f.map(|x| (x + 1) % count).unwrap_or(0)); }
-            if up { f = Some(f.map(|x| (x + count - 1) % count).unwrap_or(count - 1)); }
-        }
-        n.set((f, 0, enter && f.is_some()));
-    });
+    let Some(m) = &app.menu else { if app.flyout.is_some() { return; } NAV.with(|n| n.set((None, 0, false))); MORE_OPEN.with(|x| x.set(false)); return };
     let (pos, k, on_items) = (m.pos, m.pane, !m.items.is_empty());
     let opened = m.opened;
+    keys(ctx);
     let t = app.tab;
     if k >= app.tabs[t].panes.len() { app.menu = None; return; }
     // the menu acts on the selection, asked for anew every frame: indices shift when the folder
@@ -65,6 +56,8 @@ pub fn ui(ctx: &egui::Context, app: &mut App) {
                 else { item_menu(ui, app, k, &items, &mut todo); }
             });
     });
+    // above the bar with the actions for the selection
+    ctx.move_to_top(area.response.layer_id);
     let menu_rect = area.response.rect;
     // close on a click outside (but not on the click that opened it)
     let outside = ctx.input(|i| i.pointer.any_pressed()) && ctx.pointer_latest_pos().is_some_and(|p| !menu_rect.contains(p)) && opened.elapsed().as_millis() > 150;
@@ -74,7 +67,20 @@ pub fn ui(ctx: &egui::Context, app: &mut App) {
     run(app, k, &items, d, pos);
 }
 
-fn row(ui: &mut Ui, icon: &str, label: &str, hint: &str, color: Color32) -> bool {
+/// Keys in an open menu: move the highlight, Enter activates it (rows count from the previous frame).
+pub fn keys(ctx: &egui::Context) {
+    let (down, up, enter) = ctx.input_mut(|i| (i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown), i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp), i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)));
+    NAV.with(|n| {
+        let (mut f, count, _) = n.get();
+        if count > 0 {
+            if down { f = Some(f.map(|x| (x + 1) % count).unwrap_or(0)); }
+            if up { f = Some(f.map(|x| (x + count - 1) % count).unwrap_or(count - 1)); }
+        }
+        n.set((f, 0, enter && f.is_some()));
+    });
+}
+
+pub fn row(ui: &mut Ui, icon: &str, label: &str, hint: &str, color: Color32) -> bool {
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::click());
     let (focused, enter) = NAV.with(|n| { let (f, c, e) = n.get(); n.set((f, c + 1, e)); (f == Some(c), e) });
     let hot = resp.hovered() || focused;
@@ -87,7 +93,7 @@ fn row(ui: &mut Ui, icon: &str, label: &str, hint: &str, color: Color32) -> bool
     resp.clicked() || (focused && enter)
 }
 
-fn sep(ui: &mut Ui) {
+pub fn sep(ui: &mut Ui) {
     ui.add_space(4.0);
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter().hline(r.x_range().shrink(10.0), r.center().y, Stroke::new(1.0, line()));
@@ -151,6 +157,9 @@ fn item_menu(ui: &mut Ui, app: &mut App, k: usize, items: &[u32], todo: &mut Opt
             *todo = Some(Do::Sibling("GalaxyVideo", a));
         }
         if installed("GalaxyMail") && !kinds.contains(&Kind::Folder) && row(ui, ic::MAIL, "Email with Cosmos Mail", "", TEXT) { *todo = Some(Do::Email); }
+        if n == 1 && ["exe", "bat", "cmd"].iter().any(|x| paths[0].extension().is_some_and(|e| e.eq_ignore_ascii_case(x))) && row(ui, "\u{E7EF}", "Run as administrator", "", TEXT) { *todo = Some(Do::Admin); }
+        if n == 1 && kinds[0] == Kind::Image && row(ui, ic::PHOTO, "Set as desktop background", "", TEXT) { *todo = Some(Do::Background); }
+        if row(ui, ic::LINK, if n == 1 { "Create shortcut" } else { "Create shortcuts" }, "", TEXT) { *todo = Some(Do::Shortcut); }
         if row(ui, ic::LINK, "Copy as path", "Ctrl+Shift+C", TEXT) { *todo = Some(Do::Run("copy_path")); }
         if one_dir {
             let pinned = app.settings.pinned.contains(&paths[0]);
@@ -204,8 +213,10 @@ fn background_menu(ui: &mut Ui, app: &mut App, k: usize, todo: &mut Option<Do>) 
         if row(ui, ic::REFRESH, "Refresh", "F5", TEXT) { *todo = Some(Do::Run("refresh")); }
         if more_toggle(ui) {
             if let Some(v) = chips(ui, "Group by", &[(GroupBy::None, "None"), (GroupBy::Date, "Date"), (GroupBy::Type, "Type")], p.group) { *todo = Some(Do::Group(v)); }
-            if row(ui, ic::EDIT, "New text document", "", TEXT) { *todo = Some(Do::NewText); }
+            if crate::shell::clip::has_files() && row(ui, ic::LINK, "Paste shortcut", "", TEXT) { *todo = Some(Do::PasteLink); }
+            for f in chrome::new_files() { if row(ui, ic::EDIT, &format!("New {}", short(&f.label)), "", TEXT) { *todo = Some(Do::New(f)); } }
             if row(ui, ic::SELECT_ALL, "Select all", "Ctrl+A", TEXT) { *todo = Some(Do::Run("select_all")); }
+            if row(ui, "", "Invert selection", "", TEXT) { *todo = Some(Do::Run("invert")); }
             let pinned = app.settings.pinned.contains(&dir);
             if row(ui, if pinned { ic::UNPIN } else { ic::PIN }, if pinned { "Unpin this folder" } else { "Pin this folder" }, "", TEXT) {
                 *todo = Some(if pinned { Do::Unpin(dir.clone()) } else { Do::Pin(dir.clone()) });
@@ -279,7 +290,11 @@ fn run(app: &mut App, k: usize, items: &[u32], d: Do, pos: egui::Pos2) {
         Do::View(v) => app.set_view(v),
         Do::Sort(s) => app.set_sort(s),
         Do::Group(g) => app.set_group(g),
-        Do::NewText => chrome::new_text(app),
+        Do::New(f) => chrome::new_file(app, &f),
+        Do::Shortcut => app.create_shortcuts(),
+        Do::PasteLink => app.paste_link(),
+        Do::Admin => if let Some(p) = paths.first() { crate::shell::extra::run_as_admin(app.hwnd, p.clone()); },
+        Do::Background => if let Some(p) = paths.first() { crate::shell::extra::set_background(p.clone()); app.toast("Set as desktop background"); },
         Do::OpenLocation(p) => {
             if let Some(dir) = p.parent() {
                 let key = crate::app::name_key(&p);
@@ -291,15 +306,19 @@ fn run(app: &mut App, k: usize, items: &[u32], d: Do, pos: egui::Pos2) {
     }
 }
 
+/// A place in the window as Windows' own menus want it: in pixels of the screen.
+pub fn to_screen(app: &App, pos: egui::Pos2) -> (i32, i32) {
+    let mut pt = windows::Win32::Foundation::POINT { x: (pos.x * app.ppp) as i32, y: (pos.y * app.ppp) as i32 };
+    unsafe { let _ = windows::Win32::Graphics::Gdi::ClientToScreen(app.hwnd, &mut pt); }
+    (pt.x, pt.y)
+}
+
 /// The real Windows context menu at the same place.
 fn native(app: &mut App, k: usize, paths: &[PathBuf], pos: egui::Pos2) {
-    use windows::Win32::Foundation::POINT;
-    use windows::Win32::Graphics::Gdi::ClientToScreen;
-    let mut pt = POINT { x: (pos.x * app.ppp) as i32, y: (pos.y * app.ppp) as i32 };
-    unsafe { let _ = ClientToScreen(app.hwnd, &mut pt); }
+    let at = to_screen(app, pos);
     let folder = app.tabs[app.tab].panes[k].folder().map(|f| f.to_path_buf());
     let shift = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(0x10) } < 0;
-    match crate::shell::menu::show(app.hwnd, paths, folder.as_deref(), (pt.x, pt.y), shift) {
+    match crate::shell::menu::show(app.hwnd, paths, folder.as_deref(), at, shift) {
         crate::shell::menu::Picked::Rename => app.start_rename(),
         crate::shell::menu::Picked::OpenFolder => if let Some(p) = paths.first() { app.open_location(Loc::Folder(p.clone())); },
         crate::shell::menu::Picked::Done => app.pane_mut().refresh(),

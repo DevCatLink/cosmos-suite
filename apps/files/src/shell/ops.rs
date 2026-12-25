@@ -26,6 +26,8 @@ pub enum Kind {
     /// Several at once, all or nothing (fs/batch.rs, not Windows' engine: it can't swap names).
     RenameAll { pairs: Vec<(PathBuf, PathBuf)> },
     NewFolder { dir: PathBuf, name: String },
+    /// A shortcut in `dst` to each of them.
+    Shortcuts { src: Vec<PathBuf>, dst: PathBuf },
     /// Recycle Bin items back to where they came from: ($R path, original path).
     Restore { items: Vec<(PathBuf, PathBuf)> },
     /// Everything in the Recycle Bin (Windows asks first).
@@ -41,6 +43,7 @@ impl Kind {
             Kind::DeletePermanent { .. } => "Permanent delete",
             Kind::Rename { .. } | Kind::RenameAll { .. } => "Rename",
             Kind::NewFolder { .. } => "New folder",
+            Kind::Shortcuts { .. } => "Creating the shortcut",
             Kind::Restore { .. } => "Restore",
             Kind::EmptyBin => "Emptying the Recycle Bin",
         }
@@ -225,6 +228,10 @@ fn run(hwnd: HWND, kind: &Kind, log: &Arc<Mutex<Log>>) -> Result<bool, String> {
         log.lock().unwrap().pairs = pairs.clone();
         return Ok(false);
     }
+    if let Kind::Shortcuts { src, dst } = kind {
+        for s in src { let made = super::extra::create_shortcut(s, dst)?; log.lock().unwrap().created.push(made); }
+        return Ok(false);
+    }
     // cut and pasted into the same folder: nothing to do, and Windows calls an empty job an error
     if let Kind::Move { src, dst } = kind && src.iter().all(|s| same_dir(s, dst)) { return Ok(false); }
     unsafe {
@@ -277,7 +284,7 @@ fn run(hwnd: HWND, kind: &Kind, log: &Arc<Mutex<Log>>) -> Result<bool, String> {
                     op.MoveItem(&item(r_path)?, &item(dir)?, &name, None).map_err(err)?;
                 }
             }
-            Kind::EmptyBin | Kind::RenameAll { .. } => {}
+            Kind::EmptyBin | Kind::RenameAll { .. } | Kind::Shortcuts { .. } => {}
         }
         // tests answer Windows' questions with yes and stay out of Explorer's own undo list
         #[cfg(test)]

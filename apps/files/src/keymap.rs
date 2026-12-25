@@ -55,6 +55,8 @@ pub const ACTIONS: &[(&str, &str, &str, &[&str])] = &[
     ("delete", "Delete (to Recycle Bin)", "Files", &["Delete", "Ctrl+D"]),
     ("delete_perm", "Delete permanently", "Files", &["Shift+Delete"]),
     ("new_folder", "New folder", "Files", &["Ctrl+Shift+N"]),
+    ("invert", "Invert selection", "Files", &[]),
+    ("paste_link", "Paste shortcut", "Files", &[]),
     ("select_all", "Select all", "Files", &["Ctrl+A"]),
     ("open", "Open", "Files", &["Enter"]),
     ("properties", "Properties", "Files", &["Alt+Enter"]),
@@ -69,9 +71,11 @@ pub const ACTIONS: &[(&str, &str, &str, &[&str])] = &[
     ("home", "Home", "Navigate", &["Alt+Home"]),
     ("new_tab", "New tab", "Tabs & windows", &["Ctrl+T"]),
     ("close_tab", "Close tab", "Tabs & windows", &["Ctrl+W"]),
+    ("reopen_tab", "Reopen closed tab", "Tabs & windows", &["Ctrl+Shift+T"]),
     ("next_tab", "Next tab", "Tabs & windows", &["Ctrl+Tab"]),
     ("prev_tab", "Previous tab", "Tabs & windows", &["Ctrl+Shift+Tab"]),
     ("new_window", "New window", "Tabs & windows", &["Ctrl+N"]),
+    ("fullscreen", "Full screen", "Tabs & windows", &["F11"]),
     ("dual_pane", "Dual pane on/off", "Tabs & windows", &["F3"]),
     ("switch_pane", "Switch pane", "Tabs & windows", &["F6"]),
     ("view_details", "Details view", "View", &["Ctrl+Shift+6"]),
@@ -86,7 +90,7 @@ pub const ACTIONS: &[(&str, &str, &str, &[&str])] = &[
 ];
 
 /// Actions that still work while a text box (address bar, search, rename) has the keyboard.
-pub const WHILE_TYPING: &[&str] = &["new_tab", "close_tab", "next_tab", "prev_tab", "new_window", "dual_pane", "switch_pane", "refresh", "address", "search", "settings", "perf_hud", "preview"];
+pub const WHILE_TYPING: &[&str] = &["new_tab", "close_tab", "reopen_tab", "fullscreen", "next_tab", "prev_tab", "new_window", "dual_pane", "switch_pane", "refresh", "address", "search", "settings", "perf_hud", "preview"];
 
 /// Current bindings: defaults with the user's overrides applied.
 #[derive(Clone, Default)]

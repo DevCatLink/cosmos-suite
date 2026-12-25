@@ -1897,11 +1897,9 @@ impl App {
                 progress: None, accent: None, actions: n.actions.iter().map(|a| (a.id.clone(), a.title.clone())).collect(), urgent: true, playing: false, expires_ms: None, low: false, media: None, rec: None, load: None });
         }
         drop(link);
-        if !self.updates.is_empty() {
-            let n = self.updates.len();
-            v.push(Activity { id: format!("updates:{n}"), source: Source::App("Update".into()), icon: "\u{E895}".into(), title: format!("Updates ready ({n})"),
-                text: self.updates.iter().map(|u| format!("{} {}", if u.name.is_empty() { &u.app } else { &u.name }, u.version)).collect::<Vec<_>>().join(", "), progress: None, accent: None,
-                actions: vec![("install".into(), "Install".into())], urgent: false, playing: false, expires_ms: None, low: true, media: None, rec: None, load: None });
+        if let Some(i) = crate::updates::now_item(&self.updates) {
+            v.push(Activity { id: i.id, source: Source::App("Update".into()), icon: "\u{E895}".into(), title: i.title, text: i.text, progress: None, accent: None,
+                actions: i.install.map(|label| ("install".into(), label.into())).into_iter().collect(), urgent: false, playing: false, expires_ms: None, low: i.low, media: None, rec: None, load: None });
         }
         v.retain(|a| !self.now_dismissed.contains(&a.id));
         let load = self.cfg.now_perf.then(|| {
@@ -2133,7 +2131,7 @@ impl App {
         }
         let m = a.media.clone().unwrap_or_default();
         match &a.source {
-            Source::App(app) if a.id.starts_with("updates:") => { let _ = app; if crate::updates::install(&self.updates) { quit("installing updates") } }
+            Source::App(_) if a.id.starts_with("updates:") => crate::updates::install(&self.updates, self.bar.hwnd),
             Source::App(app) => crate::nowbar::send_action(app, &a.id, action),
             Source::WinMedia => match action {
                 "like" => self.spotify.toggle(),
@@ -3003,7 +3001,7 @@ impl App {
             C::Brightness(v) => self.control.set_brightness(v),
             C::Volume(x) => { self.volume.set(x); self.vol = self.volume.read(); self.bar.request(); }
             C::Mute => { self.volume.toggle_mute(); self.vol = self.volume.read(); self.bar.request(); }
-            C::InstallUpdates => { self.hide_panel(); if crate::updates::install(&self.updates) { quit("installing updates") } }
+            C::InstallUpdates => { self.hide_panel(); crate::updates::install(&self.updates, self.bar.hwnd); }
             C::Connect(n) => { if !self.network.connect(&n.profile) { open(self, "ms-settings:network-wifi"); } }
             C::BluetoothSettings => open(self, "ms-settings:bluetooth"),
             C::BtConnect(container, on) => self.control.bt_connect(container, on),
@@ -3626,7 +3624,15 @@ impl App {
                 if w.0 == crate::modules::RECORD || crate::modules::panics(w.0) >= 2 { self.module_stopped(w.0); }
             }
             crate::recordhost::WM_RECORD => { self.rec = crate::recordhost::state(); self.bar.request(); }
-            crate::updates::WM_UPDATES => { self.updates = crate::updates::ready(); self.bar.request(); if let Some(p) = &mut self.panel { p.request(); } }
+            crate::updates::WM_UPDATES => { self.updates = crate::updates::ready(); self.bar.request(); self.menu.request(); if let Some(p) = &mut self.panel { p.request(); } }
+            crate::updates::WM_UPDATES_DONE => {
+                self.updates = crate::updates::ready();
+                if crate::updates::install_own(&self.updates) { quit("installing updates"); }
+                if let Some(d) = crate::updates::result() { self.show_banner(("Cosmos Update".into(), false, d.title, d.text), None); }
+                self.bar.request();
+                self.menu.request();
+                if let Some(p) = &mut self.panel { p.request(); }
+            }
             crate::sharehost::WM_SHARE_OPEN => self.open_share_panel(),
             crate::sharehost::WM_SHARE => { self.bar.request(); if let Some(p) = &mut self.panel { p.request(); } }
             WM_DROPFILES if h == self.bar.hwnd => { self.files_dropped(w); }

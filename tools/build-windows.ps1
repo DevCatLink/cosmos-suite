@@ -11,6 +11,7 @@ param([string]$LlvmMingw = $env:LLVM_MINGW,
       [switch]$Test)
 $ErrorActionPreference = 'Stop'
 $special = @('chat', 'display', 'galaxy-update', 'lockbar', 'lounge', 'messenger', 'music', 'play', 'share', 'video', 'write')
+if ($Test) { $special = @($special | Where-Object { $_ -ne 'galaxy-update' }) } # its tests need nothing extra
 $other = @($Apps | Where-Object { $special -contains $_ })
 if ($other) { throw "Not covered by this script yet (extra files or other program names): $($other -join ', '). Use tools/build-all.sh for them." }
 if (-not $LlvmMingw -or -not (Test-Path "$LlvmMingw\bin\x86_64-w64-mingw32-clang.exe")) {
@@ -53,11 +54,12 @@ foreach ($app in $Apps) {
     $log = "$targetDir\$app.log"; Remove-Item $log -ErrorAction SilentlyContinue
     if ($Test) {
         # like the build, but without LTO and with unwinding, so the tests build fast and can catch panics
-        $kind = if (Test-Path "$dir\src\lib.rs") { '--lib' } else { '--bins' }
+        $kind = if ($app -eq 'galaxy-update') { @('--tests', '--no-fail-fast') } elseif (Test-Path "$dir\src\lib.rs") { '--lib' } else { '--bins' }
         $ok = Invoke-Cargo $dir (@('test', '--release') + $common + @('--config', "profile.release.panic='unwind'", '--config', 'profile.release.lto=false',
-                                  '--config', 'profile.release.codegen-units=16', $kind)) $log
-        $summary = Select-String -Path $log -Pattern '^test result' | Select-Object -Last 1
-        "{0}: {1} {2}" -f $app, $(if ($ok) { 'ok' } else { 'FAILED' }), $summary.Line
+                                  '--config', 'profile.release.codegen-units=16') + $kind) $log
+        $results = @(Select-String -Path $log -Pattern '^test result')
+        if ($app -ne 'galaxy-update') { $results = @($results | Select-Object -Last 1) }
+        "{0}: {1} {2}" -f $app, $(if ($ok) { 'ok' } else { 'FAILED' }), ($results.Line -join "`n    ")
         if (-not $ok) { $failed += $app }
         continue
     }

@@ -292,8 +292,8 @@ fn web_addresses() {
 fn put_channel(root: &std::path::Path, m: &Manifest, sig: &str) {
     let d = root.join("stable");
     std::fs::create_dir_all(&d).unwrap();
-    std::fs::write(d.join("manifest.json"), m.to_bytes()).unwrap();
-    std::fs::write(d.join("manifest.json.sig"), sig).unwrap();
+    std::fs::write(d.join(manifest::list_name(PLATFORM_WINDOWS)), m.to_bytes()).unwrap();
+    std::fs::write(d.join(format!("{}.sig", manifest::list_name(PLATFORM_WINDOWS))), sig).unwrap();
 }
 
 #[test]
@@ -307,8 +307,8 @@ fn first_verified_source_wins() {
     put_channel(&forged, &m, &manifest::sign(&m.to_bytes(), &[9u8; 32]));
     let html = tmp("src-html");
     std::fs::create_dir_all(html.join("stable")).unwrap();
-    std::fs::write(html.join("stable/manifest.json"), b"<html>router login</html>").unwrap();
-    std::fs::write(html.join("stable/manifest.json.sig"), b"<html>").unwrap();
+    std::fs::write(html.join("stable").join(manifest::list_name(PLATFORM_WINDOWS)), b"<html>router login</html>").unwrap();
+    std::fs::write(html.join("stable").join(format!("{}.sig", manifest::list_name(PLATFORM_WINDOWS))), b"<html>").unwrap();
     let empty = tmp("src-empty");
     let l = |d: &PathBuf| Transport::Local(d.clone());
 

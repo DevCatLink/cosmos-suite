@@ -30,6 +30,10 @@ fn release(app: &str, v: &str, files: &[(&str, &[u8])]) -> Release {
     }
 }
 
+/// This platform's update list and release folders on a server (ARM64 and x64 have their own).
+fn list_file() -> String { format!("stable/{}", manifest::list_name(PLATFORM_WINDOWS)) }
+fn on_server(app: &str, v: &str) -> String { format!("stable/{}", manifest::release_dir(app, v, PLATFORM_WINDOWS)) }
+
 // ---------------------------------------------------------------- versions
 
 #[test]
@@ -72,8 +76,7 @@ fn manifest_parse_and_find() {
 #[test]
 fn x64_releases_live_in_their_own_list() {
     use manifest::{PLATFORM_WINDOWS_ARM64, PLATFORM_WINDOWS_X64};
-    // host tests (and the laptop) are the ARM64 side
-    assert_eq!(PLATFORM_WINDOWS, PLATFORM_WINDOWS_ARM64);
+    assert_eq!(PLATFORM_WINDOWS, if cfg!(all(windows, target_arch = "x86_64")) { PLATFORM_WINDOWS_X64 } else { PLATFORM_WINDOWS_ARM64 });
     assert_eq!(manifest::list_name(PLATFORM_WINDOWS_ARM64), "manifest.json");
     assert_eq!(manifest::list_name(PLATFORM_ANDROID), "manifest.json");
     assert_eq!(manifest::list_name(PLATFORM_WINDOWS_X64), "manifest-x64.json");
@@ -251,14 +254,14 @@ fn publish_download_apply_rollback() {
     let public = manifest::public_from_seed(&seed);
 
     // the server tree
-    let mbytes = std::fs::read(server.join("stable/manifest.json")).unwrap();
-    let sig = std::fs::read_to_string(server.join("stable/manifest.json.sig")).unwrap();
+    let mbytes = std::fs::read(server.join(list_file())).unwrap();
+    let sig = std::fs::read_to_string(server.join(format!("{}.sig", list_file()))).unwrap();
     let m = manifest::parse_verified(&mbytes, &sig, &public).unwrap();
     assert_eq!(m.releases.len(), 2);
     let v = m.find("Video", PLATFORM_WINDOWS).unwrap().clone();
     assert_eq!(v.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["GalaxyVideo.exe", "libunwind.dll", "new.dll"]);
-    assert!(server.join("stable/Video/1.0.1/new.dll").exists());
-    assert!(!server.join("stable/Video/1.0.1/GalaxyVideo.exe.old").exists());
+    assert!(server.join(on_server("Video", "1.0.1")).join("new.dll").exists());
+    assert!(!server.join(on_server("Video", "1.0.1")).join("GalaxyVideo.exe.old").exists());
 
     // an installed 1.0.0
     let inst = d.join("Galaxy Studio").join("GalaxyVideo");
@@ -285,9 +288,9 @@ fn publish_download_apply_rollback() {
     let mut wrong = v.clone();
     wrong.version = "1.0.2".into();
     wrong.files[0].sha256 = manifest::sha256_hex(b"something else");
-    std::fs::create_dir_all(server.join("stable/Video/1.0.2")).unwrap();
-    std::fs::copy(server.join("stable/Video/1.0.1/GalaxyVideo.exe"), server.join("stable/Video/1.0.2/GalaxyVideo.exe")).unwrap();
-    wrong.dir = "Video/1.0.2".into();
+    std::fs::create_dir_all(server.join(on_server("Video", "1.0.2"))).unwrap();
+    std::fs::copy(server.join(on_server("Video", "1.0.1")).join("GalaxyVideo.exe"), server.join(on_server("Video", "1.0.2")).join("GalaxyVideo.exe")).unwrap();
+    wrong.dir = manifest::release_dir("Video", "1.0.2", PLATFORM_WINDOWS);
     assert!(matches!(stage::download_with(&p, &t, "stable", &wrong, &mut |_, _| {}), Err(Error::HashMismatch(_))));
     assert!(stage::staged_in(&p, "Video").unwrap().version == "1.0.1", "incomplete download isn't offered");
 
@@ -336,11 +339,11 @@ fn publish_takes_only_the_apps_own_files() {
     let mut said = vec![];
     let rel = publish::publish(&p, &t, &opts(&src, "Files", "0.3.0"), &mut |m| said.push(m.to_string())).unwrap();
     assert_eq!(rel.files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["GalaxyFiles.exe", "HOW TO USE.md"]);
-    assert_eq!(std::fs::read_dir(server.join("stable/Files/0.3.0")).unwrap().count(), 2);
+    assert_eq!(std::fs::read_dir(server.join(on_server("Files", "0.3.0"))).unwrap().count(), 2);
     assert!(said.iter().any(|m| m.contains("left out") && m.contains("backup-0.2.4") && m.contains("GalaxyFiles.new.exe")), "{said:?}");
 
     // a detail in a release file, or in the note, stops it before anything is uploaded
-    let list = std::fs::read(server.join("stable/manifest.json")).unwrap();
+    let list = std::fs::read(server.join(list_file())).unwrap();
     write(&src.join("HOW TO USE.md"), b"ssh -i home_key");
     let mut o = opts(&src, "Files", "0.3.1");
     o.force = true;
@@ -349,7 +352,7 @@ fn publish_takes_only_the_apps_own_files() {
     write(&src.join("HOW TO USE.md"), b"help");
     o.notes = "for maxmuster".into();
     assert!(publish::publish(&p, &t, &o, &mut |_| {}).is_err());
-    assert!(!server.join("stable/Files/0.3.1").exists() && std::fs::read(server.join("stable/manifest.json")).unwrap() == list);
+    assert!(!server.join(on_server("Files", "0.3.1")).exists() && std::fs::read(server.join(list_file())).unwrap() == list);
     // --complete: leftovers stop it
     let mut o = opts(&src, "Files", "0.3.2");
     o.complete = true;
@@ -407,9 +410,9 @@ fn publish_prunes_old_versions() {
     publish::publish(&p, &t, &a, &mut |_| {}).unwrap();
     let mut left: Vec<String> = std::fs::read_dir(server.join("stable/Files")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     left.sort();
-    assert_eq!(left, ["0.9.0-android", "1.0.1", "1.0.2"]);
-    let m = manifest::parse(&std::fs::read(server.join("stable/manifest.json")).unwrap()).unwrap();
-    assert_eq!(m.releases.len(), 2);
+    assert_eq!(left, ["0.9.0-android".to_string(), format!("1.0.1{0}", manifest::dir_suffix(PLATFORM_WINDOWS)), format!("1.0.2{0}", manifest::dir_suffix(PLATFORM_WINDOWS))]);
+    let find = |platform: &str| manifest::parse(&std::fs::read(server.join("stable").join(manifest::list_name(platform))).unwrap()).unwrap().find("Files", platform).map(|r| r.version.clone());
+    assert_eq!((find(PLATFORM_WINDOWS).as_deref(), find(PLATFORM_ANDROID).as_deref()), (Some("1.0.2"), Some("0.9.0")));
     assert!(t.remove_release_dir("stable/Files").is_err(), "never deletes more than one release folder");
 }
 
@@ -476,8 +479,8 @@ fn cli_publish_dry_run() {
     assert!(out.status.success(), "{text}{}", String::from_utf8_lossy(&out.stderr));
     assert!(text.contains("Dry run"));
     assert!(text.contains("no signing key"), "{text}");
-    assert!(root.join("stable/manifest.json.sig").exists());
-    assert!(root.join("stable/Video/1.0.1/GalaxyVideo.exe").exists());
+    assert!(root.join(format!("{}.sig", list_file())).exists());
+    assert!(root.join(on_server("Video", "1.0.1")).join("GalaxyVideo.exe").exists());
     assert!(!d.join("appdata/GalaxyStudio/Publish/signing.key").exists());
 }
 
@@ -662,7 +665,7 @@ fn publishing_at_the_same_time_keeps_every_app() {
             publish::publish(p, &Transport::Local(root.clone()), &opts(&src, app, "1.0.0"), &mut |_| {}).unwrap();
         });
     });
-    let m = manifest::parse(&std::fs::read(root.join("stable/manifest.json")).unwrap()).unwrap();
+    let m = manifest::parse(&std::fs::read(root.join(list_file())).unwrap()).unwrap();
     assert_eq!(m.releases.len(), apps.len());
 }
 

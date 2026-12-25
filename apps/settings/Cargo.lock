@@ -823,7 +823,7 @@ dependencies = [
 
 [[package]]
 name = "galaxy-settings"
-version = "0.4.17"
+version = "0.4.18"
 dependencies = [
  "egui",
  "egui-winit",
@@ -852,7 +852,7 @@ dependencies = [
 
 [[package]]
 name = "galaxy_update"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "ed25519-dalek",
  "egui",

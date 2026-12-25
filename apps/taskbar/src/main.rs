@@ -11,7 +11,7 @@
 #![windows_subsystem = "windows"]
 
 /// The version shown and reported to Cosmos Update (four parts for hotfixes; Cargo needs semver).
-pub const VERSION: &str = "0.3.31";
+pub const VERSION: &str = "0.3.32";
 
 mod app;
 mod appbar;

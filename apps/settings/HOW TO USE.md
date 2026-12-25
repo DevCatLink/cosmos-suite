@@ -353,6 +353,10 @@ whenever a page opens or its window comes to the front, so changes made in the a
 * **Bluetooth & devices**: paired devices with Remove, mouse and keyboard settings.
 * Search knows all of them too ("Zeitzone", "Zwischenablage", "Maus", "deinstallieren", "nicht stören"…).
 
+## What's new in 0.4.18
+
+- Knows the new app Cosmos Notes.
+
 ## What's new in 0.4.17
 
 - **Cosmos pointers** (Bluetooth & devices, Mouse): black, rounded mouse pointers with a white edge, for Windows and all

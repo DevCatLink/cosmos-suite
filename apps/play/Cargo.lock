@@ -928,7 +928,7 @@ dependencies = [
 
 [[package]]
 name = "galaxy_update"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "ed25519-dalek",
  "egui",

@@ -1,4 +1,4 @@
-# Cosmos Update 1.4.1
+# Cosmos Update 1.4.2
 
 Shows you **at a glance which apps need updates** and installs them: all Cosmos Suite apps from
 **GitHub** (the public repository `DevCatLink/cosmos-suite`), and, in a second section, other apps

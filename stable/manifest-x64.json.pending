@@ -1,0 +1,1102 @@
+{
+  "format": 1,
+  "channel": "stable",
+  "updated": 1798393995,
+  "releases": [
+    {
+      "app": "Chat",
+      "platform": "windows-x64",
+      "version": "0.16.0",
+      "dir": "Chat/0.16.0-x64",
+      "notes": "The local AI can use the PC for you, write code and small programs, see and create pictures and use your graphics card. New: projects, folders and search in all chats.",
+      "published": 1798393994,
+      "files": [
+        {
+          "path": "GalaxyAI.exe",
+          "size": 1195008,
+          "sha256": "c4108fdaae010e29b2cf9e31224df04b7a3e1d46ac68313d188c0d384b877123"
+        },
+        {
+          "path": "GalaxyAIEngine.exe",
+          "size": 8485888,
+          "sha256": "24a59f1f9910abbdedd9c0b5654d5d7562bdc446cff18bace088a37c073c9c92"
+        },
+        {
+          "path": "GalaxyAIEngineDraw.exe",
+          "size": 31593984,
+          "sha256": "38f358b19dd807dc7e66fac13bb7b84ba99caf9ebf80c40473825e9f6a67d01a"
+        },
+        {
+          "path": "GalaxyAIEngineDrawGPU.exe",
+          "size": 43069440,
+          "sha256": "f04106f94fd682c2f6b77210bc2c0459cca01aabda030b9a2095444a9bd55958"
+        },
+        {
+          "path": "GalaxyAIEngineGPU.exe",
+          "size": 53491712,
+          "sha256": "54d872e1014b7ca1a790e90549bdde0276e45ad24344aee65e529eb75bc4d2b4"
+        },
+        {
+          "path": "GalaxyChat.exe",
+          "size": 2913792,
+          "sha256": "42c126f4874443b6ab8b809c7c576c7f730a8d74fa4f1510e977cdb27b5b9e7b"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 39982,
+          "sha256": "b1f76bb7fae43686787b9821beb56f4831b2ce10e32b59c068d1e28d87eacc25"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "LICENSES.txt",
+          "size": 17664,
+          "sha256": "2873c5ba00a611e490777f9e09c7e8ef5bf2d737ef090270a51c23fb4d82fb60"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 253489,
+          "sha256": "900a3d97470350a222676a753a9c0eea4a13ab1926257e9c67e45be907620470"
+        },
+        {
+          "path": "WebView2Loader.dll",
+          "size": 160880,
+          "sha256": "86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5"
+        },
+        {
+          "path": "csharp/Microsoft.CodeAnalysis.CSharp.dll",
+          "size": 7582544,
+          "sha256": "2d24ab303273032d486e977130e9c7a7e9d8ce14bc8adb1b1e08e82bdb7f8f27"
+        },
+        {
+          "path": "csharp/Microsoft.CodeAnalysis.dll",
+          "size": 5086544,
+          "sha256": "624461bb77f9731d9814dd68595a75ecbc72516c550186ca0e483112e0b5e006"
+        },
+        {
+          "path": "csharp/Support.cs",
+          "size": 7132,
+          "sha256": "3b6d3910bc049bd47e6133693bc064c205197b01661d3030c9fccb4bec73ba85"
+        },
+        {
+          "path": "csharp/System.Buffers.dll",
+          "size": 23816,
+          "sha256": "2d78d770c9cb997199154ae8c018b9f1d1efbc86729f7264dde6dbad2a12cac3"
+        },
+        {
+          "path": "csharp/System.Collections.Immutable.dll",
+          "size": 252712,
+          "sha256": "dc9713cf707d99589f557309c51acd3ea6cf478dc615e9655041930a82fd1e4e"
+        },
+        {
+          "path": "csharp/System.Memory.dll",
+          "size": 145200,
+          "sha256": "d5e8e4866f9cfa66f7765660f84b210198893e55335487afe5ebda342c0e913d"
+        },
+        {
+          "path": "csharp/System.Numerics.Vectors.dll",
+          "size": 110344,
+          "sha256": "20c2fa81b8c70d651099d762954f285fd4f942e63b2d7217c145dab8d4b2f4c9"
+        },
+        {
+          "path": "csharp/System.Reflection.Metadata.dll",
+          "size": 514896,
+          "sha256": "5d0312f4b666c8a922e960caac7d2f8cef97082844076b90667ef4305d9ca005"
+        },
+        {
+          "path": "csharp/System.Runtime.CompilerServices.Unsafe.dll",
+          "size": 19256,
+          "sha256": "08cbd7278b66f1e68425a82d4b97181a4130d93e3dd91831407aba7212ccdacf"
+        },
+        {
+          "path": "csharp/System.Text.Encoding.CodePages.dll",
+          "size": 766224,
+          "sha256": "b77ee852824a6e8098fbade000beb42ce9df32fa4189a00d5e7f472f6c6a5030"
+        },
+        {
+          "path": "csharp/System.Threading.Tasks.Extensions.dll",
+          "size": 27960,
+          "sha256": "af4e13ef418fd89b432de20cd1dfb7fa10a7179c8dd049c9856316e50c5949ca"
+        },
+        {
+          "path": "csharp/ThirdPartyNotices.rtf",
+          "size": 2183,
+          "sha256": "ef4678850e7e3aaf9297f07e5c4060d477854e545ccf8e2ef8452d65a7b2efaf"
+        },
+        {
+          "path": "csharp/app.manifest",
+          "size": 1226,
+          "sha256": "a2f4a0448758691bc2a25534f9b07fe13344c6e75c9395771d83556dab59cd69"
+        },
+        {
+          "path": "csharp/csc.exe",
+          "size": 69440,
+          "sha256": "31708c0795e585ecae0a979cd4a5d7d5181829980a6ea24c5944fff9934b1dab"
+        },
+        {
+          "path": "csharp/csc.exe.config",
+          "size": 6367,
+          "sha256": "5c600678a1b3c77a9246c8495d40181ef17a936170c9d8b24a4b51e7905484dd"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        }
+      ]
+    },
+    {
+      "app": "Desktop",
+      "platform": "windows-x64",
+      "version": "0.4.3",
+      "dir": "Desktop/0.4.3-x64",
+      "notes": "A button for the next photo, and it asks before deleting for good.",
+      "published": 1798393994,
+      "files": [
+        {
+          "path": "GalaxyDesktop.exe",
+          "size": 5319168,
+          "sha256": "8b041ab6494e98e7bdbb194653a0bc313b9ba965228194c94f366a6715bf4c30"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 13070,
+          "sha256": "7bec160e33db4e786989f33b998764c6a92762fcc9a1af095ce0448c0884c641"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 237415,
+          "sha256": "6408e0cadfc2d8b1de401b03e83f3f364cb6481f921e129dfa9938e8ceb87a85"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        }
+      ]
+    },
+    {
+      "app": "Display",
+      "platform": "windows-x64",
+      "version": "0.2.11",
+      "dir": "Display/0.2.11-x64",
+      "notes": "The window comes back by itself after a graphics driver update. Opens faster from the second start on. No crash when it starts right after Windows.",
+      "published": 1798126462,
+      "files": [
+        {
+          "path": "GalaxyDisplay.exe",
+          "size": 6748160,
+          "sha256": "da5878e3453f2ee7850fdb7fe27f1d7f69691f31ee06e260d761de18fbd9c615"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 16572,
+          "sha256": "035b23dc15532115f080dcf182ca141666b1aa00c68cd3c98846ca80e74cd1e3"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 412542,
+          "sha256": "1c612966fcdf99e34b81937b028ff0a78b579a94d81fa8220030bfd19eedd1c8"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        },
+        {
+          "path": "licences/virtual-display-driver.txt",
+          "size": 1072,
+          "sha256": "c2285c867ddc9b88f43b4f8fa2c77a9eec66207166c1217b37353a2ccd62ac03"
+        }
+      ]
+    },
+    {
+      "app": "Files",
+      "platform": "windows-x64",
+      "version": "0.8.0",
+      "dir": "Files/0.8.0-x64",
+      "notes": "Finds identical copies and the biggest files, and compares checksums.",
+      "published": 1798393994,
+      "files": [
+        {
+          "path": "GalaxyFiles.exe",
+          "size": 9506816,
+          "sha256": "05816d1a17e2cff276f52eb367bd8f62fbbea6b8481aef036b0bc165215ccdc9"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 26058,
+          "sha256": "2559d7f50f0d5ae90b5e3b630559f728edd745c27aaefc707b6e526fe2a20535"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 400819,
+          "sha256": "48fd5ff8de2484e168df2ab6b748248051b04234f711ad06c102d1e99e5325cf"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        },
+        {
+          "path": "licences/unrar.txt",
+          "size": 1976,
+          "sha256": "6ecc1687808b7d66b24f874755abfed7464d9751ed0001cd4e8e5d9bf397ff8a"
+        }
+      ]
+    },
+    {
+      "app": "Gallery",
+      "platform": "windows-x64",
+      "version": "0.5.0",
+      "dir": "Gallery/0.5.0-x64",
+      "notes": "Finds identical copies, and can show RAW and JPEG as one photo.",
+      "published": 1798393994,
+      "files": [
+        {
+          "path": "GalaxyGallery.exe",
+          "size": 6661632,
+          "sha256": "03c2d002f02ee693e6422c845c2ad178e82db8806ee27ac5d419070c68d1526b"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 16272,
+          "sha256": "e3c7a2a303193fb8c5854c07647b002c3427026315cf07978c6a08e2f23ef292"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 338208,
+          "sha256": "1d194f0d7c3a778cc4a2a57090e62935f40eeaf1ff3db202602063894ae54271"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        }
+      ]
+    },
+    {
+      "app": "Index",
+      "platform": "windows-x64",
+      "version": "0.7.0",
+      "dir": "Index/0.7.0-x64",
+      "notes": "Whole words come first, and it waits while something is full screen.",
+      "published": 1798393994,
+      "files": [
+        {
+          "path": "GalaxyFind.exe",
+          "size": 576512,
+          "sha256": "613b9ddb6140599cd2b71b1fe58a0d1bb1badc08963506da4e1da641ab64d94d"
+        },
+        {
+          "path": "GalaxyIndex.exe",
+          "size": 10684928,
+          "sha256": "6f623bce127381bc87bf4f7d8a5d711f039a15240dc8916e256f7e277afeb887"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 18333,
+          "sha256": "2ea4540f19175d6a97a884fed99b90c729a18579414ddec6832a05f398473168"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 389960,
+          "sha256": "e39efca1434031f307ac85ec1c2be0f3b0dda0ff920160600179b01fbba8550f"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        }
+      ]
+    },
+    {
+      "app": "Lounge",
+      "platform": "windows-x64",
+      "version": "0.1.6",
+      "dir": "Lounge/0.1.6-x64",
+      "notes": "Discord calls show in the Now Bar with mute, deafen and hang up.",
+      "published": 1798393995,
+      "files": [
+        {
+          "path": "GalaxyLounge.exe",
+          "size": 1225728,
+          "sha256": "ce486e455a5af6827e3f74155f03914133dc31ed2af934f0fc20cbb0260ba6cf"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 7645,
+          "sha256": "8c2ea2ef024952f520c3e3d7b2a0e853089788851c4bd08d57e8bd610d0d4046"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 147015,
+          "sha256": "bef6cac225afd1220547ea80cae6cdb55b2023a2b43867cfb9a01e0384047e66"
+        },
+        {
+          "path": "WebView2Loader.dll",
+          "size": 160880,
+          "sha256": "86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        }
+      ]
+    },
+    {
+      "app": "Mail",
+      "platform": "windows-x64",
+      "version": "0.2.7",
+      "dir": "Mail/0.2.7-x64",
+      "notes": "Delete with the Unread filter no longer takes read mails too. Keeps a draft when you sign out.",
+      "published": 1798393995,
+      "files": [
+        {
+          "path": "GalaxyMail.exe",
+          "size": 10429440,
+          "sha256": "1ec51161911c297cbe36dd46bab7be01378e9e4b30f919594dcd54f8e0cd9836"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 13116,
+          "sha256": "fbeb340bf656b828cd15a5a1cff522b14a4781c454083efcb3a43f8375e98a20"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 384654,
+          "sha256": "70e7e449d8392410cd32e852589aaf6b83ff28f5ccc0083953c8e391b56dfdb1"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        }
+      ]
+    },
+    {
+      "app": "Messenger",
+      "platform": "windows-x64",
+      "version": "0.1.11",
+      "dir": "Messenger/0.1.11-x64",
+      "notes": "Incoming calls have their own notification, and sounds work right after Windows starts.",
+      "published": 1798393995,
+      "files": [
+        {
+          "path": "GalaxyMessenger.exe",
+          "size": 1160704,
+          "sha256": "132fe30b4f7630f400d0627907fc2195deb603277688eb73b8a347ab448bfd0a"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 8785,
+          "sha256": "8f85a98edcc1f743de356b24a90d9f865a57d6b7eab7e439e22472acbfd6edff"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 147015,
+          "sha256": "bef6cac225afd1220547ea80cae6cdb55b2023a2b43867cfb9a01e0384047e66"
+        },
+        {
+          "path": "WebView2Loader.dll",
+          "size": 160880,
+          "sha256": "86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        }
+      ]
+    },
+    {
+      "app": "Motion",
+      "platform": "windows-x64",
+      "version": "0.5.0",
+      "dir": "Motion/0.5.0-x64",
+      "notes": "Sound files as layers, sound in playback and in the exported video.",
+      "published": 1798393995,
+      "files": [
+        {
+          "path": "GalaxyMotion.exe",
+          "size": 9907200,
+          "sha256": "f52b074d52969c4e4806fe75cc39e02c757f02b6a9dbb81be47346e465163d91"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 18376,
+          "sha256": "c82cb889e93dcbb5fd6ce16fa6776fec4a2f78f8f6f0b8a6699ca67c289fb9c5"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 386958,
+          "sha256": "8d1ebaf44eaf6568baa8eec1c6e8288bcba7c0268ded6094906eac8c513ef3a0"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        }
+      ]
+    },
+    {
+      "app": "Music",
+      "platform": "windows-x64",
+      "version": "0.2.0",
+      "dir": "Music/0.2.0-x64",
+      "notes": "The music no longer stops when Spotify's player loses its connection. Sleep timer, and the queue stays.",
+      "published": 1798393995,
+      "files": [
+        {
+          "path": "GalaxyMusic.exe",
+          "size": 5861888,
+          "sha256": "f8a6f8c2b2b833f9c599a7c14f63be69d6533c3f3e7891dee22ee35a592eb8f3"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 5428,
+          "sha256": "64a0dacc78dc335cb0880cc43c4b178bc0367f98ebec9b069321f5695c3d32dc"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 353543,
+          "sha256": "4fa9c3a75f6a5becb445d871ffc3591a6705691e97997c897fa5ffc76fc97220"
+        },
+        {
+          "path": "WebView2Loader.dll",
+          "size": 160880,
+          "sha256": "86545b66cdb0603bc26b626fb9ad610cb6e71f28d468f5ea66df23b03dda96d5"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        }
+      ]
+    },
+    {
+      "app": "Notes",
+      "platform": "windows-x64",
+      "version": "0.4.0",
+      "dir": "Notes/0.4.0-x64",
+      "notes": "Rename folders, duplicate and sort notes. Keeps unsaved changes when you sign out. Favourites work.",
+      "published": 1798393995,
+      "files": [
+        {
+          "path": "GalaxyNotes.exe",
+          "size": 15117312,
+          "sha256": "7883655c8d4f5ade580fadb7534e393659a5da4322dba61ebb18e0b65df3eba8"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 4954,
+          "sha256": "d488a63574801db735657fc4e7178e7393425ac9e429f391e366f44c237d666a"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 424302,
+          "sha256": "f87fdeb42eae865e4300491c85135cbe24819bb4f525fd744cc2ddc624ec9eb6"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        }
+      ]
+    },
+    {
+      "app": "Photo",
+      "platform": "windows-x64",
+      "version": "0.4.3",
+      "dir": "Photo/0.4.3-x64",
+      "notes": "Asks before closing during an export.",
+      "published": 1798393995,
+      "files": [
+        {
+          "path": "GalaxyPhoto.exe",
+          "size": 8031232,
+          "sha256": "f0aced6ef058e90903e9af90a07f5f29f2757862de7ca19a56403cf89bea59cb"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 19232,
+          "sha256": "9ff7aceab90f641594baf984468d6032b026dca0f80154ef8c5ae19c3e214e69"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 380872,
+          "sha256": "b880f74dd73a486a50c6951d1e6396dd13fc9c32db39d488328472b6f1c6b482"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        }
+      ]
+    },
+    {
+      "app": "Play",
+      "platform": "windows-x64",
+      "version": "0.3.0",
+      "dir": "Play/0.3.0-x64",
+      "notes": "Types copied text into the other PC (Ctrl+Alt+Shift+V), a sharp 1440p preset and more frame rates.",
+      "published": 1798393995,
+      "files": [
+        {
+          "path": "GalaxyPlay.exe",
+          "size": 7874048,
+          "sha256": "40be10d26b4aa457c7aed9f133d9edf5623ad4f44e2fcd80caa9fb638babc493"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 12499,
+          "sha256": "9bfd93c8da2b9a81ce3ee0d84848450389618c9ff8fd2283809dda4728afc92c"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35530,
+          "sha256": "91dce0f5e08fded79f0eaecd83d8eef8611ed82dfdac4a0eedcbcdcb5f5eb3c8"
+        },
+        {
+          "path": "SOURCE.txt",
+          "size": 2526,
+          "sha256": "f5f984da063110cba08bdcc9554c4adc089594b63d7800ba318d05373d77517d"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 496272,
+          "sha256": "5ad084b93dd8ee8c725fadf17f85a4d998f14f4e0d567356d9c0ced4f76d4a15"
+        },
+        {
+          "path": "THIRD-PARTY.txt",
+          "size": 5607,
+          "sha256": "a523d89bfc3e92fa4363f67b4d80cea50187af222bc8d697e5c858862cd63fc8"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        }
+      ]
+    },
+    {
+      "app": "Record",
+      "platform": "windows-x64",
+      "version": "0.7.0",
+      "dir": "Record/0.7.0-x64",
+      "notes": "A large studio window with scenes, sources and live streaming, and many fixes.",
+      "published": 1798393995,
+      "files": [
+        {
+          "path": "GalaxyRecord.exe",
+          "size": 9619968,
+          "sha256": "0612a6654de77870bdf27823b74bf1f7e80ae13df80e04ba3fe2abfd2cf7fc52"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 27594,
+          "sha256": "c803989b29f442ad9fcaec8c90e0f665b30269601b41c408a672195d083ad510"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 304584,
+          "sha256": "27772d90692cbce82227e929aa50f9d243fbecefd8447c7f5e56597138a08863"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        }
+      ]
+    },
+    {
+      "app": "Select",
+      "platform": "windows-x64",
+      "version": "0.2.8",
+      "dir": "Select/0.2.8-x64",
+      "notes": "Opens reliably with its key while another app is in use.",
+      "published": 1798393995,
+      "files": [
+        {
+          "path": "GalaxySelect.exe",
+          "size": 4757504,
+          "sha256": "80abfb3059dd7c46f7814153afcdb0fb10222dee761e78353615467eccc754c4"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 8716,
+          "sha256": "f9ae64b038254b2a0a267c81751c22d6005c5a46dca2394cbe425565338fa32a"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 194589,
+          "sha256": "ea72ed7da0a3cbb008b4ecd22a1238d324f4e32f79cc86a8cd0e3dfdc616ef26"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        }
+      ]
+    },
+    {
+      "app": "Settings",
+      "platform": "windows-x64",
+      "version": "0.4.19",
+      "dir": "Settings/0.4.19-x64",
+      "notes": "Knows the newest apps.",
+      "published": 1798393995,
+      "files": [
+        {
+          "path": "GalaxySettings.exe",
+          "size": 8458240,
+          "sha256": "4d26adb1539b65b7f4a5a95b3af8dcda0f920a36cb85ecd572258f3354f30cc5"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 31025,
+          "sha256": "fce8319ce34319e731a847e80cfeb421b2831f68614a46c9282a339ad5e7bc5a"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 338208,
+          "sha256": "1d194f0d7c3a778cc4a2a57090e62935f40eeaf1ff3db202602063894ae54271"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        }
+      ]
+    },
+    {
+      "app": "Share",
+      "platform": "windows-x64",
+      "version": "0.2.11",
+      "dir": "Share/0.2.11-x64",
+      "notes": "The shared clipboard skips what password managers mark as secret.",
+      "published": 1798393995,
+      "files": [
+        {
+          "path": "GalaxyShare.exe",
+          "size": 8448512,
+          "sha256": "e22e436add4bbd07b548b2bdbca82d75a3c375348ce5903e0f3456801e845810"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 13213,
+          "sha256": "8678d001d6fc3ec3289a62a36326f00b5ff4dbc7db276e1d56309ccfdfafdea1"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 478210,
+          "sha256": "abe8d919ff99cc51e23297fe35a60a6bf5fe3b12701e5119975c3e8fe69bb62a"
+        },
+        {
+          "path": "THIRD-PARTY-NOTICES.txt",
+          "size": 3324,
+          "sha256": "a5628ae8767c4b262756d482afe7d18af97515a54431c6c6e9c571507626d7f2"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        }
+      ]
+    },
+    {
+      "app": "Taskbar",
+      "platform": "windows-x64",
+      "version": "0.3.45",
+      "dir": "Taskbar/0.3.45-x64",
+      "notes": "Snapping offers your other windows, windows fly into their icon, Discord calls in the Now Bar, instant file search and many fixes.",
+      "published": 1798393995,
+      "files": [
+        {
+          "path": "GalaxyShellGuard.exe",
+          "size": 391680,
+          "sha256": "1071be58e182cb50c8263b905225b8bd654565eb01b67588570d98f394fa2bac"
+        },
+        {
+          "path": "GalaxyTaskbar.exe",
+          "size": 15714304,
+          "sha256": "5bf69c0b625681cb2792e836ce05d932fea5eb3912b998d2da63bc87a7d3de41"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 68749,
+          "sha256": "a849b4f71f6dc9c1678f508ddb33c58ae577f69f3eb767fc729507d31510ad77"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 540221,
+          "sha256": "2c43f144ba7da97cbb771a536a79bb13c3f88f656b5ea935550c91803c12aa39"
+        },
+        {
+          "path": "THIRD-PARTY-NOTICES.txt",
+          "size": 3324,
+          "sha256": "a5628ae8767c4b262756d482afe7d18af97515a54431c6c6e9c571507626d7f2"
+        },
+        {
+          "path": "identity/AppxManifest.xml",
+          "size": 2244,
+          "sha256": "9e1f6218888c13fefc161f7bc8c4cf1eacb08ce6a76485de44bfaffb04495861"
+        },
+        {
+          "path": "identity/Assets/Square150x150Logo.png",
+          "size": 11225,
+          "sha256": "f066c1b8d15b49fdea1c70020e3842210de22cf7ef96542d9bdefba65d85ad10"
+        },
+        {
+          "path": "identity/Assets/Square44x44Logo.png",
+          "size": 7082,
+          "sha256": "99b0d3284955841c92358a4c4a01daf3f6da9373111300d96fcbcc997758ba8f"
+        },
+        {
+          "path": "identity/Assets/StoreLogo.png",
+          "size": 7404,
+          "sha256": "7ec1fdead99f6e42bc09029a45dc27dd3e663d8ddc2ae2d8a8b357fbb0757278"
+        },
+        {
+          "path": "identity/install-identity.ps1",
+          "size": 1693,
+          "sha256": "a185fe1c970fd2b1146c2ba9d7ecd0542654a004cfa779fdb8bd5e2334b9c831"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        }
+      ]
+    },
+    {
+      "app": "Tasks",
+      "platform": "windows-x64",
+      "version": "0.4.4",
+      "dir": "Tasks/0.4.4-x64",
+      "notes": "Knows the newest apps.",
+      "published": 1798393995,
+      "files": [
+        {
+          "path": "GalaxyTasks.exe",
+          "size": 6077440,
+          "sha256": "5f33c7fc654d3a546a4581f40f74146ffdc02fe3401911d1cbce4c9974959912"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 5167,
+          "sha256": "b812fa8605428cbb5c9d654e8790c8f7cc75763cc68f48cefd1ab6fa8df9ce0c"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 338208,
+          "sha256": "1d194f0d7c3a778cc4a2a57090e62935f40eeaf1ff3db202602063894ae54271"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        }
+      ]
+    },
+    {
+      "app": "Trade",
+      "platform": "windows-x64",
+      "version": "0.4.1",
+      "dir": "Trade/0.4.1-x64",
+      "notes": "New app: paper trading with real prices and play money. It never places real orders.",
+      "published": 1798393995,
+      "files": [
+        {
+          "path": "GalaxyTrade.exe",
+          "size": 6099968,
+          "sha256": "9f523be01ac3f057780a36a8b0a8119e95bf14884e00eb888c1b19219286d9a0"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 5807,
+          "sha256": "880564f36e949b2c0886670fb2676c3de0e66beff6a84480e3dc48fd55c48e81"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 350546,
+          "sha256": "cc2b2ca5fe23d6af1e9d621c24934320861a6fa83e6a7cf2266e55d1fd46d87f"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        }
+      ]
+    },
+    {
+      "app": "Update",
+      "platform": "windows-x64",
+      "version": "1.4.3",
+      "dir": "Update/1.4.3-x64",
+      "notes": "Knows Cosmos Trade and the new parts of Cosmos AI.",
+      "published": 1798393995,
+      "files": [
+        {
+          "path": "GalaxyUpdate.com",
+          "size": 391680,
+          "sha256": "98b8c379af15bf4e4f67777f4abca273fad2811e6432d8cda4e32c24fecaa9b3"
+        },
+        {
+          "path": "GalaxyUpdate.exe",
+          "size": 6015488,
+          "sha256": "010125b014171272a72804a86af928e5e2f617d843a2739ffb9b1ae074b34d24"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 11563,
+          "sha256": "18f3d30f2b8ffef5284cbf075af1a54aa20a787d5faa68dd82181d3a6b5dcff4"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 338208,
+          "sha256": "1d194f0d7c3a778cc4a2a57090e62935f40eeaf1ff3db202602063894ae54271"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        }
+      ]
+    },
+    {
+      "app": "Video",
+      "platform": "windows-x64",
+      "version": "1.7.0",
+      "dir": "Video/1.7.0-x64",
+      "notes": "Asks before closing during an export and finds moved files again.",
+      "published": 1798393995,
+      "files": [
+        {
+          "path": "GalaxyVideo.exe",
+          "size": 8761856,
+          "sha256": "3682ef9eee507067b7459a9a32b22e6abddbede7b4546aebe1c76f10570932c1"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 18982,
+          "sha256": "695f0b11b0828fa2dcd592f4f37a252f9b14a29481022f938982af1451714f4a"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 388280,
+          "sha256": "b0908b11de9d325005ff4fc8a3aa6a73eef1d54a516247af296025b3b12e78d8"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        }
+      ]
+    },
+    {
+      "app": "Write",
+      "platform": "windows-x64",
+      "version": "0.1.3",
+      "dir": "Write/0.1.3-x64",
+      "notes": "The window comes back by itself after a graphics driver update. Opens faster from the second start on. No crash when it starts right after Windows.",
+      "published": 1798126463,
+      "files": [
+        {
+          "path": "GalaxyWrite.exe",
+          "size": 16320512,
+          "sha256": "38b1c740ddace5fe73216a80a2b299b87a86ea12651087fbb4b03fea25b2fd41"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 4350,
+          "sha256": "1df1ed9153b6f4bc7619b611467ef413f681a7f5b1595da82089440d85930524"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 891119,
+          "sha256": "5647c16ce7fc8a71ba94a81de17fd82b22ab649a8ce6814206721e1130c72d43"
+        },
+        {
+          "path": "german/de.aff",
+          "size": 19199,
+          "sha256": "57fdd1b16aac2131003c91e0cf2a488becb970382a402a9ce089307301cb3ef0"
+        },
+        {
+          "path": "german/de.dic",
+          "size": 1118194,
+          "sha256": "b5c781a0cf6f285fb6b9b8ab02fbea104b987104a1efdda8a835837e89e3ec77"
+        },
+        {
+          "path": "german/de_rules.bin",
+          "size": 7346674,
+          "sha256": "ac10e41b422f6e6fc41d1223b1a9b5f67f1e3e2d7606c605705c07f65de5a88b"
+        },
+        {
+          "path": "german/de_tokenizer.bin",
+          "size": 5252213,
+          "sha256": "2fd86a4c7e48ce07fe1e08c262ef299430e6544558052a7b92ca127dd8cf3b58"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 178176,
+          "sha256": "5ae61366d91c00382d6062f50c341f727fb7ca910fd1c72c3cc1d8423db15fb5"
+        },
+        {
+          "path": "licences/GPL-2.0.txt",
+          "size": 18092,
+          "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"
+        },
+        {
+          "path": "licences/GPL-3.0.txt",
+          "size": 35149,
+          "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
+        },
+        {
+          "path": "licences/LGPL-2.1.txt",
+          "size": 26530,
+          "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551"
+        },
+        {
+          "path": "licences/LICENSE-german-dictionary.txt",
+          "size": 760,
+          "sha256": "03abf202c6e207d41f054083cafccbb174a30f6b330ea8dba3aeef0a279cb83e"
+        },
+        {
+          "path": "licences/README.txt",
+          "size": 1334,
+          "sha256": "7de45754bd29b8b23837590a49bdc8b4f525eb364da71b6b84f1d3eaed398f8d"
+        },
+        {
+          "path": "licences/harper-Apache-2.0.txt",
+          "size": 11345,
+          "sha256": "fbc8f1bffe04ab962340fabb1324d57d8b875070f67759d606516144ee53ac19"
+        },
+        {
+          "path": "licences/nlprule-MIT.txt",
+          "size": 1023,
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+        },
+        {
+          "path": "licences/spellbook-MPL-2.0.txt",
+          "size": 16726,
+          "sha256": "fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85"
+        }
+      ]
+    }
+  ]
+}

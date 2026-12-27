@@ -1,30 +1,50 @@
 {
   "format": 1,
   "channel": "stable",
-  "updated": 1798171674,
+  "updated": 1798393964,
   "releases": [
     {
       "app": "Chat",
       "platform": "windows-arm64",
-      "version": "0.4.3",
-      "dir": "Chat/0.4.3",
-      "notes": "Opening Cosmos AI right after closing it works.",
-      "published": 1798126439,
+      "version": "0.16.0",
+      "dir": "Chat/0.16.0",
+      "notes": "The local AI can use the PC for you, write code and small programs, see and create pictures and use your graphics card. New: projects, folders and search in all chats.",
+      "published": 1798393963,
       "files": [
         {
           "path": "GalaxyAI.exe",
-          "size": 605184,
-          "sha256": "40b7b92ebbb7a6b3657bcfd1ad2135781964acac23833f6be304b9393c049d8a"
+          "size": 989184,
+          "sha256": "c449b971d9b8d0a5f92bb74951e47a54dd5050c609c4e4d02390f342a3c21c0c"
+        },
+        {
+          "path": "GalaxyAIEngine-i8mm.dll",
+          "size": 7162368,
+          "sha256": "7616c049161f2e0bf4d569c64a566e2d6cfc8c0045206ea9aaf7d77fd5c118e5"
+        },
+        {
+          "path": "GalaxyAIEngine.exe",
+          "size": 7151616,
+          "sha256": "ea8c7a6bbe19001f9c6d0eb0b58a482e08d7f64c8212f12b4d1e7253b5bf2af4"
+        },
+        {
+          "path": "GalaxyAIEngineDraw.exe",
+          "size": 25946112,
+          "sha256": "6aa82c495e298869a19db5f61858b5a2659eaf10a8d0ee53638bb7dd75c0fd45"
+        },
+        {
+          "path": "GalaxyAIEngineNPU.exe",
+          "size": 894976,
+          "sha256": "643d14311a15d3416a91baae905336b52ff7cb639eb208a6c87b46acb978f19a"
         },
         {
           "path": "GalaxyChat.exe",
-          "size": 1071104,
-          "sha256": "7662f2e9992f0d463c7629a230f378448adee1063f05ed907dcf940bae0b91c2"
+          "size": 2483712,
+          "sha256": "e8433c69b5df7bdc87060b5f80654629985b9a8133052b129535246d811cd54c"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 14944,
-          "sha256": "66bda8550bb504843ba27a6e8cac82a8da6f7e3dcd43d73d4522c5530374e8d8"
+          "size": 39982,
+          "sha256": "b1f76bb7fae43686787b9821beb56f4831b2ce10e32b59c068d1e28d87eacc25"
         },
         {
           "path": "LICENSE.txt",
@@ -33,18 +53,93 @@
         },
         {
           "path": "LICENSES.txt",
-          "size": 3281,
-          "sha256": "d1c245f79b83c90dae3ef15d58156b4fb92aea20d8bb9a86d0dafce9b77b4188"
+          "size": 17664,
+          "sha256": "2873c5ba00a611e490777f9e09c7e8ef5bf2d737ef090270a51c23fb4d82fb60"
         },
         {
           "path": "THIRD-PARTY-LICENSES.txt",
-          "size": 146896,
-          "sha256": "181b2568164e3dcf4b4c0e623317d39a6a5a00ff8e442276bdbe5f66e9a1304f"
+          "size": 253747,
+          "sha256": "1c1b865f13e6abab45a048d3bd80d37843ba11a29b66aacd9bfbadad9d453f33"
         },
         {
           "path": "WebView2Loader.dll",
           "size": 146536,
           "sha256": "a0de1844933a10c898f833771a85f0ab9a0e3c745d4715f63d2d9730f9416025"
+        },
+        {
+          "path": "csharp/Microsoft.CodeAnalysis.CSharp.dll",
+          "size": 7582544,
+          "sha256": "2d24ab303273032d486e977130e9c7a7e9d8ce14bc8adb1b1e08e82bdb7f8f27"
+        },
+        {
+          "path": "csharp/Microsoft.CodeAnalysis.dll",
+          "size": 5086544,
+          "sha256": "624461bb77f9731d9814dd68595a75ecbc72516c550186ca0e483112e0b5e006"
+        },
+        {
+          "path": "csharp/Support.cs",
+          "size": 7132,
+          "sha256": "3b6d3910bc049bd47e6133693bc064c205197b01661d3030c9fccb4bec73ba85"
+        },
+        {
+          "path": "csharp/System.Buffers.dll",
+          "size": 23816,
+          "sha256": "2d78d770c9cb997199154ae8c018b9f1d1efbc86729f7264dde6dbad2a12cac3"
+        },
+        {
+          "path": "csharp/System.Collections.Immutable.dll",
+          "size": 252712,
+          "sha256": "dc9713cf707d99589f557309c51acd3ea6cf478dc615e9655041930a82fd1e4e"
+        },
+        {
+          "path": "csharp/System.Memory.dll",
+          "size": 145200,
+          "sha256": "d5e8e4866f9cfa66f7765660f84b210198893e55335487afe5ebda342c0e913d"
+        },
+        {
+          "path": "csharp/System.Numerics.Vectors.dll",
+          "size": 110344,
+          "sha256": "20c2fa81b8c70d651099d762954f285fd4f942e63b2d7217c145dab8d4b2f4c9"
+        },
+        {
+          "path": "csharp/System.Reflection.Metadata.dll",
+          "size": 514896,
+          "sha256": "5d0312f4b666c8a922e960caac7d2f8cef97082844076b90667ef4305d9ca005"
+        },
+        {
+          "path": "csharp/System.Runtime.CompilerServices.Unsafe.dll",
+          "size": 19256,
+          "sha256": "08cbd7278b66f1e68425a82d4b97181a4130d93e3dd91831407aba7212ccdacf"
+        },
+        {
+          "path": "csharp/System.Text.Encoding.CodePages.dll",
+          "size": 766224,
+          "sha256": "b77ee852824a6e8098fbade000beb42ce9df32fa4189a00d5e7f472f6c6a5030"
+        },
+        {
+          "path": "csharp/System.Threading.Tasks.Extensions.dll",
+          "size": 27960,
+          "sha256": "af4e13ef418fd89b432de20cd1dfb7fa10a7179c8dd049c9856316e50c5949ca"
+        },
+        {
+          "path": "csharp/ThirdPartyNotices.rtf",
+          "size": 2183,
+          "sha256": "ef4678850e7e3aaf9297f07e5c4060d477854e545ccf8e2ef8452d65a7b2efaf"
+        },
+        {
+          "path": "csharp/app.manifest",
+          "size": 1226,
+          "sha256": "a2f4a0448758691bc2a25534f9b07fe13344c6e75c9395771d83556dab59cd69"
+        },
+        {
+          "path": "csharp/csc.exe",
+          "size": 69440,
+          "sha256": "31708c0795e585ecae0a979cd4a5d7d5181829980a6ea24c5944fff9934b1dab"
+        },
+        {
+          "path": "csharp/csc.exe.config",
+          "size": 6367,
+          "sha256": "5c600678a1b3c77a9246c8495d40181ef17a936170c9d8b24a4b51e7905484dd"
         },
         {
           "path": "libunwind.dll",
@@ -56,20 +151,20 @@
     {
       "app": "Desktop",
       "platform": "windows-arm64",
-      "version": "0.4.1",
-      "dir": "Desktop/0.4.1",
-      "notes": "The menu and widgets come back by themselves after a graphics driver update. Renaming a file such as .gitignore selects its whole name.",
-      "published": 1798126439,
+      "version": "0.4.3",
+      "dir": "Desktop/0.4.3",
+      "notes": "A button for the next photo, and it asks before deleting for good.",
+      "published": 1798393963,
       "files": [
         {
           "path": "GalaxyDesktop.exe",
-          "size": 4268544,
-          "sha256": "ca095f07556545824ac6b28ee178d7a15491520da25b0a59a60146eab3d44481"
+          "size": 4268032,
+          "sha256": "98b786223cf01347cf532a8bdcb249604195252be2c1de37c3dd346d3f542121"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 12709,
-          "sha256": "bfc8a068d16f2a9b4d37d4ab7f618c8fd1596d1c6254f87d7ef8234d6d8cacd3"
+          "size": 13070,
+          "sha256": "7bec160e33db4e786989f33b998764c6a92762fcc9a1af095ce0448c0884c641"
         },
         {
           "path": "LICENSE.txt",
@@ -131,20 +226,20 @@
     {
       "app": "Files",
       "platform": "windows-arm64",
-      "version": "0.6.1",
-      "dir": "Files/0.6.1",
-      "notes": "The window comes back by itself after a graphics driver update.",
-      "published": 1798126439,
+      "version": "0.8.0",
+      "dir": "Files/0.8.0",
+      "notes": "Finds identical copies and the biggest files, and compares checksums.",
+      "published": 1798393963,
       "files": [
         {
           "path": "GalaxyFiles.exe",
-          "size": 7464960,
-          "sha256": "13b3e81fdd1e8f96fafa30a5fd83cc40a4e945de3a8aa583b2414d567738afbe"
+          "size": 7685632,
+          "sha256": "d32b99607c06f173ff283c2cd12cf99987bdc88af800489e41c696786e9fd6f3"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 21692,
-          "sha256": "41275cf8b475fd59a443bd54c39b04c1e1fc1e270caee6061948a4197b8211ab"
+          "size": 26058,
+          "sha256": "2559d7f50f0d5ae90b5e3b630559f728edd745c27aaefc707b6e526fe2a20535"
         },
         {
           "path": "LICENSE.txt",
@@ -171,20 +266,20 @@
     {
       "app": "Gallery",
       "platform": "windows-arm64",
-      "version": "0.3.2",
-      "dir": "Gallery/0.3.2",
-      "notes": "The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
-      "published": 1798126439,
+      "version": "0.5.0",
+      "dir": "Gallery/0.5.0",
+      "notes": "Finds identical copies, and can show RAW and JPEG as one photo.",
+      "published": 1798393963,
       "files": [
         {
           "path": "GalaxyGallery.exe",
-          "size": 5237760,
-          "sha256": "5204d23f2275e80a534fee17598651c2437ee454a06141f588ac12eae6313b61"
+          "size": 5414400,
+          "sha256": "4f9919414f40885a4d743086b8b248df48b8d3cb059a2af6814e672b3de330e6"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 12703,
-          "sha256": "145491d112cafd3d3f256ed355a2de41f9b4a4620a916b5515f0b38499ae6d4c"
+          "size": 16272,
+          "sha256": "e3c7a2a303193fb8c5854c07647b002c3427026315cf07978c6a08e2f23ef292"
         },
         {
           "path": "LICENSE.txt",
@@ -206,20 +301,25 @@
     {
       "app": "Index",
       "platform": "windows-arm64",
-      "version": "0.6.0",
-      "dir": "Index/0.6.0",
-      "notes": "",
-      "published": 1798055051,
+      "version": "0.7.0",
+      "dir": "Index/0.7.0",
+      "notes": "Whole words come first, and it waits while something is full screen.",
+      "published": 1798393963,
       "files": [
         {
+          "path": "GalaxyFind.exe",
+          "size": 493056,
+          "sha256": "d7fb759e8ac5842dcbaaf3e5cb4d427c76ad93ef43bdc1819af7070c4ea49c81"
+        },
+        {
           "path": "GalaxyIndex.exe",
-          "size": 8987136,
-          "sha256": "cd4f70f4005279d80049178c137d87e195b360cb65a84a781e8d98066ec33c7d"
+          "size": 8990208,
+          "sha256": "a2e78c8de592ead97a95c4a30e53e4596a6ed252c8045ecc60919a6be66dc01d"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 17535,
-          "sha256": "c5fb144592652b09b3adb6a935e7ae1330257d1492e8efe9fa1954bd0336fee4"
+          "size": 18333,
+          "sha256": "2ea4540f19175d6a97a884fed99b90c729a18579414ddec6832a05f398473168"
         },
         {
           "path": "LICENSE.txt",
@@ -241,20 +341,20 @@
     {
       "app": "Lounge",
       "platform": "windows-arm64",
-      "version": "0.1.3",
-      "dir": "Lounge/0.1.3",
-      "notes": "Running calls no longer end when a page stops answering for a moment. Missing notifications and a missing tray icon are fixed. Opening Lounge right after closing it works.",
-      "published": 1798126439,
+      "version": "0.1.6",
+      "dir": "Lounge/0.1.6",
+      "notes": "Discord calls show in the Now Bar with mute, deafen and hang up.",
+      "published": 1798393963,
       "files": [
         {
           "path": "GalaxyLounge.exe",
-          "size": 1021952,
-          "sha256": "7ee2647ec8444078ebb051e6581d17037d1012bab2d6e481a51b679e019d6bad"
+          "size": 1062912,
+          "sha256": "72e8cabf7e591f8821cb2d697230c9216d82a4f7bd17ad5ca6884d8fb44957d5"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 5451,
-          "sha256": "242a3d0557b2ca062ee37f271e14cf751b03d4fac6fbefb05ab98ef3b591c3db"
+          "size": 7645,
+          "sha256": "8c2ea2ef024952f520c3e3d7b2a0e853089788851c4bd08d57e8bd610d0d4046"
         },
         {
           "path": "LICENSE.txt",
@@ -281,20 +381,20 @@
     {
       "app": "Mail",
       "platform": "windows-arm64",
-      "version": "0.2.6",
-      "dir": "Mail/0.2.6",
-      "notes": "The window comes back by itself after a graphics driver update. Attaching files shows folder lists correctly and no longer downloads online-only files for a preview. Opens faster from the second start on.",
-      "published": 1798126439,
+      "version": "0.2.7",
+      "dir": "Mail/0.2.7",
+      "notes": "Delete with the Unread filter no longer takes read mails too. Keeps a draft when you sign out.",
+      "published": 1798393963,
       "files": [
         {
           "path": "GalaxyMail.exe",
-          "size": 8770560,
-          "sha256": "bf3e8a0f1f986ebe9ad8edb2104a6810ffa5b84ccf9dbea95c2ceecbd74da537"
+          "size": 8770048,
+          "sha256": "6d51625d41cc7ce5937d19a83e18f72b15dfd2eed2e0202c8ec88e6119725027"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 12317,
-          "sha256": "7087584ee6dc12b9161b7e7bb513a223f50ec3f49ed8b23accf03b38d89f1239"
+          "size": 13116,
+          "sha256": "fbeb340bf656b828cd15a5a1cff522b14a4781c454083efcb3a43f8375e98a20"
         },
         {
           "path": "LICENSE.txt",
@@ -316,20 +416,20 @@
     {
       "app": "Messenger",
       "platform": "windows-arm64",
-      "version": "0.1.8",
-      "dir": "Messenger/0.1.8",
-      "notes": "Small clean-ups inside; it looks and works as before.",
-      "published": 1798126439,
+      "version": "0.1.11",
+      "dir": "Messenger/0.1.11",
+      "notes": "Incoming calls have their own notification, and sounds work right after Windows starts.",
+      "published": 1798393963,
       "files": [
         {
           "path": "GalaxyMessenger.exe",
-          "size": 996864,
-          "sha256": "da1e10d2fdb1cd9dcc742a67e69677fa8621d9b78d91b626777048f1069f34ba"
+          "size": 1004032,
+          "sha256": "5243ef10e2125fad6a9e800c304516895d6b27fe400656cebb8695aee0b4183e"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 7918,
-          "sha256": "889ebe4d8d1220a2ae161653af01d722c1170f94a8be520aca5ba9c692a2413e"
+          "size": 8785,
+          "sha256": "8f85a98edcc1f743de356b24a90d9f865a57d6b7eab7e439e22472acbfd6edff"
         },
         {
           "path": "LICENSE.txt",
@@ -356,20 +456,20 @@
     {
       "app": "Motion",
       "platform": "windows-arm64",
-      "version": "0.3.1",
-      "dir": "Motion/0.3.1",
-      "notes": "Videos with a changing frame rate play correctly. Transitions downloaded in Cosmos Studio appear again. The window comes back by itself after a graphics driver update.",
-      "published": 1798126439,
+      "version": "0.5.0",
+      "dir": "Motion/0.5.0",
+      "notes": "Sound files as layers, sound in playback and in the exported video.",
+      "published": 1798393963,
       "files": [
         {
           "path": "GalaxyMotion.exe",
-          "size": 8314880,
-          "sha256": "8389a432c835abb55eaabe5b6a5482156b192f49b3b978233a9e1af66d321166"
+          "size": 8423424,
+          "sha256": "a40e90dea8c9de4dcd514aaf1891c2a20493831a5d7ea1aec6d7db46ddcc6990"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 16955,
-          "sha256": "c5506a8909c270ee42432a3c21783016332a48ae696c356edf63250ed82dc974"
+          "size": 18376,
+          "sha256": "c82cb889e93dcbb5fd6ce16fa6776fec4a2f78f8f6f0b8a6699ca67c289fb9c5"
         },
         {
           "path": "LICENSE.txt",
@@ -378,8 +478,8 @@
         },
         {
           "path": "THIRD-PARTY-LICENSES.txt",
-          "size": 374504,
-          "sha256": "3926d133439e741b8484b571f6ea2e9a59a720379289b6b298369b38477cdb5c"
+          "size": 386842,
+          "sha256": "263b391393b72ea2a2a16e16acdfd1aa88802387f4abf48e8048c47ba5e3fce7"
         },
         {
           "path": "libunwind.dll",
@@ -391,20 +491,20 @@
     {
       "app": "Music",
       "platform": "windows-arm64",
-      "version": "0.1.4",
-      "dir": "Music/0.1.4",
-      "notes": "The tray icon no longer goes missing. The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
-      "published": 1798126440,
+      "version": "0.2.0",
+      "dir": "Music/0.2.0",
+      "notes": "The music no longer stops when Spotify's player loses its connection. Sleep timer, and the queue stays.",
+      "published": 1798393963,
       "files": [
         {
           "path": "GalaxyMusic.exe",
-          "size": 4728320,
-          "sha256": "ac07e9efe6f5a8855b2ceb4a95ce4f0b974a7a07dee9c353c1d58e3110ea6e7a"
+          "size": 4779008,
+          "sha256": "2d975b1f46016ccfcd32678e1d508433056f7e28c4503465c2b29e18f7d42d9b"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 3618,
-          "sha256": "1372e1249b0ef03514ccbab5e47eda18356fbd4409ac2699af6827d8060b8e46"
+          "size": 5428,
+          "sha256": "64a0dacc78dc335cb0880cc43c4b178bc0367f98ebec9b069321f5695c3d32dc"
         },
         {
           "path": "LICENSE.txt",
@@ -431,20 +531,20 @@
     {
       "app": "Notes",
       "platform": "windows-arm64",
-      "version": "0.1.0",
-      "dir": "Notes/0.1.0",
-      "notes": "New app: write and draw on the same page, like Word and Samsung Notes in one. Opens and saves Word files.",
-      "published": 1798171674,
+      "version": "0.4.0",
+      "dir": "Notes/0.4.0",
+      "notes": "Rename folders, duplicate and sort notes. Keeps unsaved changes when you sign out. Favourites work.",
+      "published": 1798393963,
       "files": [
         {
           "path": "GalaxyNotes.exe",
-          "size": 12423168,
-          "sha256": "9d1f76ea96aec3bcd320d4b3f541cbf51e99409f52006c7b90bcbe958d1de727"
+          "size": 12708352,
+          "sha256": "4a67d449243c6cab33de149bbe2164a4234bf04fcb41782ad1089d653d8fe606"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 2984,
-          "sha256": "4b6ccda862272ce29780ded5bcaa61d7994c81142a4a2fbb02fc5817aaaf63ce"
+          "size": 4954,
+          "sha256": "d488a63574801db735657fc4e7178e7393425ac9e429f391e366f44c237d666a"
         },
         {
           "path": "LICENSE.txt",
@@ -466,20 +566,20 @@
     {
       "app": "Photo",
       "platform": "windows-arm64",
-      "version": "0.3.1",
-      "dir": "Photo/0.3.1",
-      "notes": "The window comes back by itself after a graphics driver update.",
-      "published": 1798126440,
+      "version": "0.4.3",
+      "dir": "Photo/0.4.3",
+      "notes": "Asks before closing during an export.",
+      "published": 1798393963,
       "files": [
         {
           "path": "GalaxyPhoto.exe",
-          "size": 6557184,
-          "sha256": "343bd322b1776a9f7c603a527d6a424def6bf226fd1248f2c430ea31c94e1b93"
+          "size": 6701056,
+          "sha256": "35d3bd5a61689ae9ab5f0c8d51e7d101a57b129d9165937695473c33b3af73e8"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 18088,
-          "sha256": "cebb2f1507d78dfcf1ebef35dd2cd2aca0592c05076d87c36e1d20af9c1fb1d3"
+          "size": 19232,
+          "sha256": "9ff7aceab90f641594baf984468d6032b026dca0f80154ef8c5ae19c3e214e69"
         },
         {
           "path": "LICENSE.txt",
@@ -501,20 +601,20 @@
     {
       "app": "Play",
       "platform": "windows-arm64",
-      "version": "0.2.8",
-      "dir": "Play/0.2.8",
-      "notes": "The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
-      "published": 1798126440,
+      "version": "0.3.0",
+      "dir": "Play/0.3.0",
+      "notes": "Types copied text into the other PC (Ctrl+Alt+Shift+V), a sharp 1440p preset and more frame rates.",
+      "published": 1798393963,
       "files": [
         {
           "path": "GalaxyPlay.exe",
-          "size": 6375424,
-          "sha256": "08d7ecc754ecc43570dcf60314f8102edc3a53ac27f8826cb8a209baf91ff432"
+          "size": 6373376,
+          "sha256": "7d8038a799aca13da683359ed7298b52ce8c6cff50c6a469ba2b7fd8d5342ea4"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 11771,
-          "sha256": "bff9fcdd5cef368dd5c60d058f23d3d66141f72d014ed5e76556def5fdcc6418"
+          "size": 12499,
+          "sha256": "9bfd93c8da2b9a81ce3ee0d84848450389618c9ff8fd2283809dda4728afc92c"
         },
         {
           "path": "LICENSE.txt",
@@ -546,20 +646,20 @@
     {
       "app": "Record",
       "platform": "windows-arm64",
-      "version": "0.4.2",
-      "dir": "Record/0.4.2",
-      "notes": "Remembers whether you last used the small recorder or the big window. The big window has a button back to the small one. Opens faster from the second start on.",
-      "published": 1798126440,
+      "version": "0.7.0",
+      "dir": "Record/0.7.0",
+      "notes": "A large studio window with scenes, sources and live streaming, and many fixes.",
+      "published": 1798393963,
       "files": [
         {
           "path": "GalaxyRecord.exe",
-          "size": 7229440,
-          "sha256": "250d1c6c5cf619a5139422425c3a3608e05bda0bea1a7898d9831f58ce70d878"
+          "size": 7610368,
+          "sha256": "0ddafa0a81456bbe2e51d040a4419c3ca7ea02cb72737409a91af738a39a5917"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 22250,
-          "sha256": "6c6b38bb9c3c9d17d2a46e95fab8a4bb7536d9ef564ed58ec6e5aea8ca2eebd4"
+          "size": 27594,
+          "sha256": "c803989b29f442ad9fcaec8c90e0f665b30269601b41c408a672195d083ad510"
         },
         {
           "path": "LICENSE.txt",
@@ -581,20 +681,20 @@
     {
       "app": "Select",
       "platform": "windows-arm64",
-      "version": "0.2.7",
-      "dir": "Select/0.2.7",
-      "notes": "Shift, Ctrl and Alt work inside its window. Opens faster, and no longer ends with an error when Windows gives it no picture of the screen.",
-      "published": 1798126440,
+      "version": "0.2.8",
+      "dir": "Select/0.2.8",
+      "notes": "Opens reliably with its key while another app is in use.",
+      "published": 1798393963,
       "files": [
         {
           "path": "GalaxySelect.exe",
-          "size": 3856896,
-          "sha256": "d06cc81d5c789ef805b4142aed11f9ac51f5e27e85314c5c01ba0a75a703e46d"
+          "size": 3860480,
+          "sha256": "55cc9f65efbf02d7a9b6c33cdfca54470eda3d20dadee27556708bfd80e7e2e9"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 8567,
-          "sha256": "4a3b0641423b5a204096bacd4e4b96f148a19defcb7b1d529c1e11fe218d08bd"
+          "size": 8716,
+          "sha256": "f9ae64b038254b2a0a267c81751c22d6005c5a46dca2394cbe425565338fa32a"
         },
         {
           "path": "LICENSE.txt",
@@ -616,20 +716,20 @@
     {
       "app": "Settings",
       "platform": "windows-arm64",
-      "version": "0.4.18",
-      "dir": "Settings/0.4.18",
-      "notes": "Knows the new app Cosmos Notes.",
-      "published": 1798171674,
+      "version": "0.4.19",
+      "dir": "Settings/0.4.19",
+      "notes": "Knows the newest apps.",
+      "published": 1798393963,
       "files": [
         {
           "path": "GalaxySettings.exe",
-          "size": 7011328,
-          "sha256": "c47d4a4b8e89585eabebf92998b617c4fccf94b2ff684a1427cf6383070c7c52"
+          "size": 7012864,
+          "sha256": "7410f03689ce5f592d922ee9d478be0f4309ef8ec217690969ca92d171e79c19"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 30834,
-          "sha256": "75a3ece806b2c97f230a30f8e0bdb72097fafb4bab7895e27ec495ec3c0fde11"
+          "size": 31025,
+          "sha256": "fce8319ce34319e731a847e80cfeb421b2831f68614a46c9282a339ad5e7bc5a"
         },
         {
           "path": "LICENSE.txt",
@@ -651,20 +751,20 @@
     {
       "app": "Share",
       "platform": "windows-arm64",
-      "version": "0.2.10",
-      "dir": "Share/0.2.10",
-      "notes": "The history can't get lost if the PC goes off while it is being shortened. The window comes back by itself after a graphics driver update. Opens faster from the second start on.",
-      "published": 1798126440,
+      "version": "0.2.11",
+      "dir": "Share/0.2.11",
+      "notes": "The shared clipboard skips what password managers mark as secret.",
+      "published": 1798393963,
       "files": [
         {
           "path": "GalaxyShare.exe",
-          "size": 6879232,
-          "sha256": "961ee9832197d2961b72efeef0e47eb945ae04496094d6d1d801cce61d1cb5ac"
+          "size": 6879744,
+          "sha256": "e5fbaf73f9b0fb6112454cc38c29cc8531d3fa81c41dd3f1a95b2d3c073a9c8d"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 13120,
-          "sha256": "97ad1e7e117afcb8e08969d59e99f27fb6c56ed04129cf6d6e0a58ae83bbe471"
+          "size": 13213,
+          "sha256": "8678d001d6fc3ec3289a62a36326f00b5ff4dbc7db276e1d56309ccfdfafdea1"
         },
         {
           "path": "LICENSE.txt",
@@ -691,10 +791,10 @@
     {
       "app": "Taskbar",
       "platform": "windows-arm64",
-      "version": "0.3.32",
-      "dir": "Taskbar/0.3.32",
-      "notes": "Knows the new app Cosmos Notes.",
-      "published": 1798171674,
+      "version": "0.3.45",
+      "dir": "Taskbar/0.3.45",
+      "notes": "Snapping offers your other windows, windows fly into their icon, Discord calls in the Now Bar, instant file search and many fixes.",
+      "published": 1798393963,
       "files": [
         {
           "path": "GalaxyShellGuard.exe",
@@ -703,13 +803,13 @@
         },
         {
           "path": "GalaxyTaskbar.exe",
-          "size": 13023744,
-          "sha256": "8bd0c5233796c9785bfc74379b252304e1f4f03a8282bbdd89689691d324577d"
+          "size": 13294080,
+          "sha256": "85898783fb6771d54e9c98279fe85f652fc02c1999479469e8490330042c1435"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 63096,
-          "sha256": "2d6c3e5ce1f273d788807dc17a1c66bf8a12646fb1dc21132cde708542182f2d"
+          "size": 68749,
+          "sha256": "a849b4f71f6dc9c1678f508ddb33c58ae577f69f3eb767fc729507d31510ad77"
         },
         {
           "path": "LICENSE.txt",
@@ -761,20 +861,20 @@
     {
       "app": "Tasks",
       "platform": "windows-arm64",
-      "version": "0.4.3",
-      "dir": "Tasks/0.4.3",
-      "notes": "Knows the new app Cosmos Notes.",
-      "published": 1798171674,
+      "version": "0.4.4",
+      "dir": "Tasks/0.4.4",
+      "notes": "Knows the newest apps.",
+      "published": 1798393964,
       "files": [
         {
           "path": "GalaxyTasks.exe",
-          "size": 4910592,
-          "sha256": "05e40a7887c29ea04460f0b780edecf1ffeb544fe7fe46b1dd76cb65d5674d36"
+          "size": 4911104,
+          "sha256": "01c82aaa44ae865f2f87840a6c99e918767001d26773d327ad3cfc1dddbb7b47"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 5066,
-          "sha256": "77e7dddee41a4062e84658bc0a40b4c8dc7247a7b7b23fdf0fd89dd97d7fdd4a"
+          "size": 5167,
+          "sha256": "b812fa8605428cbb5c9d654e8790c8f7cc75763cc68f48cefd1ab6fa8df9ce0c"
         },
         {
           "path": "LICENSE.txt",
@@ -794,27 +894,62 @@
       ]
     },
     {
+      "app": "Trade",
+      "platform": "windows-arm64",
+      "version": "0.4.1",
+      "dir": "Trade/0.4.1",
+      "notes": "New app: paper trading with real prices and play money. It never places real orders.",
+      "published": 1798393964,
+      "files": [
+        {
+          "path": "GalaxyTrade.exe",
+          "size": 4944896,
+          "sha256": "30ede2a0ebcb2287d10c35632ed4062437cdd88f9c0d12c16fa72d289369aadf"
+        },
+        {
+          "path": "HOW TO USE.md",
+          "size": 5807,
+          "sha256": "880564f36e949b2c0886670fb2676c3de0e66beff6a84480e3dc48fd55c48e81"
+        },
+        {
+          "path": "LICENSE.txt",
+          "size": 35129,
+          "sha256": "a67b992d96a3efcec5dfbf5e9ad49a909d5f6e9abd9c03fcac456acd6e571693"
+        },
+        {
+          "path": "THIRD-PARTY-LICENSES.txt",
+          "size": 350430,
+          "sha256": "14eaba131c99db3162be2fcb13582d61a4cb642504977346fa882e72886bbf2e"
+        },
+        {
+          "path": "libunwind.dll",
+          "size": 146432,
+          "sha256": "7dfdf7ea4d3a353303d821fb62bd69137e49b1f339eafeb6691b358bdd332419"
+        }
+      ]
+    },
+    {
       "app": "Update",
       "platform": "windows-arm64",
-      "version": "1.4.2",
-      "dir": "Update/1.4.2",
-      "notes": "Knows the new app Cosmos Notes, so you can install it from here.",
-      "published": 1798171674,
+      "version": "1.4.3",
+      "dir": "Update/1.4.3",
+      "notes": "Knows Cosmos Trade and the new parts of Cosmos AI.",
+      "published": 1798393964,
       "files": [
         {
           "path": "GalaxyUpdate.com",
           "size": 344064,
-          "sha256": "948aa992f5858f0c5f68b0332e2c6ff05bf018a636515e0b816757f5cbdeb4f4"
+          "sha256": "826aa7bfbc7af8d8659f264ba21115f0701dd15a5debbdf3da77b6a83a3b965b"
         },
         {
           "path": "GalaxyUpdate.exe",
-          "size": 4924928,
-          "sha256": "1a1a887770ac2fdbca0569eaf2d94f0b8ea1e7e225f152681fc45e075c978a37"
+          "size": 4934656,
+          "sha256": "e19e3f9588e6216e812cbf38e158decc3f9984460e384997cc7967cc18cbe02d"
         },
         {
           "path": "HOW TO USE.md",
           "size": 11563,
-          "sha256": "6a042273ff1ebccc220623c8e3bf7ff178bcdec96161911df5ba0273e135de4c"
+          "sha256": "18f3d30f2b8ffef5284cbf075af1a54aa20a787d5faa68dd82181d3a6b5dcff4"
         },
         {
           "path": "LICENSE.txt",
@@ -836,20 +971,20 @@
     {
       "app": "Video",
       "platform": "windows-arm64",
-      "version": "1.6.2",
-      "dir": "Video/1.6.2",
-      "notes": "A transition that was only half saved is made again. Show in Explorer works for folders with spaces. The window comes back by itself after a graphics driver update.",
-      "published": 1798126440,
+      "version": "1.7.0",
+      "dir": "Video/1.7.0",
+      "notes": "Asks before closing during an export and finds moved files again.",
+      "published": 1798393964,
       "files": [
         {
           "path": "GalaxyVideo.exe",
-          "size": 7221248,
-          "sha256": "1de27c75e11a02b8eb35cb8368f63563692cb6f2565a96f8578a6cc35a0befa8"
+          "size": 7236608,
+          "sha256": "61217e8ae3b0df632432a1288bd39957d14bc424f65d163a88ee13f252e175b2"
         },
         {
           "path": "HOW TO USE.md",
-          "size": 18083,
-          "sha256": "e05c96c2e23e1b154dba216be1eefaf51ea68a110ac74478c848f86bb3741738"
+          "size": 18982,
+          "sha256": "695f0b11b0828fa2dcd592f4f37a252f9b14a29481022f938982af1451714f4a"
         },
         {
           "path": "LICENSE.txt",

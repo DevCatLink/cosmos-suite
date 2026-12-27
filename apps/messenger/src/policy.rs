@@ -29,8 +29,12 @@ pub fn allowed_in_window(url: &str) -> bool {
 
 /// A link that asked for a new window: only WhatsApp Web itself is loaded (in this window); everything
 /// else goes to the browser.
-pub fn new_window_in_app(url: &str) -> bool {
-    url_scheme(url) == "https" && url_host(url).as_deref() == Some(HOME_HOST)
+pub fn new_window_in_app(url: &str) -> bool { is_whatsapp_web(url) && !is_call_window(url) }
+
+/// The separate window WhatsApp Web opens for a running call ("Move to new window", or by itself when a
+/// video call is accepted). Loading it in our only window would replace the page and end the call.
+pub fn is_call_window(url: &str) -> bool {
+    is_whatsapp_web(url) && url.splitn(4, '/').nth(3).is_some_and(|path| path.starts_with("call/popout"))
 }
 
 /// Is `origin` (e.g. "https://web.whatsapp.com") WhatsApp Web? Used for the notification permission.
@@ -55,6 +59,10 @@ mod tests {
         assert!(!allowed_in_window("https://www.google.com/"));
         assert!(!allowed_in_window("mailto:a@b.de"));
         assert!(new_window_in_app("https://web.whatsapp.com/x"));
+        assert!(is_call_window("https://web.whatsapp.com/call/popout?x=1"));
+        assert!(!new_window_in_app("https://web.whatsapp.com/call/popout"));
+        assert!(!is_call_window("https://evil.com/call/popout"));
+        assert!(!is_call_window("https://web.whatsapp.com/"));
         assert!(!new_window_in_app("https://faq.whatsapp.com/x"));
         assert!(!new_window_in_app("blob:https://web.whatsapp.com/123"));
         assert!(is_whatsapp_web("https://web.whatsapp.com"));

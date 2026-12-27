@@ -31,7 +31,7 @@ const ROW_H: f32 = 64.0;
 const PAD: f32 = 16.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Act { CloseToTray, Autostart, Notifications, GalaxyLook, ZoomIn, ZoomOut, ZoomReset, CheckUpdates, RestartToUpdate, AskLogout, CancelLogout, Logout, Close }
+pub enum Act { CloseToTray, Autostart, Notifications, NotifSettings, GalaxyLook, ZoomIn, ZoomOut, ZoomReset, CheckUpdates, RestartToUpdate, AskLogout, CancelLogout, Logout, Close }
 
 #[derive(Clone, Default, PartialEq)]
 pub struct Model {
@@ -40,6 +40,8 @@ pub struct Model {
     pub notifications: bool,
     /// The WebView2 runtime hands notifications to us (else WebView2 shows its own).
     pub native_notifications: bool,
+    /// Discord never sent one: show the way to its own switch.
+    pub notif_setup: bool,
     pub galaxy_look: bool,
     /// The last try to switch the look worked.
     pub look_ok: bool,
@@ -54,8 +56,10 @@ pub struct Model {
     pub version: String,
 }
 
+fn card1_height(m: &Model) -> f32 { ROW_H * if m.notif_setup { 6.0 } else { 5.0 } + 8.0 }
+
 pub fn height(m: &Model) -> f32 {
-    PAD + 40.0 + 8.0 + (5.0 * ROW_H + 8.0) + 12.0 + (ROW_H + 8.0) + 12.0 + (ROW_H + 8.0 + if m.confirm_logout { 52.0 } else { 0.0 }) + 12.0 + 44.0 + PAD
+    PAD + 40.0 + 8.0 + card1_height(m) + 12.0 + (ROW_H + 8.0) + 12.0 + (ROW_H + 8.0 + if m.confirm_logout { 52.0 } else { 0.0 }) + 12.0 + 44.0 + PAD
 }
 
 struct Gfx {
@@ -127,7 +131,7 @@ pub fn open(owner: HWND, right: i32, top: i32, model: Model) {
         let _ = GetMonitorInfoW(MonitorFromPoint(POINT { x: right, y: top }, MONITOR_DEFAULTTONEAREST), &mut mi);
         let wa = mi.rcWork;
         // On a low screen with large scaling the sheet is drawn smaller, so that its last row stays in reach.
-        let full = height(&Model { confirm_logout: true, ..Default::default() });
+        let full = height(&Model { confirm_logout: true, notif_setup: model.notif_setup, ..Default::default() });
         let dpi = (GetDpiForWindow(owner).max(96) as f32).min((wa.bottom - wa.top) as f32 * 96.0 / full);
         let (pw, ph) = ((WIDTH * dpi / 96.0).round() as i32, (height(&model) * dpi / 96.0).round() as i32);
         let x = (right - pw).clamp(wa.left, (wa.right - pw).max(wa.left));
@@ -156,7 +160,7 @@ pub fn open(owner: HWND, right: i32, top: i32, model: Model) {
 pub fn update(model: Model) {
     with(|st| {
         if st.model == model { return; }
-        let grow = st.model.confirm_logout != model.confirm_logout;
+        let grow = height(&st.model) != height(&model);
         st.model = model;
         unsafe {
             if grow {
@@ -247,7 +251,7 @@ fn paint(st: &mut State) -> windows::core::Result<()> {
         };
 
         // card 1: behaviour
-        let card1 = R { x: PAD, y, w: inner, h: 5.0 * ROW_H + 8.0 };
+        let card1 = R { x: PAD, y, w: inner, h: card1_height(&m) };
         fill(&card1, p.card, 20.0);
         let mut ry = y + 4.0;
         row(&mut hits, ry, "Keep running in the tray", "Closing the window keeps calls and messages on", Some(Act::CloseToTray), p.text);
@@ -260,6 +264,11 @@ fn paint(st: &mut State) -> windows::core::Result<()> {
         row(&mut hits, ry, "Notifications", ndesc, Some(Act::Notifications), p.text);
         switch(ry, m.notifications);
         ry += ROW_H;
+        if m.notif_setup {
+            row(&mut hits, ry, "No messages popping up?", "Switch on Desktop Notifications in Discord", Some(Act::NotifSettings), p.text);
+            text("\u{E76C}", &g.icon, &R { x: w - PAD - 16.0 - 32.0, y: ry + (ROW_H - 32.0) / 2.0, w: 32.0, h: 32.0 }, p.muted);
+            ry += ROW_H;
+        }
         let ldesc = if m.look_ok { "Off: Discord's own look (page reloads)" } else { "Didn't work with this WebView2 version" };
         row(&mut hits, ry, "Cosmos look", ldesc, Some(Act::GalaxyLook), p.text);
         switch(ry, m.galaxy_look);

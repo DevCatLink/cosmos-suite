@@ -165,6 +165,7 @@ pub mod ic {
     pub const SHUFFLE: &str = "\u{E8B1}";
     pub const SPEAKER: &str = "\u{E7F5}";
     pub const TV: &str = "\u{E7F4}";
+    pub const TIMER: &str = "\u{E823}";
     pub const VOLUME: &str = "\u{E767}";
 }
 
@@ -365,6 +366,7 @@ pub fn draw(ui: &mut Ui, app: &mut App) {
         else { pages::draw(ui, app); }
     });
     bar::devices(ui.ctx(), app);
+    bar::sleep(ui.ctx(), app);
     menu::draw(ui.ctx(), app);
     menu::new_playlist(ui.ctx(), app);
     toast(ui.ctx(), app, if narrow { 156.0 } else { 108.0 });
@@ -458,6 +460,7 @@ fn keys(ctx: &egui::Context, app: &mut App) {
         if app.menu.is_some() { app.menu = None; }
         else if app.new_playlist.is_some() { app.new_playlist = None; }
         else if app.devices_open > 0 { app.devices_open = 0; }
+        else if app.sleep_open > 0 { app.sleep_open = 0; }
         else if app.now_open { app.now_open = false; }
         else if app.queue_open { app.queue_open = false; }
     }
@@ -465,6 +468,15 @@ fn keys(ctx: &egui::Context, app: &mut App) {
     if press(Modifiers::ALT, Key::ArrowLeft) { app.go_back(); }
     if press(Modifiers::COMMAND, Key::ArrowRight) { app.skip(true); }
     if press(Modifiers::COMMAND, Key::ArrowLeft) { app.skip(false); }
+    if press(Modifiers::COMMAND, Key::S) && app.connected() && app.now.allows("toggling_shuffle") { app.toggle_shuffle(); }
+    if press(Modifiers::COMMAND, Key::R) && app.connected() && app.now.allows("toggling_repeat_context") { app.cycle_repeat(); }
+    if press(Modifiers::COMMAND | Modifiers::SHIFT, Key::ArrowDown) { app.toggle_mute(); }
+    if press(Modifiers::COMMAND, Key::Comma) { app.go(Page::Settings); }
+    // Shift+arrows select text in a text field
+    if ctx.memory(|m| m.focused().is_none()) {
+        if press(Modifiers::SHIFT, Key::ArrowRight) { app.jump(10); }
+        if press(Modifiers::SHIFT, Key::ArrowLeft) { app.jump(-10); }
+    }
     if let Some(v) = app.volume() {
         if press(Modifiers::COMMAND, Key::ArrowUp) { app.set_volume((v + 5).min(100)); }
         if press(Modifiers::COMMAND, Key::ArrowDown) { app.set_volume(v.saturating_sub(5)); }

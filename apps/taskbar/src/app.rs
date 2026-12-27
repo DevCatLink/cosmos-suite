@@ -46,6 +46,8 @@ pub const WM_MEDIA: u32 = WM_APP + 11;
 /// Control Center worker finished (radios, brightness, Bluetooth devices).
 pub const WM_CONTROL: u32 = WM_APP + 13;
 /// The wallpaper brightness was measured (frosted glass tint).
+/// A window's flight out of its button has arrived; WPARAM 0: there was no picture to show.
+pub const WM_FLOWN: u32 = WM_APP + 47;
 pub const WM_GLASS: u32 = WM_APP + 34;
 /// The Spotify Web API worker has news (connected, liked state).
 pub const WM_SPOTIFY: u32 = WM_APP + 35;
@@ -94,6 +96,8 @@ const HK_WINX: i32 = 8;
 const HK_EMERGENCY: i32 = 9;
 /// Shell mode: Win+A opens the Control Center (Explorer's quick settings aren't there).
 const HK_WIN_A: i32 = 10;
+/// Print, for when the keyboard hook misses it.
+const HK_PRINT: i32 = 12;
 /// Shell mode: Win+Shift+S starts the Snipping Tool's screen clip (Explorer normally does).
 const HK_SNIP: i32 = 11;
 /// Win+1 … Win+9: 21…29
@@ -111,6 +115,14 @@ const T_WORKAREA: usize = 21;
 const T_FULL: usize = 22;
 /// The Alt+Tab switcher is open.
 const T_SWITCH: usize = 23;
+/// The file search was still making its list: ask again.
+const T_FILES: usize = 24;
+const T_HUSH: usize = 25;
+/// While a call rings: is it still in Windows' list?
+const T_CALL: usize = 26;
+const CALL_MAX_S: u64 = 60;
+/// The search's row that switches the file search on.
+const FIND_ON: &str = "find-on";
 
 pub struct Windows { pub bar: HWND, pub guard: HWND, pub peek: HWND, pub menu: HWND, pub launcher: HWND, pub banner: HWND, pub start: HWND, pub switcher: HWND, pub tray: Option<HWND> }
 
@@ -151,6 +163,13 @@ pub struct App {
     fullscreen: bool,
     /// Full-screen changes written to the log (only the first ones).
     full_logs: u32,
+    select_logs: u32,
+    min_logs: u32,
+    print_key: bool,
+    print_refused: bool,
+    fly_logs: u32,
+    /// The last one: window, minimized, when.
+    flown: Vec<(isize, bool, Instant)>,
     taskbar_created: u32,
     started: Instant,
     select_exe: Option<String>,
@@ -181,6 +200,9 @@ pub struct App {
     /// Cosmos Record (hosted): last known state, refreshed on WM_RECORD.
     rec: Option<crate::recordhost::RecordState>,
     index: IndexState,
+    /// Files by name for the search: their query's generation and what came.
+    files_gen: u64,
+    files: Result<crate::launcher::Files, crate::launcher::FindError>,
     hits: Vec<IndexHit>,
     link: crate::link::Link,
     winn: crate::winnotif::WinNotifs,
@@ -205,6 +227,8 @@ pub struct App {
     own_notifications: bool,
     /// The Windows notification the banner shows (a click opens it).
     banner_win: Option<u32>,
+    /// The banner is a ringing call in Messenger; since when.
+    call: Option<(crate::toast_logic::Call, Instant)>,
     tray_hwnd: Option<HWND>,
     tray_open: bool,
     /// How often "Explorer showed its taskbar" was logged in this run.
@@ -217,6 +241,7 @@ pub struct App {
     touch: bool,
     live: Vec<crate::nowbar::Activity>,
     win_media: crate::nowbar::MediaWatch,
+    now_visible: crate::nowbar::Visible,
     /// The lock-screen widget; None while it isn't in use.
     lockbar: Option<crate::lockbar::Publisher>,
     now_sel: usize,
@@ -464,17 +489,17 @@ impl App {
             dev, bar, peek, menu, settings: None, guard: w.guard, cfg, look, geo: Geo::default(),
             tasks: Tasks::default(), hooks, clock: Clock::now(), power: power::read(), net: Net::Offline, vol: None,
             bar_state: Default::default(), hover: None, peek_kind: None, switcher, thumbs: Vec::new(), menu_open: None,
-            slide: 1.0, slide_anim: None, fullscreen: false, full_logs: 0,
+            slide: 1.0, slide_anim: None, fullscreen: false, full_logs: 0, select_logs: 0, min_logs: 0, print_key: false, print_refused: false, fly_logs: 0, flown: Vec::new(),
             taskbar_created: unsafe { RegisterWindowMessageW(windows::core::w!("TaskbarCreated")) },
             started: Instant::now(),
             select_exe: crate::config::sibling_exe("GalaxySelect").map(|p| p.to_string_lossy().to_string()),
             perf: if Perf::enabled() { Perf::new(started) } else { None },
             launcher: Launcher::new(w.bar, WM_LAUNCHER),
-            launch, launcher_open: false, query: String::new(), focus_query: false, search_pill: false, search_cursor: (0, 0), recent_search: Default::default(), alt_space_conflict: false, query_gen: 0, search_sel: 0, updates: crate::updates::ready(), banner_restart: None, started_ok: false, rec: None, glass_state: None, host_glass: false, index: IndexState::Idle, hits: Vec::new(),
+            launch, launcher_open: false, query: String::new(), focus_query: false, search_pill: false, search_cursor: (0, 0), recent_search: Default::default(), alt_space_conflict: false, query_gen: 0, search_sel: 0, updates: crate::updates::ready(), banner_restart: None, started_ok: false, rec: None, glass_state: None, host_glass: false, index: IndexState::Idle, files_gen: 0, files: Ok(Default::default()), hits: Vec::new(),
             link: crate::link::Link::start(w.bar, WM_LINK),
             winn: crate::winnotif::WinNotifs::start(w.bar, WM_WINNOTIF),
             panel: None, panel_open: false, panel_opened: Instant::now(), panel_refocused: false, cc_height: 520.0, cc_grow: (0.0, 0.0, 0.0, Instant::now()), account_pic: None, panel_state: Default::default(), banner, banner_item: None, toast: None,
-            panel_hotkey: register_panel_hotkey(w.bar), own_notifications: false, banner_win: None,
+            panel_hotkey: register_panel_hotkey(w.bar), own_notifications: false, banner_win: None, call: None,
             tray_hwnd: w.tray, tray_open: false, tray_logs: 0, tray_place: (Rect::NOTHING, 0), osd: None, desktop_shown: Vec::new(),
             touch: unsafe { GetSystemMetrics(SM_MAXIMUMTOUCHES) } > 0,
             control: crate::control::Control::start(w.bar, WM_CONTROL), cc_state: Default::default(), panel_mode: PanelMode::Notifications,
@@ -485,7 +510,7 @@ impl App {
             settings_msg: unsafe { RegisterWindowMessageW(windows::core::w!("GalaxyStudio.SettingsChanged")) },
             spotify: crate::spotify::Spotify::start(w.bar, WM_SPOTIFY), spotify_title: String::new(), art_tex: Vec::new(), art_next: 1 << 60,
             now_morph: (Instant::now(), false), now_geom: (Rect::NOTHING, Rect::NOTHING, 0, 0),
-            live: Vec::new(), lockbar: None, win_media: crate::nowbar::watch_media(w.bar, WM_MEDIA), now_sel: 0, locked: false, screen_off: false, now_expand: Default::default(), now_h: 0.0, now_pick: None, now_playing: Vec::new(), now_replace: false, web_volume_at: Instant::now(), now_grow: (0.0, 0.0, Instant::now()), now_open: false, now_dismissed: Default::default(),
+            live: Vec::new(), lockbar: None, now_visible: crate::nowbar::Visible::new(), win_media: crate::nowbar::watch_media(w.bar, WM_MEDIA), now_sel: 0, locked: false, screen_off: false, now_expand: Default::default(), now_h: 0.0, now_pick: None, now_playing: Vec::new(), now_replace: false, web_volume_at: Instant::now(), now_grow: (0.0, 0.0, Instant::now()), now_open: false, now_dismissed: Default::default(),
         };
         steps.push(("parts", started.elapsed().as_millis()));
         app.on_live_changed();
@@ -525,6 +550,8 @@ impl App {
         app.register_control_hotkey();
         safety::remove_center_policy();
         app.apply_notifications();
+        crate::modules::log(&format!("taskbar: version {}", env!("CARGO_PKG_VERSION")));
+        crate::flight::heal();
         steps.push(("notifications", started.elapsed().as_millis()));
         app.configure_keys();
         steps.push(("keys", started.elapsed().as_millis()));
@@ -544,6 +571,7 @@ impl App {
     }
 
     fn configure_keys(&self) {
+        crate::keys::set_extra(self.cfg.select_key.filter(|_| self.select_available()));
         crate::keys::configure(self.bar.hwnd, self.cfg.rctrl_select && self.select_available(), self.cfg.print_select && self.select_available(), crate::keys::logging(), self.cfg.alt_space, self.cfg.galaxy_start, self.own_notifications && self.panel_hotkey != "Win+N", self.cfg.alt_tab);
     }
 
@@ -608,7 +636,7 @@ impl App {
         ui::set_tint_override(self.cfg.glass_tint.filter(|t| t.is_finite()));
         // the accent methods don't need Windows.UI.Composition, only the host backdrop does
         let comp_ok = self.host_glass || matches!(crate::glass::method(), crate::glass::Method::Accent | crate::glass::Method::BlurBehind);
-        let on = self.cfg.frosted && comp_ok && !crate::glass::broken() && crate::glass::transparency_on() && !crate::glass::battery_saver();
+        let on = self.cfg.frosted && comp_ok && !crate::glass::broken() && crate::glass::transparency_on() && !crate::glass::battery_saver() && !power::saving();
         let floating = self.cfg.shape == crate::config::Shape::Floating;
         let accent = match self.cfg.glass_bar.as_str() { "accent" => true, "backdrop" => false, _ => !floating };
         let a = (ui::tint_alpha(ui::Level::Bar) * 255.0) as u8;
@@ -785,7 +813,7 @@ impl App {
             let view = crate::secondary::View { items: &b.items, icons: &icons, active: self.tasks.active, clock: &self.clock, centered: self.cfg.align == crate::config::Align::Center };
             let items = b.items.clone();
             let mon = b.mon;
-            b.surf.frame(&self.dev, &self.icons.textures, |ui| crate::secondary::draw(ui, &view, &mut acts));
+            b.surf.frame(&self.dev, &self.icons.textures, |ui| crate::secondary::draw(ui, &view, &mut b.places, &mut acts));
             for a in acts {
                 use crate::secondary::Act;
                 // popups from this bar open on its monitor
@@ -809,7 +837,7 @@ impl App {
             0 => self.launch_group(key),
             1 => {
                 let h = HWND(hwnds[0] as _);
-                if shell::is_front(h) { shell::minimize(h) } else { self.activate_window(h) }
+                if shell::is_front(h) { self.minimize_window(h) } else { self.activate_window(h) }
             }
             n => {
                 let target = match hwnds.iter().position(|w| *w == self.tasks.active) {
@@ -860,6 +888,7 @@ impl App {
     /// Each bar steps behind a full-screen app on its own monitor and comes back after it.
     fn check_fullscreen(&mut self) {
         let fg = unsafe { GetForegroundWindow() };
+        self.print_hotkey();
         self.hooks.follow(fg);
         self.front_changed();
         let full = crate::fullscreen::monitors();
@@ -876,6 +905,7 @@ impl App {
         let app = on(main);
         if app.is_some() == self.fullscreen { return; }
         self.fullscreen = app.is_some();
+        self.tell_visible();
         if self.full_logs < 20 {
             self.full_logs += 1;
             crate::modules::log(&match app {
@@ -885,6 +915,20 @@ impl App {
         }
         if self.fullscreen { self.hide_peek(); if self.banner_item.is_some() { self.drop_banner(); } }
         self.place();
+    }
+
+    /// Print as an ordinary shortcut as well: it arrives when the keyboard hook didn't get the key
+    /// (which keeps it from here when it did). Not while another PC's desktop has the keyboard.
+    fn print_hotkey(&mut self) {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VK_SNAPSHOT};
+        let want = self.cfg.print_select && self.select_available() && !crate::keys::remote_in_front();
+        if want == self.print_key { return; }
+        let bar = Some(self.bar.hwnd);
+        if !want { unsafe { let _ = UnregisterHotKey(bar, HK_PRINT); } self.print_key = false; return; }
+        match unsafe { RegisterHotKey(bar, HK_PRINT, MOD_NOREPEAT, VK_SNAPSHOT.0 as u32) } {
+            Ok(()) => self.print_key = true,
+            Err(e) => if !self.print_refused { self.print_refused = true; crate::modules::log(&format!("keys: another program has Print as its shortcut ({e})")); }
+        }
     }
 
     /// Put the bar (and its edge guard) back on top without moving it.
@@ -909,7 +953,7 @@ impl App {
         let e = 1.0 - (1.0 - t).powi(3); // ease-out
         self.slide = from + (to - from) * e;
         // (drawn once more in its place: the performance item measures only while the bar is there)
-        if t >= 1.0 { self.slide_anim = None; self.bar.request(); }
+        if t >= 1.0 { self.slide_anim = None; self.bar.request(); self.tell_visible(); }
         let mon = appbar::primary_monitor();
         let win = self.geo.win;
         let off = ((1.0 - self.slide) * (mon.bottom - win.top) as f32).round() as i32;
@@ -952,6 +996,84 @@ impl App {
         let mut r = RECT::default();
         unsafe { let _ = GetWindowRect(self.bar.hwnd, &mut r); }
         r
+    }
+
+    /// Windows asks where a window goes when it is minimized, or comes from.
+    fn min_rect(&mut self, l: LPARAM) -> bool {
+        let Some(info) = shell::MinRect::at(l) else { return false };
+        let (rect, found) = self.button_of(info.window());
+        if self.min_logs < 4 {
+            self.min_logs += 1;
+            crate::modules::log(&format!("minimize: Windows asked for a button, {} at {},{}", if found { "found" } else { "none" }, rect.left, rect.top));
+        }
+        info.answer(rect);
+        true
+    }
+
+    /// False: no flight, and `act` is still to be done.
+    fn start_flight(&mut self, h: isize, down: bool, act: crate::flight::Act) -> bool {
+        let r = if crate::modules::safe() { Err("safe mode") }
+            // both animations at once look like it plays twice: then only Windows' own
+            else if !crate::flight::hush() { Err("no animation, or only Windows' own") }
+            else { let (at, look) = (self.icon_of(h), self.look_of(h)); crate::flight::start(h, at, down, hooks::last_place(h), look, act) };
+        if r.is_err() && !self.flown.iter().any(|f| f.2.elapsed().as_millis() < 700) { crate::flight::unhush(true); }
+        set_timer(self.bar.hwnd, T_HUSH, 800);
+        self.flown.retain(|f| f.0 != h && f.2.elapsed().as_millis() < 2000);
+        self.flown.push((h, down, Instant::now()));
+        if self.fly_logs < 24 {
+            self.fly_logs += 1;
+            crate::modules::log(&format!("minimize: {} {} ({} ms)", if down { "window to its button:" } else { "button to its window:" }, r.err().unwrap_or("flies"), self.started.elapsed().as_millis()));
+        }
+        r.is_ok()
+    }
+
+    /// Minimize a window: first its picture lies over it, then it goes.
+    fn minimize_window(&mut self, h: HWND) {
+        let w = h.0 as isize;
+        // (the second look at one just brought back would bring it back again)
+        if self.activating.as_ref().is_some_and(|a| a.0.hwnd == w) { self.activating = None; }
+        if !self.start_flight(w, true, Box::new(move |_| shell::minimize(HWND(w as _)))) { shell::minimize(h); }
+    }
+
+    /// Where a window's icon is on the screen: in the middle of its button, one point up (ui/bar.rs).
+    fn icon_of(&self, h: isize) -> RECT {
+        let (b, found) = self.button_of(h);
+        if !found { return b; }
+        let scale = self.others.iter().find(|o| o.mon == crate::secondary::on_monitor(h)).map_or(self.bar.scale, |o| o.surf.scale);
+        let r = (((b.bottom - b.top) as f32 / scale * 0.6).round() * scale / 2.0).round() as i32;
+        let (x, y) = ((b.left + b.right) / 2, (b.top + b.bottom) / 2 - scale.round() as i32);
+        RECT { left: x - r, top: y - r, right: x + r, bottom: y + r }
+    }
+
+    /// What a window needs to turn into its icon: the bar's own icon, or a sharper one if it is here.
+    fn look_of(&mut self, h: isize) -> Option<crate::morph::Look> {
+        let g = self.tasks.groups.iter().find(|g| g.windows.iter().any(|w| w.hwnd == h))?;
+        let (key, big) = (g.key.clone(), format!("fly:{}", g.key));
+        // (asked for now, there from the next flight on)
+        let t = self.icons.get(&big, g.aumid.as_deref(), g.exe.as_deref(), h, 160).or_else(|| self.icons.peek(&key))?;
+        let egui::TextureId::User(id) = t else { return None };
+        Some(crate::morph::Look { dxgi: self.dev.dxgi.clone(), ctx: self.dev.ctx.clone(), icon: self.icons.textures.get(&id)?.clone() })
+    }
+
+    /// Where a window's button is on the screen, on the bar of its monitor; and whether it has one.
+    fn button_of(&self, h: isize) -> (RECT, bool) {
+        let scaled = |win: &RECT, s: f32, r: Rect| {
+            let px = |v: f32| (v * s).round() as i32;
+            RECT { left: win.left + px(r.left()), top: win.top + px(r.top()), right: win.left + px(r.right()), bottom: win.top + px(r.bottom()) }
+        };
+        let other = self.others.iter().find(|b| b.mon == crate::secondary::on_monitor(h));
+        let button = match other {
+            Some(b) => b.items.iter().position(|i| i.hwnds.contains(&h)).and_then(|n| b.places.get(n)).map(|r| scaled(&b.win, b.surf.scale, *r)),
+            None => self.tasks.groups.iter().find(|g| g.windows.iter().any(|w| w.hwnd == h))
+                .and_then(|g| self.bar_state.places.iter().find(|p| p.0 == g.key)).map(|p| scaled(&self.geo.win, self.bar.scale, p.1)),
+        };
+        // no button (too many apps, or a window that has none): the middle of the bar
+        let rect = button.unwrap_or_else(|| {
+            let w = other.map_or(self.geo.win, |b| b.win);
+            let (x, r) = ((w.left + w.right) / 2, (w.bottom - w.top) / 4);
+            RECT { left: x - r, top: w.bottom - 3 * r, right: x + r, bottom: w.bottom - r }
+        });
+        (rect, button.is_some())
     }
 
     /// Position a popup (size in points incl. its transparent margin) above `anchor` (bar points).
@@ -1266,7 +1388,7 @@ impl App {
                 // toggle only when it really is in front and not minimized (a minimized window can
                 // still be the "last active" one; minimizing it again made restoring impossible)
                 let h = HWND(g.windows[0].hwnd as _);
-                if shell::is_front(h) { shell::minimize(h) } else { self.activate_window(h) }
+                if shell::is_front(h) { self.minimize_window(h) } else { self.activate_window(h) }
             }
             _ => {
                 // several windows: cycle through them, starting with the one used last
@@ -1282,6 +1404,19 @@ impl App {
     /// Switch to a window from the bar or a preview; a minimized one is checked again after
     /// 150 and 400 ms (see shell::verify_restore) and one taskbar.log line says what happened.
     fn activate_window(&mut self, h: HWND) {
+        let w = h.0 as isize;
+        if unsafe { IsIconic(h) }.as_bool() {
+            // (on its way already: a second click changes nothing)
+            if self.flown.iter().any(|f| f.0 == w && !f.1 && f.2.elapsed().as_millis() < 400) { return; }
+            let bar = self.bar.hwnd.0 as isize;
+            let back: crate::flight::Act = Box::new(move |shown| unsafe { let _ = PostMessageW(Some(HWND(bar as _)), WM_FLOWN, WPARAM(shown as usize), LPARAM(w)); });
+            if self.start_flight(w, false, back) { return; }
+        }
+        self.bring_back(h);
+    }
+
+    /// The window itself, after its flight.
+    fn bring_back(&mut self, h: HWND) {
         let r = shell::activate(h);
         if r.iconic {
             self.activating = Some((r, false));
@@ -1464,6 +1599,10 @@ impl App {
     /// or the separate GalaxySelect.exe when "Run separately" is chosen.
     fn run_select(&mut self) {
         if crate::modules::safe() { return; }
+        if self.select_logs < 40 {
+            self.select_logs += 1;
+            crate::modules::log(&format!("select: asked for{}", if crate::modules::select::running() { " (already running)" } else { "" }));
+        }
         if self.cfg.host_select && cfg!(feature = "select") {
             if crate::modules::select::trigger() {
                 set_timer(self.bar.hwnd, T_SELECT_IDLE, 60_000);
@@ -1506,6 +1645,7 @@ impl App {
         self.search_sel = 0;
         self.index = IndexState::Idle;
         self.hits.clear();
+        self.files = Ok(Default::default());
         self.launch.request();
     }
 
@@ -1526,6 +1666,7 @@ impl App {
         self.search_pill = false;
         self.query.clear();
         self.hits.clear();
+        self.files = Ok(Default::default());
         self.index = IndexState::Idle;
     }
 
@@ -1535,7 +1676,17 @@ impl App {
     }
 
     fn launcher_results_arrived(&mut self) {
-        let res = self.launcher.shared.lock().unwrap().results.take();
+        let (res, files, on) = { let mut s = self.launcher.shared.lock().unwrap(); (s.results.take(), s.files.take(), s.find_on.take()) };
+        if let Some((g, r)) = files && g == self.files_gen {
+            // the list is still being made: ask again soon
+            if self.launcher_open && matches!(r, Err(crate::launcher::FindError::Building)) { set_timer(self.bar.hwnd, T_FILES, 1000); }
+            self.files = r;
+        }
+        match on {
+            Some(Ok(())) => self.show_osd("\u{E721}", "Instant file search is on".into(), None),
+            Some(Err(crate::launcher::FindError::Declined)) | None => {}
+            Some(Err(e)) => crate::safety::message_async(&e.to_string(), true),
+        }
         if let Some((g, r)) = res
             && g == self.query_gen {
                 match r { Ok(h) => { self.hits = h; self.index = IndexState::Done; } Err(e) => { self.hits.clear(); self.index = IndexState::Error(e); } }
@@ -1596,6 +1747,7 @@ impl App {
 
     fn run_action(&mut self, id: &str) {
         match id {
+            FIND_ON => self.launcher.turn_on_find(),
             _ if crate::settings_find::is(id) => crate::settings_find::open(id),
             "screenshot" => self.run_select(),
             "record" => { if !crate::recordhost::show_toolbar() && let Some(e) = crate::config::sibling_exe("GalaxyRecord") { shell::run(&e.to_string_lossy(), ""); } }
@@ -1611,6 +1763,12 @@ impl App {
             "display" => self.display_tile(),
             _ => { match crate::config::sibling_exe("GalaxySettings") { Some(e) => shell::run(&e.to_string_lossy(), ""), None => shell::open_path("ms-settings:") } }
         }
+    }
+
+    /// Ask the file search for what is typed now.
+    fn ask_files(&mut self) {
+        self.files_gen = self.launcher.search_files(&self.query);
+        if self.query.trim().is_empty() { self.files = Ok(Default::default()); }
     }
 
     fn draw_launcher(&mut self) {
@@ -1644,7 +1802,7 @@ impl App {
                     Kind::Document => (Icon::Glyph("\u{EA90}"), Target::Open(it.id.clone())),
                     Kind::File => (Icon::Glyph("\u{E8A5}"), Target::Open(it.id.clone())),
                 };
-                rows.push(Row { icon, title: it.title.clone(), subtitle: sub, action: false, target, recent: true });
+                rows.push(Row { icon, title: it.title.clone(), subtitle: sub, action: false, target, recent: true, group: "" });
             }
             // Top apps: the bar's pins, then the apps opened most recently from the search
             let mut seen = std::collections::HashSet::new();
@@ -1673,23 +1831,47 @@ impl App {
                     let icon = app_icon(self, &a.id, &a.name);
                     // used from the search before: a little higher
                     let boost = self.recent_search.contains(crate::search_recent::Kind::App, &a.id) as u32;
-                    scored.push(((sc * 2 + 1).saturating_sub(boost * 2), Row { icon, title: a.name.clone(), subtitle: "App".into(), action: false, target: Target::App(a.id.clone()), recent: false }));
+                    scored.push(((sc * 2 + 1).saturating_sub(boost * 2), Row { icon, title: a.name.clone(), subtitle: "App".into(), action: false, target: Target::App(a.id.clone()), recent: false, group: "" }));
                 }
             }
             // (the settings among them come from the full list below)
             for (id, title, words, g) in actions.iter().filter(|a| !a.0.ends_with("-settings")) {
                 let best = crate::launcher::score(title, &q).or_else(|| words.split(' ').any(|w| w.starts_with(&q.to_lowercase())).then_some(2));
                 let boost = self.recent_search.contains(crate::search_recent::Kind::Action, id) as u32;
-                if let Some(sc) = best { scored.push(((sc * 2 + 2).saturating_sub(boost * 2), Row { icon: Icon::Glyph(g), title: (*title).into(), subtitle: String::new(), action: true, target: Target::Action(id), recent: false })); }
+                if let Some(sc) = best { scored.push(((sc * 2 + 2).saturating_sub(boost * 2), Row { icon: Icon::Glyph(g), title: (*title).into(), subtitle: String::new(), action: true, target: Target::Action(id), recent: false, group: "" })); }
             }
             // settings: Cosmos Settings' rows and Windows' pages (English and German words)
             for f in crate::settings_find::find(&q, crate::config::sibling_exe("GalaxySettings").is_some(), 4) {
                 let boost = self.recent_search.contains(crate::search_recent::Kind::Action, &f.id) as u32;
-                scored.push((f.rank.saturating_sub(boost * 2), Row { icon: Icon::Glyph(f.glyph), title: f.title, subtitle: f.subtitle, action: false, target: Target::Open(f.id), recent: false }));
+                scored.push((f.rank.saturating_sub(boost * 2), Row { icon: Icon::Glyph(f.glyph), title: f.title, subtitle: f.subtitle, action: false, target: Target::Open(f.id), recent: false, group: "" }));
             }
             scored.sort_by_key(|x| x.0);
             rows.extend(scored.into_iter().map(|x| x.1).take(12));
-            for h in self.hits.clone() {
+            let files = match &self.files {
+                Ok(f) => {
+                    for h in &f.hits {
+                        use crate::search_recent::Kind;
+                        let path = h.path.to_string_lossy().to_string();
+                        let title = h.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone());
+                        let icon = match Self::file_kind(&path) {
+                            _ if h.is_dir() => Icon::Glyph(ic::FOLDER),
+                            Kind::Photo => self.icons.get_thumb(&path, tpx).map(|t| Icon::Tex(t, self.icons.square_uv(t))).unwrap_or(Icon::Glyph("\u{EB9F}")),
+                            Kind::Document => Icon::Glyph("\u{EA90}"),
+                            _ => Icon::Glyph("\u{E8A5}"),
+                        };
+                        let subtitle = h.path.parent().map(|d| d.to_string_lossy().to_string()).unwrap_or_default();
+                        rows.push(Row { icon, title, subtitle, action: false, target: Target::Open(path), recent: false, group: "Files" });
+                    }
+                    f.hits.iter().map(|h| h.path.clone()).collect::<Vec<_>>()
+                }
+                Err(crate::launcher::FindError::Off) if crate::launcher::OFFER_FIND => {
+                    rows.push(Row { icon: Icon::Glyph("\u{E721}"), title: "Turn on instant file search".into(), subtitle: "Finds any file by its name. Windows asks for permission once.".into(), action: false, target: Target::Action(FIND_ON), recent: false, group: "Files" });
+                    Vec::new()
+                }
+                Err(_) => Vec::new(),
+            };
+            // (what stands above already isn't shown twice)
+            for h in self.hits.clone().into_iter().filter(|h| !files.iter().any(|f| f.as_os_str().eq_ignore_ascii_case(h.path.as_os_str()))) {
                 let path = h.path.to_string_lossy().to_string();
                 let name = h.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.clone());
                 let date = std::fs::metadata(&h.path).ok().and_then(|m| m.modified().ok()).map(|t| {
@@ -1707,10 +1889,10 @@ impl App {
                     crate::launcher::Kind::Pdf => (Icon::Glyph("\u{EA90}"), h.snippet.clone().unwrap_or_else(|| format!("PDF • {date}"))),
                     crate::launcher::Kind::File => (Icon::Glyph("\u{E8A5}"), h.snippet.clone().unwrap_or_else(|| format!("File • {date}"))),
                 };
-                rows.push(Row { icon, title: name, subtitle, action: false, target: Target::Open(path), recent: false });
+                rows.push(Row { icon, title: name, subtitle, action: false, target: Target::Open(path), recent: false, group: if files.is_empty() { "" } else { "Photos and documents" } });
             }
         }
-        let view = ui::launcher::View { rows: &rows, busy: self.index == IndexState::Searching, pill: self.search_pill, home: q.is_empty(), top: &top, quick: &quick };
+        let view = ui::launcher::View { rows: &rows, busy: self.index == IndexState::Searching, note: (!q.is_empty() && matches!(self.files, Err(crate::launcher::FindError::Building))).then_some("The list of your files is being made. It takes some seconds."), pill: self.search_pill, home: q.is_empty(), top: &top, quick: &quick };
         let mut acts = Vec::new();
         let mut res = None;
         let (qm, f, sel) = (&mut self.query, &mut self.focus_query, &mut self.search_sel);
@@ -1731,6 +1913,8 @@ impl App {
         if changed {
             // debounce: ask Cosmos Index 250 ms after the last keystroke
             set_timer(self.bar.hwnd, T_QUERY, 250);
+            // (the file search answers at once; its last hits stay until then)
+            self.ask_files();
             self.launch.request();
         }
         if self.launch.closing() { acts.clear(); } // no clicks on a panel that's going away
@@ -1746,6 +1930,7 @@ impl App {
                             self.remember(crate::search_recent::Kind::App, &id, &name);
                             Self::launch_id(&id);
                         }
+                        Target::Action(FIND_ON) => self.run_action(FIND_ON),
                         Target::Action(id) => { self.remember(crate::search_recent::Kind::Action, id, &name); self.run_action(id); }
                         Target::Open(path) => { self.remember(Self::file_kind(&path), &path, &name); if crate::settings_find::is(&path) { crate::settings_find::open(&path); } else { shell::open_path(&path); } }
                     }
@@ -1767,6 +1952,15 @@ impl App {
                     e.push(None);
                     e.push(Some(Entry { icon: ic::CLOSE, label: "Remove from recent".into(), cmd: Cmd::RemoveRecent(kind, id), danger: false }));
                     self.show_menu_at_cursor(Menu::new(Some(row.title.clone()), None, e));
+                }
+                Act::FileMenu(i) => {
+                    let Some(Row { target: Target::Open(path), title, .. }) = rows.get(i) else { continue };
+                    self.hide_launcher();
+                    let e = vec![
+                        Some(Entry { icon: ic::NEW_WINDOW, label: "Open".into(), cmd: Cmd::OpenRecent(Self::file_kind(path), path.clone()), danger: false }),
+                        Some(Entry { icon: ic::FOLDER, label: "Open file location".into(), cmd: Cmd::OpenLocation(path.clone()), danger: false }),
+                    ];
+                    self.show_menu_at_cursor(Menu::new(Some(title.clone()), None, e));
                 }
                 Act::Context(id, name) => {
                     self.hide_launcher();
@@ -1802,6 +1996,8 @@ impl App {
     }
 
     fn show_osd(&mut self, glyph: &'static str, label: String, level: Option<f32>) {
+        // (the volume keys don't take a ringing call away)
+        if self.ringing() { return; }
         // pop-ups for keys go above the full bar
         self.popup_host = None;
         if self.banner_item.is_some() { self.drop_banner(); }
@@ -1842,7 +2038,7 @@ impl App {
             HK_WINX => { let m = self.winx_menu(); let x = self.bar_state.start_rect.map_or(self.geo.pill.left() + 40.0, |r| r.center().x); self.show_menu(m, x); }
             HK_EMERGENCY => { crate::modules::log("shell: Ctrl+Shift+Alt+E → Explorer takes over"); unsafe { PostQuitMessage(0) } }
             HK_WIN_A => self.open_panel_here(if self.cfg.combine_panels { PanelMode::Both } else { PanelMode::Control }),
-            HK_SNIP => shell::open_path("ms-screenclip:"),
+            HK_SNIP => { crate::modules::log("keys: Win+Shift+S"); shell::open_path("ms-screenclip:") }
             n if (HK_NUM..HK_NUM + 9).contains(&n) => {
                 // Win+number: the n-th app on the bar (Cosmos group first, like it's drawn)
                 let order: Vec<String> = self.tasks.groups.iter().filter(|g| g.suite).chain(self.tasks.groups.iter().filter(|g| !g.suite)).map(|g| g.key.clone()).collect();
@@ -1852,7 +2048,7 @@ impl App {
                 // show desktop: minimize every app window; the next Win+D brings them back
                 if self.desktop_shown.is_empty() {
                     for h in self.tasks.tracked().collect::<Vec<_>>() {
-                        if unsafe { !IsIconic(HWND(h as _)).as_bool() } { shell::minimize(HWND(h as _)); self.desktop_shown.push(h); }
+                        if unsafe { !IsIconic(HWND(h as _)).as_bool() } { self.minimize_window(HWND(h as _)); self.desktop_shown.push(h); }
                     }
                 } else {
                     for h in self.desktop_shown.drain(..) { unsafe { let _ = ShowWindowAsync(HWND(h as _), SW_RESTORE); } }
@@ -1876,7 +2072,7 @@ impl App {
             session |= own;
             if own { m.info.music = crate::musicbar::info(); } else { crate::web::dress(&mut m, &self.tasks.groups); }
             v.push(Activity { id: format!("winmedia:{}", m.title), source: Source::WinMedia, icon: "\u{E8D6}".into(), title: m.title, text: m.artist,
-                progress: None, accent: None, actions: media_actions(m.playing), urgent: false, playing: m.playing, expires_ms: None, low: false, media: Some(m.info), rec: None, load: None });
+                progress: None, accent: None, actions: media_actions(m.playing), urgent: false, playing: m.playing, expires_ms: None, low: false, media: Some(m.info), rec: None, load: None, busy: false });
         }
         if !session && let Some(i) = crate::musicbar::info().filter(|i| i.elsewhere()) {
             v.push(crate::musicbar::activity(&i, self.bar.hwnd, WM_MEDIA, media_actions(i.playing)));
@@ -1890,18 +2086,18 @@ impl App {
                 art: pm.art.clone(), custom: pm.actions.clone(), phone: true, ..Default::default()
             };
             v.push(Activity { id: format!("phonemedia:{}", pm.title), source: Source::PhoneMedia, icon: "\u{E8EA}".into(), title: pm.title, text: pm.artist,
-                progress: None, accent: None, actions: media_actions(pm.playing), urgent: false, playing: pm.playing, expires_ms: None, low: false, media: Some(info), rec: None, load: None });
+                progress: None, accent: None, actions: media_actions(pm.playing), urgent: false, playing: pm.playing, expires_ms: None, low: false, media: Some(info), rec: None, load: None, busy: false });
         }
         for n in link.notifs.iter().filter(|n| crate::link::is_call(n)) {
             v.push(Activity { id: format!("call:{}", n.key), source: Source::PhoneCall(n.key.clone()), icon: "\u{E717}".into(), title: n.title.clone(), text: n.text.clone(),
-                progress: None, accent: None, actions: n.actions.iter().map(|a| (a.id.clone(), a.title.clone())).collect(), urgent: true, playing: false, expires_ms: None, low: false, media: None, rec: None, load: None });
+                progress: None, accent: None, actions: n.actions.iter().map(|a| (a.id.clone(), a.title.clone())).collect(), urgent: true, playing: false, expires_ms: None, low: false, media: None, rec: None, load: None, busy: false });
         }
         drop(link);
         if !self.updates.is_empty() {
             let n = self.updates.len();
             v.push(Activity { id: format!("updates:{n}"), source: Source::App("Update".into()), icon: "\u{E895}".into(), title: format!("Updates ready ({n})"),
                 text: self.updates.iter().map(|u| format!("{} {}", if u.name.is_empty() { &u.app } else { &u.name }, u.version)).collect::<Vec<_>>().join(", "), progress: None, accent: None,
-                actions: vec![("install".into(), "Install".into())], urgent: false, playing: false, expires_ms: None, low: true, media: None, rec: None, load: None });
+                actions: vec![("install".into(), "Install".into())], urgent: false, playing: false, expires_ms: None, low: true, media: None, rec: None, load: None, busy: false });
         }
         v.retain(|a| !self.now_dismissed.contains(&a.id));
         let load = self.cfg.now_perf.then(|| {
@@ -1909,7 +2105,7 @@ impl App {
             let (load, pins) = (load(), self.perf_pins());
             let text = pins.iter().map(|k: &Kind| format!("{} {}", k.short(), k.text(load.now(*k)))).collect::<Vec<_>>().join("  ");
             Activity { id: "load".into(), source: Source::Load, icon: "\u{E9D9}".into(), title: "Performance".into(), text, progress: None, accent: None, actions: Vec::new(), urgent: false,
-                playing: false, expires_ms: None, low: false, media: None, rec: None, load: Some(crate::sysload::Item { load, pins }) }
+                playing: false, expires_ms: None, low: false, media: None, rec: None, load: Some(crate::sysload::Item { load, pins }), busy: false }
         });
         // low-priority items only when nothing else is going on
         if v.iter().any(|a| !a.low) { v.retain(|a| !a.low); }
@@ -1945,6 +2141,12 @@ impl App {
         if self.now_open { self.menu.request(); }
     }
 
+    /// Can the Now Bar be seen (an empty one counts: the next item would be)?
+    fn tell_visible(&mut self) {
+        let room = self.bar_state.now_rect.is_some() || self.activities().is_empty();
+        self.now_visible.set(room && !self.fullscreen && self.slide > 0.5);
+    }
+
     fn now_shows_load(&self) -> bool { self.cfg.now_perf && self.activities().get(self.now_sel).is_some_and(|a| a.load.is_some()) }
 
     /// Something changed in a Start menu folder (FindFirstChangeNotification in the main loop).
@@ -1962,8 +2164,9 @@ impl App {
     pub fn on_live_changed(&mut self) {
         let now = Self::now_ms();
         let live = crate::nowbar::read_live(now);
-        // a recording just started: show its controls, whatever the pill showed before
-        if live.iter().any(|a| a.rec.is_some() && !self.live.iter().any(|b| b.id == a.id)) { (self.now_sel, self.now_pick) = (0, None); }
+        // a recording or Cosmos AI just started, or it has a question: show that, whatever the pill showed before
+        let new = |f: fn(&crate::nowbar::Activity) -> bool| live.iter().any(|a| f(a) && !self.live.iter().any(|b| b.id == a.id && f(b)));
+        if new(|a| a.rec.is_some()) || new(|a| a.stoppable()) || new(|a| a.agent() && a.urgent) { (self.now_sel, self.now_pick) = (0, None); }
         self.live = live;
         // the widget's marker lies in the same folder
         if crate::lockbar::wanted() != self.lockbar.is_some() { self.lockbar = if self.lockbar.is_some() { None } else { Some(crate::lockbar::Publisher::new()) }; }
@@ -2134,7 +2337,11 @@ impl App {
         let m = a.media.clone().unwrap_or_default();
         match &a.source {
             Source::App(app) if a.id.starts_with("updates:") => { let _ = app; if crate::updates::install(&self.updates) { quit("installing updates") } }
-            Source::App(app) => crate::nowbar::send_action(app, &a.id, action),
+            Source::App(app) => {
+                crate::nowbar::send_action(app, &a.id, action);
+                // (sharing the screen: Lounge comes up, and what to share is picked there)
+                if (a.agent() || a.call()) && action == "open" || a.call() && action.starts_with("screen_") { self.hide_menu(); }
+            }
             Source::WinMedia => match action {
                 "like" => self.spotify.toggle(),
                 "shuffle" => self.win_media.send(&m.key, MediaCmd::Shuffle(m.shuffle != Some(true))),
@@ -2368,12 +2575,13 @@ impl App {
     fn popup_open(&self) -> bool { self.start_open || self.launcher_open || self.panel_open || self.tray_open || self.now_open || self.menu_open.is_some() }
 
     /// While a pop-up is open, clicks elsewhere are watched (see outside.rs).
-    pub fn watch_outside(&self) { crate::outside::watch(self.bar.hwnd, self.popup_open() || self.peek_kind.is_some()); }
+    pub fn watch_outside(&self) { crate::outside::watch(self.bar.hwnd, self.popup_open() || self.peek_kind.is_some() || self.switcher.offering()); }
 
     fn is_bar(&self, h: HWND) -> bool { h == self.bar.hwnd || self.others.iter().any(|b| b.hwnd() == h) }
 
     /// A mouse button went down over `h` while a pop-up is open.
     fn pressed_at(&mut self, h: HWND, left: bool) {
+        if self.switcher.offering() && h != self.switcher.hwnd() { self.offer_end(); }
         if self.is_bar(h) || h == self.peek.hwnd { return; } // the bar: see bar_click_done
         self.hide_peek();
         let on_panel = self.panel.as_ref().is_some_and(|p| p.hwnd == h);
@@ -2540,6 +2748,7 @@ impl App {
                     self.query = t;
                     self.focus_query = true;
                     set_timer(self.bar.hwnd, T_QUERY, 250);
+                    self.ask_files();
                     self.bar.request();
                 }
                 Act::Launch(id, name) => { self.hide_start(); self.remember(crate::search_recent::Kind::App, &id, &name); Self::launch_id(&id); }
@@ -3065,19 +3274,42 @@ impl App {
         let fresh_win: Vec<u32> = std::mem::take(&mut self.winn.shared.lock().unwrap().fresh);
         if let Some(t) = self.link.state.lock().unwrap().last_ack.take() { self.toast = Some(t); }
         if let Some(p) = &mut self.panel { p.request(); }
+        // a call that ended (or was answered on the phone) takes its card along
+        if self.ringing() && !self.banner_win.is_some_and(|id| self.winn.shared.lock().unwrap().list.iter().any(|n| n.id == id)) { self.hide_banner(); }
         if self.panel_open || self.panel_state.dnd || self.fullscreen { return; }
+        let ring = { let s = self.winn.shared.lock().unwrap(); s.calls.iter().rev().find(|c| fresh_win.contains(&c.0)).and_then(|c| Some((c.clone(), s.list.iter().find(|n| n.id == c.0)?.clone()))) };
+        if let Some(((id, call), n)) = ring { return self.show_call(id, call, (n.app, false, n.title, n.text)); }
         let win_id = fresh_win.last().copied().filter(|_| fresh_phone.is_empty());
         let item = fresh_phone.last().and_then(|k| self.link.state.lock().unwrap().notifs.iter().find(|n| &n.key == k).map(|n| (n.app.clone(), true, n.title.clone(), n.text.clone())))
             .or_else(|| fresh_win.last().and_then(|id| self.winn.shared.lock().unwrap().list.iter().find(|n| n.id == *id).map(|n| (n.app.clone(), false, n.title.clone(), n.text.clone()))));
         let Some(item) = item else { return };
+        // (a message doesn't cover a ringing call; it waits in the panel)
+        if self.ringing() { return; }
         self.show_banner(item, None);
         self.banner_win = win_id;
     }
 
+    fn ringing(&self) -> bool { self.call.is_some() && !self.banner.closing() }
+
+    /// A call rings in Messenger: a card with its buttons, until it ends.
+    fn show_call(&mut self, id: u32, call: crate::toast_logic::Call, item: (String, bool, String, String)) {
+        self.open_banner(item, None, ui::panel::CALL_SIZE);
+        self.banner_win = Some(id);
+        self.call = Some((call, Instant::now()));
+        kill_timer(self.bar.hwnd, T_BANNER);
+        set_timer(self.bar.hwnd, T_CALL, 1000);
+        crate::modules::log("notifications: a call rings in Messenger");
+    }
+
     /// One UI banner pill above the bar for 5 s. `restart`: clicking restarts that module.
     fn show_banner(&mut self, item: (String, bool, String, String), restart: Option<usize>) {
+        self.open_banner(item, restart, egui::vec2(380.0, 56.0));
+    }
+
+    fn open_banner(&mut self, item: (String, bool, String, String), restart: Option<usize>, size: egui::Vec2) {
         self.osd = None;
-        let size = egui::vec2(380.0 + 2.0 * peek::MARGIN, 56.0 + 2.0 * peek::MARGIN);
+        self.call = None;
+        let size = size + egui::vec2(2.0 * peek::MARGIN, 2.0 * peek::MARGIN);
         let pill = self.host().1;
         let anchor = Rect::from_center_size(egui::pos2(pill.right() - size.x / 2.0, pill.center().y), egui::vec2(1.0, 1.0));
         self.place_popup(self.banner.hwnd, size, anchor, false);
@@ -3098,6 +3330,7 @@ impl App {
 
     /// Hide the banner at once (another banner or an OSD takes the window).
     fn drop_banner(&mut self) {
+        self.call = None;
         let was = self.banner_item.take().is_some() || self.osd.take().is_some();
         if was { unsafe { let _ = ShowWindow(self.banner.hwnd, SW_HIDE); } }
     }
@@ -3116,6 +3349,16 @@ impl App {
             let aumid = self.banner_win.and_then(|id| self.winn.shared.lock().unwrap().list.iter().find(|n| n.id == id).map(|n| n.aumid.clone()));
             aumid.and_then(|a| self.win_icon(&a, (32.0 * self.banner.scale) as u32))
         };
+        if let Some((call, _)) = self.call.clone() {
+            let mut act = None;
+            self.banner.frame(&self.dev, &self.icons.textures, |ui| act = ui::panel::draw_call(ui, &app, &title, &text, icon, &call));
+            if let Some(a) = act && self.ringing() {
+                let link = match a { ui::panel::CallClick::Open => Some(&call.open), ui::panel::CallClick::Silence => call.silence.as_ref() };
+                if let Some((_, l)) = link { shell::open_path(l); }
+                self.hide_banner();
+            }
+            return;
+        }
         self.banner.frame(&self.dev, &self.icons.textures, |ui| clicked = ui::panel::draw_banner(ui, &app, phone, &title, &text, icon));
         if clicked {
             self.hide_banner();
@@ -3154,6 +3397,7 @@ impl App {
     }
 
     fn close_settings(&mut self) {
+        crate::keys::pick(false);
         if let Some(s) = self.settings.take() { unsafe { let _ = DestroyWindow(s.hwnd); } }
     }
 
@@ -3401,7 +3645,7 @@ impl App {
         if h == self.start.hwnd && self.start.on_message(msg, w, l) { return Some(LRESULT(0)); }
         if h == self.banner.hwnd && self.banner.on_message(msg, w, l) {
             if msg == WM_MOUSEMOVE { kill_timer(self.bar.hwnd, T_BANNER); }
-            if msg == WM_MOUSELEAVE { set_timer(self.bar.hwnd, T_BANNER, 2500); }
+            if msg == WM_MOUSELEAVE && self.call.is_none() { set_timer(self.bar.hwnd, T_BANNER, 2500); }
             return Some(LRESULT(0));
         }
         if let Some(p) = &mut self.panel && h == p.hwnd && p.on_message(msg, w, l) { return Some(LRESULT(0)); }
@@ -3437,6 +3681,7 @@ impl App {
                 HSHELL_WINDOWACTIVATED | 0x8004 => hooks::post(hooks::ACTIVE),     // + HSHELL_RUDEAPPACTIVATED
                 HSHELL_WINDOWCREATED | HSHELL_WINDOWDESTROYED | HSHELL_WINDOWREPLACED => hooks::post(hooks::LIST),
                 HSHELL_REDRAW => hooks::post(hooks::TITLES),
+                HSHELL_GETMINRECT => return Some(LRESULT(self.min_rect(l) as isize)),
                 HSHELL_APPCOMMAND => self.app_command(((l.0 >> 16) & 0x0fff) as u32),
                 _ => {}
             }
@@ -3516,6 +3761,7 @@ impl App {
                 }
             }
             WM_POWERBROADCAST => {
+                power::note_saver(w.0, l.0);
                 if let Some(on) = power::display_change(w.0, l.0) {
                     if self.cfg.now_perf && self.screen_off == on { crate::modules::log(if on { "performance: screen on" } else { "performance: screen off, pausing" }); }
                     self.screen_off = !on;
@@ -3575,6 +3821,11 @@ impl App {
                 // SPI_SETWORKAREA: someone changed the work area; ours must still be kept free
                 if w.0 == 0x002F && h == self.bar.hwnd && !crate::shellmode::active() { set_timer(self.bar.hwnd, T_REPLACE, 300); }
                 self.update_glass();
+            }
+            WM_FLOWN => {
+                if w.0 != 0 { crate::flight::hush(); } else { crate::flight::unhush(true); }
+                set_timer(self.bar.hwnd, T_HUSH, 800);
+                self.bring_back(HWND(l.0 as _));
             }
             WM_GLASS => self.update_glass(),
             // wParam: 0 = everything, 1 = Taskbar (2 Desktop, 3 suite, 4 Index, 5 Update, 6 Share aren't ours)
@@ -3653,6 +3904,11 @@ impl App {
                 if let Some(e) = crate::perfmode::take_error().or_else(crate::kblight::take_error) { self.toast = Some(e); }
                 if self.now_open { self.menu.request(); }
                 if let Some(p) = &mut self.panel { p.request(); } self.bar.request(); }
+            WM_HOTKEY if w.0 as i32 == HK_PRINT => {
+                crate::modules::log("keys: Print came as a shortcut, the keyboard hook had missed it");
+                crate::keys::renew();
+                self.run_select();
+            }
             WM_HOTKEY => self.shell_hotkey(w.0 as i32),
             crate::keys::WM_WIN_TAP => {
                 let front = |h: HWND| std::path::Path::new(&shell::window_exe(h)).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
@@ -3702,8 +3958,20 @@ impl App {
                     }
                 } else if let Some(p) = &mut self.panel { p.focus_events(true); }
             }
+            crate::snap::WM_OFFER => self.offer_open(),
             crate::keys::WM_SWITCH => if let Some(a) = crate::keys_logic::SwitchAct::ALL.get(w.0) { self.switch_key(*a); },
             crate::keys::WM_RCTRL_TAP => self.run_select(),
+            crate::keys::WM_PICKED => {
+                match crate::keys::picked() {
+                    // (Print itself has its own switch)
+                    Some(k) if k.vk == 0x2C => self.cfg.print_select = true,
+                    Some(k) => { crate::modules::log(&format!("keys: Cosmos Select also opens with {} (0x{:02X}, scan 0x{:02X})", k.name(), k.vk, k.scan)); self.cfg.select_key = Some(k); }
+                    None => {}
+                }
+                self.save_cfg();
+                self.configure_keys();
+                if let Some(s) = &mut self.settings { s.request(); }
+            }
             crate::keys::WM_KEYLOG => { if let Some(s) = &mut self.settings { s.request(); } }
             WM_APPCOMMAND => crate::keys::log("window", crate::keys::appcommand_name(((l.0 >> 16) & 0x0fff) as u32)),
             WM_CLOSE => {
@@ -3864,6 +4132,12 @@ impl App {
                 kill_timer(bar, T_PANEL_DESTROY);
                 if !self.panel_open && let Some(p) = self.panel.take() { unsafe { let _ = DestroyWindow(p.hwnd); } }
             }
+            T_CALL => match &self.call {
+                Some((_, since)) if since.elapsed().as_secs() < CALL_MAX_S => self.winn.refresh(),
+                _ => { kill_timer(bar, T_CALL); if self.ringing() { self.hide_banner(); } }
+            },
+            T_HUSH => if !crate::flight::unhush(false) { kill_timer(bar, T_HUSH); },
+            T_FILES => { kill_timer(bar, T_FILES); if self.launcher_open { self.ask_files(); } }
             T_QUERY => {
                 kill_timer(bar, T_QUERY);
                 if self.launcher_open && self.launcher.index_exe.is_some() && !self.query.trim().is_empty() {
@@ -3968,7 +4242,7 @@ impl App {
             pulse: !self.fullscreen && self.slide > 0.5,
             bt_on,
             // (only while the Now Bar doesn't show the recorder itself)
-            recording: self.rec.as_ref().filter(|s| crate::recordhost::recording(s) && !acts.iter().any(|a| a.rec.is_some())).map(|s| s.elapsed_secs),
+            recording: self.rec.as_ref().filter(|s| crate::recordhost::recording(s) && !acts.iter().any(|a| a.rec.is_some() && !a.call())).map(|s| s.elapsed_secs),
             phone, airplane, hotspot,
             search_box: self.cfg.search_box,
             search_text: (self.launcher_open && self.search_pill).then_some((self.query.as_str(), self.search_cursor.0, self.search_cursor.1)),
@@ -3977,6 +4251,7 @@ impl App {
         let st = &mut self.bar_state;
         crate::hang::mark("draw:bar-frame");
         self.bar.frame(&self.dev, &self.icons.textures, |ui| bar::draw(ui, &view, st, &mut actions));
+        self.tell_visible();
         // A tap on the status icons or the clock must always open its panel, also when egui saw
         // no click (the laptop: injected clicks on Wi-Fi/sound/battery showed only the tooltip).
         if let Some(t) = self.bar.last_tap.take() {
@@ -4094,7 +4369,7 @@ impl App {
         let mut cmds = Vec::new();
         let c = ui::settings::Ctx {
             autostart: safety::autostart_enabled(), translucent: self.look.backdrop != Backdrop::Solid,
-            select_installed: select_available, key_log: crate::keys::logging(),
+            select_installed: select_available, key_log: crate::keys::logging(), picking: crate::keys::picking(),
             shell_enabled: crate::shellmode::enabled(), shell_active: crate::shellmode::active(),
             trays_hidden: safety::trays_hidden(),
             host_select: self.cfg.host_select, host_share: self.cfg.host_share, host_record: self.cfg.host_record, safe_mode: self.cfg.safe_mode, frosted: self.cfg.frosted,
@@ -4110,6 +4385,7 @@ impl App {
 
     /// Quit: give Windows its taskbar and the reserved strip back.
     pub fn shutdown(&mut self) {
+        crate::flight::unhush(true);
         // pins and order as they are now (e.g. a drag that never reported its end)
         self.save_cfg();
         if crate::shellmode::active() { crate::shellmode::set_work_area(appbar::primary_monitor()); }

@@ -3,18 +3,25 @@
 //! (GalaxyAIEngine.exe). Texts never leave the PC, and none are saved.
 //!
 //! Waiting for the hotkey it has no window on screen, no model loaded and no timer running.
+//!
+//! It also shares the local AI's chats with the user's own other PCs (local/sync.rs), because it always runs. Until
+//! the user connects a PC, that part doesn't listen, send or wake up. And it decides once a day in the play-money race of
+//! Cosmos Trade (race.rs), while the user has that switched on there.
 #![windows_subsystem = "windows"]
 
 #[path = "../../../common/webview/draw.rs"] mod draw;
 mod copilot;
 mod engine;
 #[path = "../helper.rs"] #[allow(dead_code)] mod helper; // the main window's half isn't used here
+#[path = "../local/mod.rs"] #[allow(dead_code)] mod local;
 mod model;
 mod npu;
+mod race;
 mod select;
 mod tasks;
 #[path = "../theme.rs"] #[allow(dead_code)] mod theme;
 #[path = "../util.rs"] #[allow(dead_code)] mod util;
+#[path = "../trade.rs"] mod trade;
 mod window;
 
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};

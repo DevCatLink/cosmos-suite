@@ -1,0 +1,57 @@
+[package]
+name = "galaxy-trade"
+version = "0.4.1"
+edition = "2024"
+license = "GPL-3.0-only"
+build = "build.rs"
+description = "Cosmos Trade: buy and sell shares with play money, at real prices"
+
+[[bin]]
+name = "GalaxyTrade"
+path = "src/main.rs"
+
+[features]
+# Test build only: talks to a stand-in server on 127.0.0.1 (GALAXY_TRADE_TEST=<port>).
+selftest = []
+
+[dependencies]
+cosmos-trade-core = { path = "core" }
+galaxy-window-state = { path = "../common/window_state" }
+galaxy_update = { path = "../galaxy-update", features = ["egui"] }
+galaxy-gfx = { path = "../common/gfx" }
+galaxy-power = { path = "../common/power" }
+egui = "0.38.1"
+egui-winit = "0.38.1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+winit = "0.30.13"
+memmap2 = "0.9"
+windows-core = "0.101.0"
+windows = { version = "0.101.0", features = [
+  "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D_Fxc",
+  "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_DirectComposition", "Win32_Graphics_Dwm",
+  "Win32_Graphics_Imaging", "Win32_Graphics_Gdi",
+  "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant",
+  "Win32_System_Threading", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_DataExchange",
+  "Win32_System_Time", "Win32_System_Power", "Win32_System_SystemInformation", "Win32_System_LibraryLoader", "Win32_System_WinRT", "Win32_Storage_FileSystem", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Pipes", "Win32_System_IO",
+  "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse",
+  "Foundation", "Networking", "Networking_Connectivity", "Media", "Storage_Streams", "Data_Xml_Dom", "UI_Notifications",
+] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev]
+opt-level = 1
+debug = 0
+[profile.dev.package."*"]
+opt-level = 2
+
+# The windows crates are thin FFI wrappers: low optimisation is enough and keeps their compile small.
+[profile.release.package.windows]
+opt-level = 1
+codegen-units = 16

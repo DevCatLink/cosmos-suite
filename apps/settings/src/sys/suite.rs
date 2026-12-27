@@ -53,6 +53,10 @@ pub const APPS: &[GApp] = &[
     GApp { stem: "GalaxyDisplay", short: "Display", name: "Cosmos Display", what: "Tablet as a second screen", types: &[], mailto: false, autostart: None },
     GApp { stem: "GalaxyPlay", short: "Play", name: "Cosmos Play", what: "Game streaming (Moonlight)", types: &[], mailto: false, autostart: None },
     GApp { stem: "GalaxyNotes", short: "Notes", name: "Cosmos Notes", what: "Documents and handwriting", types: &[".cosmosnote", ".docx", ".md"], mailto: false, autostart: None },
+    GApp { stem: "GalaxyMusic", short: "Music", name: "Cosmos Music", what: "Spotify player", types: &[], mailto: false, autostart: None },
+    GApp { stem: "GalaxyLounge", short: "Lounge", name: "Cosmos Lounge", what: "Discord in its own window", types: &[], mailto: false, autostart: Some(("Galaxy Lounge", "--background")) },
+    GApp { stem: "GalaxyCamera", short: "Camera", name: "Cosmos Camera", what: "Photos from your camera over Wi-Fi", types: &[], mailto: false, autostart: None },
+    GApp { stem: "GalaxyTrade", short: "Trade", name: "Cosmos Trade", what: "Stock market with play money", types: &[], mailto: false, autostart: None },
     GApp { stem: "GalaxyWrite", short: "Write", name: "Cosmos Write", what: "Grammar checker, only on this PC", types: &[], mailto: false, autostart: Some(("GalaxyWrite", "--background")) },
     GApp { stem: "GalaxyIndex", short: "Index", name: "Cosmos Index", what: "On-device AI search index (no window)", types: &[], mailto: false, autostart: Some(("GalaxyIndex", "--worker")) },
     GApp { stem: "GalaxyTasks", short: "Tasks", name: "Cosmos Tasks", what: "Task manager", types: &[], mailto: false, autostart: None },
@@ -121,6 +125,8 @@ pub fn launch(a: &GApp) -> Result<(), String> { shell::launch(&exe(a), &[]) }
 fn caps(a: &GApp) -> String { format!(r"Software\GalaxyStudio\{}\Capabilities", a.short) }
 fn prog_id(a: &GApp, ext: &str) -> String { format!("GalaxyStudio.{}.{}", a.short, ext.trim_start_matches('.')) }
 const REGISTERED: &str = r"Software\RegisteredApplications";
+/// "1" in an app's own key: removed on purpose. Gallery and Photo register themselves at the start unless it's there.
+const REMOVED: &str = "NotDefaultApp";
 
 pub fn can_be_default(a: &GApp) -> bool { !a.types.is_empty() || a.mailto }
 
@@ -140,6 +146,7 @@ pub fn register(a: &GApp) -> Result<(), String> {
     let icon = Val::Sz(format!("\"{exe}\",0"));
     let sz = |s: &str| Val::Sz(s.to_string());
     let c = caps(a);
+    let _ = reg::set(Hive::Hkcu, &format!(r"Software\GalaxyStudio\{}", a.short), REMOVED, &Val::None);
     for ext in a.old_types() { remove_type(a, ext); }
     reg::set(Hive::Hkcu, &c, "ApplicationName", &sz(a.name))?;
     reg::set(Hive::Hkcu, &c, "ApplicationDescription", &sz(&format!("{} — Cosmos Suite", a.what)))?;
@@ -184,6 +191,7 @@ fn remove_type(a: &GApp, ext: &str) {
 /// Remove what `register` wrote (the app's own data under Software\GalaxyStudio\<App> stays).
 pub fn unregister(stem: &str) {
     let Some(a) = app(stem) else { return };
+    let _ = reg::set(Hive::Hkcu, &format!(r"Software\GalaxyStudio\{}", a.short), REMOVED, &Val::Sz("1".into()));
     for ext in a.types.iter().chain(a.newer_types().1).chain(a.old_types()) { remove_type(a, ext); }
     if a.mailto { reg::delete_tree(Hive::Hkcu, &format!(r"Software\Classes\{}", prog_id(a, "mailto"))); }
     reg::delete_tree(Hive::Hkcu, &caps(a));

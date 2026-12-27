@@ -10,7 +10,7 @@ use crate::layout::Layout;
 use crate::shaper::Shaper;
 
 /// What kind of file it is saved to.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Format { Note, Word, Plain, Markdown }
 
 impl Format {
@@ -51,6 +51,10 @@ pub struct Editor {
     pub saved: u64,
     /// The change that was last handed to the thread that writes files.
     pub sent: u64,
+    /// The change that the copy for a crash holds.
+    pub kept: u64,
+    /// The file as it was when we last read or wrote it.
+    pub stamp: Option<crate::saver::Stamp>,
     pub changed: Instant,
     dirty: bool,
     undo: Vec<Snap>,
@@ -73,7 +77,7 @@ impl Editor {
     pub fn new(doc: Doc, format: Format, path: Option<PathBuf>, title: String) -> Editor {
         static KEY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         Editor { key: KEY.fetch_add(1, std::sync::atomic::Ordering::Relaxed), doc, layout: Layout::default(), path, format, title, sel: Sel::default(), picked: Vec::new(), typing: None, column: None,
-            rev: 1, saved: 1, sent: 1, changed: Instant::now(), dirty: true, undo: Vec::new(), redo: Vec::new(), step: (Step::Once, Instant::now()), zoom: 1.0, fit: true, scroll: [0.0; 2], reveal: false,
+            rev: 1, saved: 1, sent: 1, kept: 1, stamp: None, changed: Instant::now(), dirty: true, undo: Vec::new(), redo: Vec::new(), step: (Step::Once, Instant::now()), zoom: 1.0, fit: true, scroll: [0.0; 2], reveal: false,
             lost: Vec::new(), lost_ok: false, count: (0, 0, 0) }
     }
 
@@ -110,6 +114,19 @@ impl Editor {
         self.step = (s, Instant::now());
     }
     pub fn touched(&mut self) { self.rev += 1; self.changed = Instant::now(); self.dirty = true; }
+    /// Another program or PC changed the file. Undo goes back to what was here before.
+    pub fn renew(&mut self, new: Editor) {
+        self.before(Step::Once);
+        let next = self.doc.next;
+        self.doc = new.doc;
+        self.doc.next = self.doc.next.max(next);
+        (self.lost, self.lost_ok, self.stamp) = (new.lost, false, new.stamp);
+        self.typing = None;
+        self.picked.clear();
+        self.sel = Sel { from: self.doc.clamp(self.sel.from), to: self.doc.clamp(self.sel.to) };
+        self.touched();
+        (self.saved, self.sent, self.kept) = (self.rev, self.rev, self.rev);
+    }
     /// The next edit starts a new undo step.
     pub fn pause(&mut self) { self.step.0 = Step::Once; }
 

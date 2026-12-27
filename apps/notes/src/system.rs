@@ -54,11 +54,11 @@ pub fn save_file(name: &str, label: &str, ext: &str) -> Option<PathBuf> {
     }
 }
 
-/// To the recycle bin (never deleted for good).
+/// To the recycle bin. Where there is none, Windows asks before it deletes for good.
 pub fn recycle(p: &Path) -> Result<(), String> {
     unsafe {
         let op: IFileOperation = CoCreateInstance(&FileOperation, None, windows::Win32::System::Com::CLSCTX_ALL).map_err(|e| e.message())?;
-        op.SetOperationFlags(FOF_ALLOWUNDO | FOFX_RECYCLEONDELETE | FOF_NOCONFIRMATION | FOF_SILENT).map_err(|e| e.message())?;
+        op.SetOperationFlags(FOF_ALLOWUNDO | FOFX_RECYCLEONDELETE | FOF_NOCONFIRMATION | FOF_SILENT | FOF_WANTNUKEWARNING).map_err(|e| e.message())?;
         let it: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(p), None).map_err(|e| e.message())?;
         op.DeleteItem(&it, None).map_err(|e| e.message())?;
         op.PerformOperations().map_err(|e| e.message())?;

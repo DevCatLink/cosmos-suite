@@ -24,11 +24,22 @@ use crate::snap_logic::{self as logic, Go, Key, Rc, Zone};
 
 const WM_KEY: u32 = WM_APP + 1;
 const WM_DRAG: u32 = WM_APP + 2;
+const WM_TAKE: u32 = WM_APP + 3;
 const T_DRAG: usize = 1;
+const T_OFFER: usize = 2;
 /// How long the preview glides to its place / fades away.
 const GLIDE_S: f32 = 0.18;
 const FADE_S: f32 = 0.12;
 const OPACITY: f32 = 96.0;
+
+/// For the bar: a window went into one half of its screen and the other one is free (`offered`).
+pub const WM_OFFER: u32 = WM_APP + 26;
+
+/// The free half beside a window that was just snapped.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Offer { pub beside: isize, pub zone: Zone, pub area: Rc }
+static OFFER: std::sync::Mutex<Option<Offer>> = std::sync::Mutex::new(None);
+pub fn offered() -> Option<Offer> { OFFER.lock().unwrap().take() }
 
 /// The snapping thread's window; 0 while there is none.
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
@@ -42,6 +53,14 @@ fn wanted() -> bool {
     on.as_bool()
 }
 
+/// Its "When I snap a window, suggest what I can snap next to it".
+fn suggests() -> bool {
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    let (mut v, mut n) = (1u32, 4u32);
+    let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"), w!("SnapAssist"), RRF_RT_REG_DWORD, None, Some(&mut v as *mut _ as _), Some(&mut n)) };
+    r.is_err() || v != 0
+}
+
 /// Do we handle Win+arrow? (asked by the keyboard hook)
 pub fn on() -> bool { WINDOW.load(Ordering::Relaxed) != 0 && wanted() }
 
@@ -49,6 +68,12 @@ pub fn on() -> bool { WINDOW.load(Ordering::Relaxed) != 0 && wanted() }
 pub fn press(k: Key, shift: bool) {
     let n = match k { Key::Left => 0, Key::Right => 1, Key::Up => 2, Key::Down => 3 };
     unsafe { let _ = PostMessageW(Some(HWND(WINDOW.load(Ordering::Relaxed) as _)), WM_KEY, WPARAM(n), LPARAM(shift as isize)); }
+}
+
+/// Put this window into the half that was offered (`zone` of the screen that `area` is on).
+pub fn take(h: isize, o: Offer) {
+    *OFFER.lock().unwrap() = Some(o);
+    unsafe { let _ = PostMessageW(Some(HWND(WINDOW.load(Ordering::Relaxed) as _)), WM_TAKE, WPARAM(0), LPARAM(h)); }
 }
 
 /// Start the thread (once, shell mode).
@@ -89,7 +114,7 @@ unsafe extern "system" fn on_event(_: HWINEVENTHOOK, event: u32, hwnd: HWND, id_
 }
 
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-    let ours = m == WM_KEY || m == WM_DRAG || m == WM_TIMER;
+    let ours = m == WM_KEY || m == WM_DRAG || m == WM_TAKE || m == WM_TIMER;
     if !ours { return unsafe { DefWindowProcW(h, m, w, l) }; }
     STATE.with(|s| {
         // (busy: a message that came in during a call to another window; the timer asks again)
@@ -99,6 +124,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             WM_KEY => s.key([Key::Left, Key::Right, Key::Up, Key::Down][w.0 & 3], l.0 != 0),
             WM_DRAG if w.0 == 1 => s.drag_start(HWND(l.0 as _)),
             WM_DRAG => s.drag_end(HWND(l.0 as _)),
+            WM_TAKE => s.take(HWND(l.0 as _)),
+            WM_TIMER if w.0 == T_OFFER => s.offer_soon(),
             _ => s.tick(),
         }
     });
@@ -140,7 +167,7 @@ fn screen_of(list: &[Screen], r: &Rc) -> usize {
 fn style(h: HWND) -> WINDOW_STYLE { WINDOW_STYLE(unsafe { GetWindowLongPtrW(h, GWL_STYLE) } as u32) }
 
 /// A normal window that can change its size, and whose program answers.
-fn fits(h: HWND) -> bool {
+pub fn fits(h: HWND) -> bool {
     if h.is_invalid() || crate::shell::is_desktop_window(h) { return false; }
     let (s, ex) = (style(h), WINDOW_EX_STYLE(unsafe { GetWindowLongPtrW(h, GWL_EXSTYLE) } as u32));
     if !s.contains(WS_VISIBLE) || s.contains(WS_CHILD) || !s.contains(WS_THICKFRAME) || ex.contains(WS_EX_NOACTIVATE) { return false; }
@@ -178,10 +205,12 @@ struct Snap {
     minimized: Option<HWND>,
     /// Windows snaps dragged windows itself.
     native: bool,
+    /// Offer the other half once the Win key is up.
+    offer: Option<(Offer, Instant)>,
 }
 
 impl Snap {
-    fn new(preview: HWND) -> Snap { Snap { preview, placed: HashMap::new(), drag: None, glide: None, minimized: None, native: false } }
+    fn new(preview: HWND) -> Snap { Snap { preview, placed: HashMap::new(), drag: None, glide: None, minimized: None, native: false, offer: None } }
 
     /// The zone the window is in now, if it is still where we put it.
     fn zone(&mut self, h: HWND) -> Option<Zone> {
@@ -193,7 +222,51 @@ impl Snap {
         None
     }
 
+    /// Is the half beside this window free? Then the bar offers the other windows for it: at once
+    /// after a drag, after a key once Win is released (more arrows may follow).
+    fn offer(&mut self, h: HWND, now: bool) {
+        self.offer = None;
+        let Some(p) = self.placed.get(&(h.0 as isize)) else { return };
+        let Some(zone) = logic::beside(p.zone) else { return };
+        if !suggests() { return; }
+        let list = screens();
+        let Some(s) = list.get(screen_of(&list, &p.placed)) else { return };
+        let area = logic::zone_rect(zone, s.work);
+        // a window with a smallest size may reach into it; a snapped one may be there already
+        if p.placed.shared(&area) * 5 > area.w() as i64 * area.h() as i64 { return; }
+        let taken = [area.h() / 4, area.h() * 3 / 4].iter().any(|y| unsafe {
+            let there = GetAncestor(WindowFromPoint(POINT { x: area.l + area.w() / 2, y: area.t + y }), GA_ROOT);
+            there != h && self.placed.get(&(there.0 as isize)).is_some_and(|q| q.zone != Zone::Max && frame(there).is_some_and(|f| f.near(&q.placed, 3)))
+        });
+        if taken { return; }
+        self.offer = Some((Offer { beside: h.0 as isize, zone, area }, Instant::now()));
+        if now { self.offer_soon(); } else { unsafe { SetTimer(Some(self.preview), T_OFFER, 30, None); } }
+    }
+
+    fn offer_soon(&mut self) {
+        let Some((o, since)) = self.offer else { unsafe { let _ = KillTimer(Some(self.preview), T_OFFER); } return };
+        // (Win's release may never reach us: then nothing is offered)
+        let late = since.elapsed().as_millis() > 4000;
+        if !late && crate::keys::win_held() { return; }
+        self.offer = None;
+        unsafe { let _ = KillTimer(Some(self.preview), T_OFFER); }
+        if late { return log("nothing offered: the Win key seems to be held"); }
+        if unsafe { GetAncestor(GetForegroundWindow(), GA_ROOT) }.0 as isize != o.beside { return; }
+        *OFFER.lock().unwrap() = Some(o);
+        crate::keys::tell(WM_OFFER);
+    }
+
+    /// The window that was chosen for the offered half. The bar is bringing it to the front already.
+    fn take(&mut self, h: HWND) {
+        let Some(o) = offered() else { return };
+        if unsafe { IsIconic(h) }.as_bool() { wait(800, || !unsafe { IsIconic(h) }.as_bool()); }
+        let Some(now) = frame(h).filter(|_| fits(h) && !unsafe { IsIconic(h) }.as_bool()) else { return };
+        let before = self.before(h, now);
+        self.put(h, o.zone, o.area, before);
+    }
+
     fn key(&mut self, k: Key, shift: bool) {
+        self.offer = None;
         self.placed.retain(|h, _| unsafe { IsWindow(Some(HWND(*h as _))) }.as_bool());
         let h = unsafe { GetAncestor(GetForegroundWindow(), GA_ROOT) };
         // Up right after Down: back again
@@ -219,6 +292,7 @@ impl Snap {
                 let to = &list[logic::neighbour(list.len(), at, monitor)];
                 let before = self.before(h, now);
                 self.put(h, z, logic::zone_rect(z, to.work), before);
+                self.offer(h, false);
             }
             Go::Restore if zone == Some(Zone::Max) => unsafe { let _ = ShowWindowAsync(h, SW_RESTORE); },
             Go::Restore => if let Some(p) = self.placed.remove(&(h.0 as isize)) {
@@ -258,6 +332,7 @@ impl Snap {
     }
 
     fn drag_start(&mut self, h: HWND) {
+        self.offer = None;
         self.drag = None;
         if self.native || !wanted() || !fits(h) { return; }
         let was_max = zoomed(h);
@@ -278,8 +353,8 @@ impl Snap {
             let mut p = POINT::default();
             let now = window_rect(d.hwnd);
             // (a changed size means a border is being dragged; a maximized window gets its old size
-            // back first, and that isn't one)
-            let moving = now.is_some_and(|n| d.was_max || (n.w() == d.start.w() && n.h() == d.start.h()) && n != d.start);
+            // back first, and that isn't one. A mere click on its title is at the screen's edge too)
+            let moving = now.is_some_and(|n| n != d.start && (d.was_max || n.w() == d.start.w() && n.h() == d.start.h()));
             let hit = if !moving || d.cancelled || unsafe { GetCursorPos(&mut p) }.is_err() { None } else {
                 screens().iter().find_map(|s| {
                     let z = logic::edge(p.x, p.y, s.all, band(d.hwnd))?;
@@ -309,7 +384,7 @@ impl Snap {
         }
         let Some(now) = window_rect(h) else { return };
         // cancelled with Esc (the window may still be on its way back), or only clicked
-        if d.cancelled || now == d.start && !d.was_max { if let Some(r) = d.record { self.placed.insert(h.0 as isize, r); } return; }
+        if d.cancelled || now == d.start && (!d.was_max || zoomed(h)) { if let Some(r) = d.record { self.placed.insert(h.0 as isize, r); } return; }
         let resized = !d.was_max && (now.w() != d.start.w() || now.h() != d.start.h());
         match d.zone {
             Some((Zone::Max, to)) if !resized => {
@@ -323,6 +398,7 @@ impl Snap {
             Some((zone, to)) if !resized => {
                 let before = match &d.record { Some(r) => r.before, None if d.was_max => frame(h).unwrap_or(now), None => visible(h, d.start) };
                 self.put(h, zone, to, before);
+                self.offer(h, true);
             }
             // dragged out of its zone: its old size again, under the pointer
             None if !resized => if let Some(r) = d.record {

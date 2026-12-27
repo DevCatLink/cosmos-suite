@@ -56,6 +56,10 @@ const WM_RCTRL: u32 = WM_APP + 13;
 const WM_ARGS: u32 = WM_APP + 14;
 const TIMER_PERF: usize = 2;
 const TIMER_TRAY: usize = 3;
+/// Shortly after the overlay opened: is it in front?
+const TIMER_FRONT: usize = 4;
+/// A shortcut pressed again this soon was meant for an overlay that wasn't there yet.
+const DOUBLE_PRESS: Duration = Duration::from_millis(700);
 const HOTKEY_ID: i32 = 1;
 /// WM_COPYDATA tag for arguments forwarded by a second instance.
 const COPY_ARGS: usize = 0x6A1A_5E1E;
@@ -83,6 +87,10 @@ struct App {
     ov_surface: Option<Surface>,
     overlay: Option<Overlay>,
     overlay_hwnd: HWND,
+    /// When it was shown, whether it has been the front window since, and how often it asked to be.
+    overlay_at: Instant,
+    overlay_front: bool,
+    overlay_tries: u32,
     overlay_cursor: egui::CursorIcon,
     user_tex: HashMap<u64, ID3D11ShaderResourceView>,
     session: u64,
@@ -116,6 +124,15 @@ static MAIN_HWND: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsiz
 /// Hosted: where the tray balloons go instead (the host shows them its own way).
 #[allow(clippy::type_complexity)]
 pub static HOST_TOAST: std::sync::OnceLock<Box<dyn Fn(&str, &str) + Send + Sync>> = std::sync::OnceLock::new();
+/// Hosted: what happened, for the host's log (never what is on the screen).
+#[allow(clippy::type_complexity)]
+pub static HOST_LOG: std::sync::OnceLock<Box<dyn Fn(&str) + Send + Sync>> = std::sync::OnceLock::new();
+
+pub(crate) fn note(line: &str) {
+    static LINES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if let Some(log) = HOST_LOG.get() && LINES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 120 { log(line); }
+}
+
 /// Hosted: asked to go idle (frees the GPU and memory until the next use).
 const WM_HOST_IDLE: u32 = WM_APP + 15;
 
@@ -300,11 +317,15 @@ impl App {
     fn trigger(&mut self, source: Source, how: &'static str) {
         if self.overlay.is_some() {
             // the shortcut again (or a second tap) closes it
-            if matches!(source, Source::Screen) { self.close_overlay(); }
+            if matches!(source, Source::Screen) {
+                if self.overlay_at.elapsed() < DOUBLE_PRESS { note("select: pressed again while opening, stays open"); return; }
+                note("select: closed by the shortcut");
+                self.close_overlay();
+            }
             return;
         }
         let t0 = Instant::now();
-        if !self.warm() { self.no_graphics(); return; }
+        if !self.warm() { note("select: no graphics device"); self.no_graphics(); return; }
         // the edge handle must not end up in the picture
         if let Some(e) = self.edge.as_mut() {
             if e.visible() {
@@ -336,6 +357,7 @@ impl App {
         let (img, from_file) = match source {
             Source::Screen => {
                 let Some(shot) = capture::capture(self.dev.as_ref(), mon, rect) else {
+                    note("select: the screen could not be captured");
                     self.tray.balloon("Cosmos Select", "Could not capture the screen.");
                     return false;
                 };
@@ -351,14 +373,14 @@ impl App {
             },
         };
         let Some(dev) = self.dev.as_ref() else { return false };
-        let Some(srv) = dev.texture(img.w, img.h, DXGI_FORMAT_B8G8R8A8_UNORM, &img.px) else { self.no_graphics(); return false };
+        let Some(srv) = dev.texture(img.w, img.h, DXGI_FORMAT_B8G8R8A8_UNORM, &img.px) else { note("select: no texture for the picture"); self.no_graphics(); return false };
         self.user_tex.insert(SCREEN_TEXTURE, srv);
         let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
         let hwnd = unsafe {
             CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP, OVERLAY_CLASS, w!("Cosmos Select"), WS_POPUP,
                 rect.left, rect.top, w, h, None, None, Some(instance()), None)
         };
-        let Ok(hwnd) = hwnd else { self.user_tex.remove(&SCREEN_TEXTURE); return false };
+        let Ok(hwnd) = hwnd else { note("select: no window"); self.user_tex.remove(&SCREEN_TEXTURE); return false };
         // no touch/pen ripples or press-and-hold circles while drawing
         for f in sys::FEEDBACK_ALL {
             let off = BOOL(0);
@@ -373,15 +395,21 @@ impl App {
         self.render_overlay();
         if !self.ov_surface.as_ref().is_some_and(|s| s.presented) {
             // never cover the screen with a window that shows nothing and can't react to Esc
+            note("select: the first frame did not reach the window");
             self.close_overlay();
             self.no_graphics();
             return false;
         }
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOW);
-            let _ = SetForegroundWindow(hwnd);
+            sys::take_front(hwnd);
             let _ = SetFocus(Some(hwnd));
+            self.overlay_at = Instant::now();
+            self.overlay_front = GetForegroundWindow() == hwnd;
+            self.overlay_tries = 0;
+            SetTimer(Some(self.main), TIMER_FRONT, 60, None);
         }
+        note(&format!("select: open after {} ms ({how}), {}", t0.elapsed().as_millis(), if self.overlay_front { "in front" } else { "not in front yet" }));
         if let Some(p) = self.perf.as_mut() { p.t.hotkey_to_overlay_ms = Some(t0.elapsed().as_secs_f64() * 1000.0); p.t.trigger = Some(how); }
         // read the whole picture in the background (EcoQoS) for tap-to-select
         ocr::spawn_ocr(self.sink.clone(), img.clone(), img.full(), self.session, 0, true);
@@ -398,6 +426,31 @@ impl App {
         }
         if let Some(e) = self.edge.as_mut() { e.hidden_overlay = false; e.update_visibility(); }
         trim_working_set();
+    }
+
+    /// Windows can refuse the front to a window opened from the keyboard while another app is in
+    /// use, or hand it back to that app at once: ask again a few times.
+    fn check_front(&mut self) {
+        let h = self.overlay_hwnd;
+        if self.overlay.is_none() || h.is_invalid() { return; }
+        unsafe {
+            if GetForegroundWindow() != h {
+                self.overlay_tries += 1;
+                if self.overlay_tries > 6 {
+                    // (it stays on top of everything: a click gives it the keyboard)
+                    note("select: open, but Windows kept the other app in front");
+                    return;
+                }
+                sys::take_front(h);
+                let _ = SetFocus(Some(h));
+            }
+            if GetForegroundWindow() == h {
+                self.overlay_front = true;
+                if self.overlay_tries > 0 { note(&format!("select: in front after {} more tries", self.overlay_tries)); self.overlay_tries = 0; }
+            }
+            // looked at until it had time to settle
+            if !self.overlay_front || self.overlay_at.elapsed() < DOUBLE_PRESS { SetTimer(Some(self.main), TIMER_FRONT, 80, None); }
+        }
     }
 
     fn render_overlay(&mut self) {
@@ -426,7 +479,7 @@ impl App {
     fn exec(&mut self, cmds: Vec<Command>) {
         for c in cmds {
             match c {
-                Command::Close => self.close_overlay(),
+                Command::Close => { note("select: closed"); self.close_overlay(); }
                 Command::Read => {
                     let Some(ov) = self.overlay.as_mut() else { continue };
                     let Some(r) = ov.sel_px() else { continue };
@@ -743,6 +796,7 @@ impl App {
             }
             WM_TIMER => match w.0 {
                 TIMER_TRAY => { unsafe { let _ = KillTimer(Some(self.main), TIMER_TRAY); } self.trigger(Source::Screen, "tray"); }
+                TIMER_FRONT => { unsafe { let _ = KillTimer(Some(self.main), TIMER_FRONT); } self.check_front(); }
                 TIMER_PERF => { let open = self.overlay.is_some(); if let Some(p) = self.perf.as_mut() { p.tick(open); } }
                 _ => {}
             },
@@ -758,7 +812,7 @@ impl App {
                 return Some(LRESULT(1));
             }
             WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_DPICHANGED => {
-                if msg == WM_DISPLAYCHANGE && self.overlay.is_some() { self.close_overlay(); }
+                if msg == WM_DISPLAYCHANGE && self.overlay.is_some() { note("select: closed, the display changed"); self.close_overlay(); }
                 let (side, pos) = (self.cfg.edge_side, self.cfg.edge_pos);
                 if let Some(e) = self.edge.as_mut() { e.place(side, pos); }
             }
@@ -785,7 +839,10 @@ impl App {
                 Some(LRESULT(1))
             }
             WM_ACTIVATE if (w.0 & 0xffff) as u32 == WA_INACTIVE => {
+                // not used yet: Windows gives the front back to the app before; `check_front` asks again
+                if !self.overlay_front || self.overlay_at.elapsed() < DOUBLE_PRESS { note("select: lost the front while opening, stays open"); return Some(LRESULT(0)); }
                 // another window came to the front (Alt+Tab, a notification): stop covering the screen
+                note("select: closed, another window came to the front");
                 self.close_overlay();
                 Some(LRESULT(0))
             }
@@ -963,7 +1020,7 @@ fn forward(args: &[String]) {
 pub fn run(args: Vec<String>, hosted_mode: bool, start: Instant) {
     HOSTED.store(hosted_mode, std::sync::atomic::Ordering::Relaxed);
     // a second trigger while the first one is still starting up is a double tap, not another instance
-    if hosted_mode && HOSTED_RUN.swap(true, std::sync::atomic::Ordering::Relaxed) { return; }
+    if hosted_mode && HOSTED_RUN.swap(true, std::sync::atomic::Ordering::Relaxed) { note("select: still starting"); return; }
     unsafe {
         let mut mutex = sys::CreateMutexW(std::ptr::null(), BOOL(0), w!("Local\\GalaxyStudio.Select"));
         if GetLastError() == ERROR_ALREADY_EXISTS {
@@ -987,6 +1044,7 @@ pub fn run(args: Vec<String>, hosted_mode: bool, start: Instant) {
         let main = CreateWindowExW(WS_EX_TOOLWINDOW, MAIN_CLASS, w!("Cosmos Select"), WS_POPUP, 0, 0, 0, 0, None, None, Some(instance()), None)
             .unwrap_or_else(|_| fatal("Cosmos Select could not create its window."));
         MAIN_HWND.store(main.0 as isize, std::sync::atomic::Ordering::Relaxed);
+        note(&format!("select: started after {} ms", start.elapsed().as_millis()));
         let taskbar_created = RegisterWindowMessageW(w!("TaskbarCreated"));
         let settings_changed = RegisterWindowMessageW(w!("GalaxyStudio.SettingsChanged"));
         // let Explorer's TaskbarCreated broadcast and our second instance's WM_COPYDATA through
@@ -1006,7 +1064,7 @@ pub fn run(args: Vec<String>, hosted_mode: bool, start: Instant) {
         let perf_on = args.iter().any(|a| a.eq_ignore_ascii_case("--perf")) || std::env::var("GALAXY_PERF").is_ok_and(|v| v == "1");
         let app = App {
             start, cfg, look, main, tray: tray::Tray::new(main, WM_TRAY, !hosted_mode), taskbar_created, hotkey: None, hotkey_note: None,
-            dev: None, ov_surface: None, overlay: None, overlay_hwnd: HWND::default(), overlay_cursor: egui::CursorIcon::Default,
+            dev: None, ov_surface: None, overlay: None, overlay_hwnd: HWND::default(), overlay_at: start, overlay_front: false, overlay_tries: 0, overlay_cursor: egui::CursorIcon::Default,
             user_tex: HashMap::new(), session: 0, sink: ocr::Sink { tx, hwnd: main.0 as isize, msg: WM_WORKER }, rx,
             settings: None, settings_place: None, settings_changed, edge: None, win_event: None, perf: None, pending_args: vec![(args, false)], warmed: false,
         };
@@ -1031,6 +1089,7 @@ pub fn run(args: Vec<String>, hosted_mode: bool, start: Instant) {
                     with_app(|a| { a.close_overlay(); a.close_settings(); hook::uninstall(); });
                     if let Some(h) = with_app(|a| a.win_event.take()).flatten() { let _ = sys::UnhookWinEvent(h); }
                     APP.with(|a| *a.borrow_mut() = None);
+                    note("select: at rest");
                     MAIN_HWND.store(0, std::sync::atomic::Ordering::Relaxed);
                     let _ = DestroyWindow(main);
                     MUTEX.store(0, std::sync::atomic::Ordering::Relaxed);

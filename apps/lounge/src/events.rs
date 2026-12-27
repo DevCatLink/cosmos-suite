@@ -34,6 +34,8 @@ pub enum Ev {
     Hint(String),
     /// The page started or stopped playing sound.
     Audio(bool),
+    /// Discord's call buttons were looked at, or (`press`) one was to be pressed. `None` = no call.
+    Call { seen: Option<crate::call::Seen>, press: Option<crate::call::Press> },
     /// Something on the page (a stream, a video) went full screen or left it.
     PageFullscreen(bool),
     /// `--check`: the picture was saved (or not).

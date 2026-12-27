@@ -87,6 +87,10 @@ Everything is in `%LOCALAPPDATA%\GalaxyStudio\Desktop\`:
 
 The colours follow the shared Cosmos Suite look in `%LOCALAPPDATA%\GalaxyStudio\suite.json`.
 
+## What's new in 0.4.3
+
+- The **Next photo** button on the photo widget stays where it is while the pointer is on it, and reacts to every click.
+
 ## What's new in 0.2.0 (polish pass)
 * Right-click menus are frosted glass (One UI 9: blurred background, dark tint, thin light edge) when
   Windows' Transparency effects are on and Battery saver is off; solid dark otherwise.
@@ -113,6 +117,11 @@ The colours follow the shared Cosmos Suite look in `%LOCALAPPDATA%\GalaxyStudio\
 ## What's new in 0.2.4
 - **Two screens:** a video wallpaper now plays on every screen, each with the whole picture, instead of only on the main one. Each screen pauses its own video while a window covers it.
 - There is now a version for x64 PCs (Ryzen/Intel) next to the ARM64 one for the Galaxy Book.
+
+## What's new in 0.4.2
+
+- Deleting something Windows can't put in the recycle bin (too large, or on a drive without one) asks first, because then it's for good.
+- Fixed a possible crash when Cosmos Desktop closes.
 
 ## What's new in 0.4.1
 

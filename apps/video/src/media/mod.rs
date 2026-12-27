@@ -3,14 +3,19 @@
 pub mod decoder;
 #[path = "../../../common/media/mp4.rs"]
 pub mod mp4;
+#[path = "../../../common/media/mp3.rs"]
 mod mp3;
 pub mod probe;
 pub mod proxy;
+#[path = "../../../common/media/sound.rs"]
+pub mod sound;
 
-use std::hash::{Hash, Hasher};
+pub use sound::AudioData;
+use sound::{cache_key, keep_part, part_tag};
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use windows::Win32::Graphics::Direct3D11::*;
@@ -18,17 +23,6 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MediaKind { Video, Audio, Image }
-
-/// Decoded audio: 48 kHz stereo i16, memory-mapped from the cache file so Windows can page it.
-pub struct AudioData { map: memmap2::Mmap }
-
-impl AudioData {
-    pub fn samples(&self) -> &[i16] {
-        let b = &self.map[..];
-        unsafe { std::slice::from_raw_parts(b.as_ptr() as *const i16, b.len() / 2) }
-    }
-    pub fn frames(&self) -> usize { self.map.len() / 4 }
-}
 
 pub struct GpuImage { pub _tex: ID3D11Texture2D, pub srv: ID3D11ShaderResourceView }
 
@@ -111,16 +105,6 @@ pub fn cache_dir() -> PathBuf {
     base.join("GalaxyStudio").join("Video").join("cache")
 }
 
-fn cache_key(path: &Path) -> String {
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    path.hash(&mut h);
-    if let Ok(m) = std::fs::metadata(path) {
-        m.len().hash(&mut h);
-        if let Ok(t) = m.modified() { t.hash(&mut h); }
-    }
-    format!("{:016x}", h.finish())
-}
-
 /// Settings → "Build optimized media automatically".
 pub static AUTO_OPTIMIZE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
@@ -155,18 +139,6 @@ pub fn clear_cache(suffixes: &[&str]) -> (usize, usize) {
 pub fn is_image(path: &Path) -> bool {
     matches!(path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref(),
         Some("jpg" | "jpeg" | "png" | "bmp" | "gif" | "tif" | "tiff" | "heic" | "webp"))
-}
-
-/// Part of the name of unfinished cache files: two jobs (or two windows) that read the same file
-/// must not write into the same one.
-fn part_tag() -> String {
-    static N: AtomicU32 = AtomicU32::new(0);
-    format!("{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed))
-}
-
-/// A finished cache file takes its place. If that is in use, somebody else finished it first.
-fn keep_part(part: &Path, done: &Path) -> std::io::Result<()> {
-    std::fs::rename(part, done).or_else(|e| { let _ = std::fs::remove_file(part); if done.exists() { Ok(()) } else { Err(e) } })
 }
 
 fn worker(rx: Receiver<Job>, tx: Results) {
@@ -303,6 +275,15 @@ impl Library {
         idx
     }
 
+    /// A file that couldn't be opened is somewhere else now: read it from there. Clips keep their place.
+    pub fn found_at(&mut self, idx: usize, path: PathBuf) {
+        let Some(m) = self.items.get_mut(idx).filter(|m| m.error.is_some()) else { return };
+        m.name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        m.path = path.clone();
+        m.error = None;
+        let _ = self.tx.send(Job::Import { idx, path });
+    }
+
     /// Apply worker results; returns indices that just became ready.
     pub fn poll(&mut self, ctx: &egui::Context, device: &ID3D11Device) -> Vec<usize> {
         let mut ready = Vec::new();
@@ -329,8 +310,7 @@ impl Library {
                 }
                 Event::Audio { idx, cache, peaks } => {
                     let m = &mut self.items[idx];
-                    if let Ok(f) = std::fs::File::open(&cache)
-                        && let Ok(map) = unsafe { memmap2::Mmap::map(&f) } { m.audio = Some(Arc::new(AudioData { map })); }
+                    if let Ok(a) = AudioData::open(&cache) { m.audio = Some(Arc::new(a)); }
                     m.peaks = Arc::new(peaks);
                     m.audio_pending = false;
                 }

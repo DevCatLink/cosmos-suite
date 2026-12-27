@@ -1,0 +1,95 @@
+diff --git a/src/model_manager.cpp b/src/model_manager.cpp
+index d7fed61..44c702b 100644
+--- a/src/model_manager.cpp
++++ b/src/model_manager.cpp
+@@ -189,6 +189,24 @@ void ModelManager::set_split_buffer_type(Resource& resource, ggml_backend_t comp
+     residency_.set_split_devices(split_buft, device_limits);
+ }
+ 
++// Cosmos: 4 bit weights that stay on the processor go into ggml's rearranged form, which its fastest matrix code needs.
++static ggml_backend_buffer_type_t cpu_repack_buffer_type(ggml_backend_t backend, const ggml_tensor* tensor) {
++    if (backend == nullptr || !sd_backend_is_cpu(backend) || tensor->type != GGML_TYPE_Q4_0 || tensor->ne[1] % 8 != 0 ||
++        !ModelManager::tensor_shape_supports_split_buffer(tensor)) {
++        return nullptr;
++    }
++    static ggml_backend_buffer_type_t repack = [](ggml_backend_dev_t dev) -> ggml_backend_buffer_type_t {
++        auto extra = (ggml_backend_dev_get_extra_bufts_t)ggml_backend_reg_get_proc_address(ggml_backend_dev_backend_reg(dev), "ggml_backend_dev_get_extra_bufts");
++        for (auto* type = extra ? extra(dev) : nullptr; type && *type; ++type) {
++            if (std::string_view(ggml_backend_buft_name(*type)) == "CPU_REPACK") {
++                return *type;
++            }
++        }
++        return nullptr;
++    }(ggml_backend_get_device(backend));
++    return repack;
++}
++
+ bool ModelManager::register_param_tensors(Resource& resource, ModelComponent component, std::map<std::string, ggml_tensor*> tensors, ResidencyMode residency_mode, ggml_backend_t compute_backend, ggml_backend_t params_backend, size_t* registered_tensor_size, bool allow_split_buffer, bool params_follow_compute_backend, const std::map<ggml_tensor*, enum ggml_op>* tensor_ops, ModelLoader::FileId source_file, SDVersion source_version) {
+     if (component == ModelComponent::Count) {
+         LOG_ERROR("model manager tensor component is invalid");
+@@ -239,6 +257,9 @@ bool ModelManager::register_param_tensors(Resource& resource, ModelComponent com
+                 state->usage_op = op_it->second;
+             }
+         }
++        if (state->split_buffer_type == nullptr && state->usage_op == GGML_OP_NONE && compute_backend == params_backend) {
++            state->split_buffer_type = cpu_repack_buffer_type(compute_backend, tensor);
++        }
+         new_states.push_back(std::move(state));
+     }
+ 
+diff --git a/src/tokenizers/vocab/vocab.cpp b/src/tokenizers/vocab/vocab.cpp
+index 49d4493..8022f9f 100644
+--- a/src/tokenizers/vocab/vocab.cpp
++++ b/src/tokenizers/vocab/vocab.cpp
+@@ -1,12 +1,7 @@
++// Cosmos AI: only the word lists that FLUX.2 klein needs. The others make the program 40 MB larger.
+ #include "vocab.h"
+ #include "clip_merges.hpp"
+-#include "gemma_merges.hpp"
+-#include "gemma_vocab.hpp"
+-#include "mistral_merges.hpp"
+-#include "mistral_vocab.hpp"
+ #include "qwen_merges.hpp"
+-#include "t5.hpp"
+-#include "umt5.hpp"
+ 
+ std::string load_clip_merges() {
+     std::string merges_utf8_str(reinterpret_cast<const char*>(clip_merges_utf8_c_str), sizeof(clip_merges_utf8_c_str));
+@@ -19,31 +14,25 @@ std::string load_qwen2_merges() {
+ }
+ 
+ std::string load_mistral_merges() {
+-    std::string merges_utf8_str(reinterpret_cast<const char*>(mistral_merges_utf8_c_str), sizeof(mistral_merges_utf8_c_str));
+-    return merges_utf8_str;
++    return {};
+ }
+ 
+ std::string load_mistral_vocab_json() {
+-    std::string json_str(reinterpret_cast<const char*>(mistral_vocab_json_utf8_c_str), sizeof(mistral_vocab_json_utf8_c_str));
+-    return json_str;
++    return {};
+ }
+ 
+ std::string load_t5_tokenizer_json() {
+-    std::string json_str(reinterpret_cast<const char*>(t5_tokenizer_json_str), sizeof(t5_tokenizer_json_str));
+-    return json_str;
++    return {};
+ }
+ 
+ std::string load_umt5_tokenizer_json() {
+-    std::string json_str(reinterpret_cast<const char*>(umt5_tokenizer_json_str), sizeof(umt5_tokenizer_json_str));
+-    return json_str;
++    return {};
+ }
+ 
+ std::string load_gemma_merges() {
+-    std::string merges_utf8_str(reinterpret_cast<const char*>(gemma_merges_utf8_c_str), sizeof(gemma_merges_utf8_c_str));
+-    return merges_utf8_str;
++    return {};
+ }
+ 
+ std::string load_gemma_vocab_json() {
+-    std::string json_str(reinterpret_cast<const char*>(gemma_vocab_json_utf8_c_str), sizeof(gemma_vocab_json_utf8_c_str));
+-    return json_str;
++    return {};
+ }

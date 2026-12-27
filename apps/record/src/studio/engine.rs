@@ -22,11 +22,15 @@ use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::Threading::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 use windows::core::Interface;
 
 use super::find;
 use super::model::*;
+use super::pictures::{Done, Loader, Pic, Show};
+use super::player::Player;
+use super::programs::Running;
 use super::render::{CamTex, Canvas, Fill, Layer, Renderer};
 use super::rtmp::{self, Publisher};
 use crate::config::Codec;
@@ -41,8 +45,15 @@ pub enum Cmd {
     Preview(u32, u32),
     Record(bool),
     Pause(bool),
+    /// Instant replay: keep the last seconds in memory, or stop that.
+    Keep(bool),
+    SaveReplay,
+    /// The program as a picture file.
+    Shot,
     /// Go live with this stream key, or end the stream.
     Live(Option<String>),
+    /// Play this source's video from the start.
+    Again(u64),
     /// The PC was locked: pause the recording, as the small recorder does.
     Locked(bool),
     Quit,
@@ -54,6 +65,7 @@ pub enum RecPhase { #[default] Off, On, Paused, Saving }
 #[derive(Clone, Debug)]
 pub enum News {
     Saved { path: PathBuf, secs: f64, bytes: u64, note: Option<String> },
+    Picture(PathBuf),
     Trouble(String),
 }
 
@@ -69,11 +81,16 @@ pub struct Caps {
 
 #[derive(Clone, Default)]
 pub struct Status {
-    /// Shared texture handle and size.
-    pub preview: Option<(isize, u32, u32)>,
+    /// Shared texture handle and size. In studio mode the first is the prepared scene, the second
+    /// what is on air; else only the first.
+    pub preview: [Option<(isize, u32, u32)>; 2],
+    /// Instant replay: seconds and bytes in memory.
+    pub keep: Option<(f64, usize)>,
     /// Real size of every running source.
     pub sizes: HashMap<u64, (u32, u32)>,
     pub errors: HashMap<u64, String>,
+    /// Why a program can't be heard, by its place in the mix.
+    pub silent: HashMap<usize, &'static str>,
     pub rec: RecPhase,
     pub rec_secs: f64,
     pub rec_bytes: u64,
@@ -93,12 +110,13 @@ pub struct Status {
     pub news: Vec<News>,
 }
 
-/// Loudest sample since the last look, linear, as f32 bits: sound left/right, microphone.
+/// Loudest sample since the last look, linear, as f32 bits: sound left/right, microphone, single programs.
 #[derive(Default)]
-pub struct Levels { v: [AtomicU32; 3] }
+pub struct Levels { v: [AtomicU32; LEVELS] }
+pub const LEVELS: usize = 3 + APPS;
 impl Levels {
     fn put(&self, i: usize, x: f32) { self.v[i].fetch_max(x.max(0.0).to_bits(), Ordering::Relaxed); }
-    pub fn take(&self) -> [f32; 3] { std::array::from_fn(|i| f32::from_bits(self.v[i].swap(0, Ordering::Relaxed))) }
+    pub fn take(&self) -> [f32; LEVELS] { std::array::from_fn(|i| f32::from_bits(self.v[i].swap(0, Ordering::Relaxed))) }
 }
 
 pub struct Engine {
@@ -132,6 +150,7 @@ impl Engine {
 
 impl Drop for Engine { fn drop(&mut self) { self.quit(); unsafe { let _ = CloseHandle(HANDLE(self.wake as _)); } } }
 
+#[derive(Clone)]
 struct Link { status: Arc<Mutex<Status>>, levels: Arc<Levels>, told: Arc<AtomicBool>, notify: Option<(isize, u32)>, wake: isize }
 
 impl Link {
@@ -243,6 +262,19 @@ struct Live {
     sent: (Instant, u64),
 }
 
+/// Instant replay: the last seconds, encoded, in memory.
+struct Keep {
+    enc: replay::VideoEncoder,
+    aac: Option<replay::AacEncoder>,
+    comp: gpu::Compositor,
+    ring: replay::Ring,
+    t0: i64,
+    tick: i64,
+    dur: i64,
+    seen: u64,
+    last_slot: Option<usize>,
+}
+
 /// The stream's clock starts a little above zero, so a picture that has to be decoded before it is
 /// shown (B-frames) never gets a time before the start.
 const LIVE_START_MS: i64 = 200;
@@ -250,8 +282,23 @@ const LIVE_START_MS: i64 = 200;
 /// A captured picture, the used part of its texture, and its size in pixels.
 type Shot = (capture::Frame, ID3D11ShaderResourceView, [f32; 2], (u32, u32));
 struct Cap { cap: capture::Capture, last: Option<Shot>, used: Instant }
-struct Cam { cam: camera::Camera, tex: Option<CamTex>, seq: u64, used: Instant }
-struct Still { made_of: String, made: Option<(ID3D11ShaderResourceView, (u32, u32))> }
+struct Cam { cam: camera::Camera, tex: Option<CamTex>, seq: u64, used: Instant, born: Instant, trouble: Option<String> }
+/// A video file that plays. `air`: it is heard and seen by the recording, not only while preparing.
+struct Vid { player: Player, tex: Option<CamTex>, seq: u64, air: bool, born: Instant, trouble: Option<String> }
+/// A running slideshow: its folder, order, and which state of the folder it knows.
+struct Slides { show: Show, folder: PathBuf, shuffle: bool, state: u64 }
+/// A camera or file that failed is tried again after this time: it may be plugged in, or be back.
+const RETRY: Duration = Duration::from_secs(3);
+/// Longest side of a picture source, which can be cut and enlarged, and of a slide.
+const BIG: u32 = 4096;
+const SLIDE: u32 = 2560;
+/// Microphone, its device, and gate, noise suppression and levelling.
+type Mic = (audio::Source, Option<String>, (bool, bool, bool));
+const NOT_ALONE: &str = "Can't be recorded";
+const TRACKS: usize = 3 + APPS;
+/// A program that is recorded on its own, while it runs.
+struct App { exe: String, heard: Option<(Running, audio::Source)>, tried: Instant, silent: Option<&'static str> }
+type Still = Result<(ID3D11ShaderResourceView, (u32, u32)), String>;
 
 /// Which running capture shows a source.
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
@@ -271,13 +318,34 @@ const LAG: i64 = 4_800;
 /// Which picture of a steady `fps` belongs to the moment `t`, and when that picture starts.
 fn tick_at(t: i64, fps: i64) -> i64 { (t * fps + fps - 1) / 10_000_000 }
 fn tick_time(tick: i64, fps: i64) -> i64 { tick * 10_000_000 / fps }
-const FADE: i64 = 3_000_000;
 /// A new scene waits at most this long for its sources to show something.
 const PATIENCE: Duration = Duration::from_millis(700);
 /// Captures and cameras of a scene that was left stay warm this long.
 const KEEP: Duration = Duration::from_secs(4);
 
 enum Out { Quit, DeviceLost }
+
+/// A moment (0..1) of the change from the picture `old` to the scene `new`.
+fn change(how: Transition, at: f32, mut new: Vec<Layer>, old: Layer) -> Vec<Layer> {
+    let at = at.clamp(0.0, 1.0);
+    // starts and ends gently
+    let k = at * at * (3.0 - 2.0 * at);
+    match how {
+        Transition::Cut => {}
+        Transition::Fade => new.push(Layer { opacity: 1.0 - at, ..old }),
+        // the old one is drawn last, so parts of new sources that reach over the edge stay hidden
+        Transition::Slide => {
+            for l in new.iter_mut() { l.rect[0] += 1.0 - k; }
+            new.push(Layer { rect: [-k, 0.0, 1.0, 1.0], ..old });
+        }
+        Transition::Swipe => new.push(Layer { rect: [k, 0.0, 1.0 - k, 1.0], uv: [k, 0.0, 1.0, 1.0], ..old }),
+        Transition::Black => {
+            if at < 0.5 { new = vec![old]; }
+            new.push(Layer { opacity: 1.0 - (at * 2.0 - 1.0).abs(), ..Layer::whole(Fill::Color([0.0; 3])) });
+        }
+    }
+    new
+}
 
 fn run(mut setup: Studio, rx: Receiver<Cmd>, link: Link) {
     unsafe {
@@ -297,13 +365,17 @@ fn run(mut setup: Studio, rx: Receiver<Cmd>, link: Link) {
         });
     }
     let mut size = (0, 0);
+    // instant replay was on when the driver restarted
+    let mut replay = false;
     let mut fails = 0;
     loop {
         let began = Instant::now();
         match Core::new(setup.clone(), &link, size) {
             Ok(mut c) => {
+                if replay { c.start_keep(); }
                 let out = c.run(&rx);
                 setup = c.set.clone();
+                replay = c.keep.is_some();
                 size = c.view;
                 c.shut_down();
                 match out {
@@ -336,7 +408,7 @@ struct Core<'a> {
     fade: Option<i64>,
     canvas: Canvas,
     before: Option<Canvas>,
-    preview: Option<Canvas>,
+    preview: [Option<Canvas>; 2],
     view: (u32, u32),
     preview_seen: u64,
     preview_at: i64,
@@ -344,22 +416,41 @@ struct Core<'a> {
     change: u64,
     drawn: u64,
     caps: HashMap<Key, Cap>,
-    keys: HashMap<u64, Key>,
+    /// Which capture shows a source of this kind.
+    keys: Vec<(Kind, Key)>,
     cams: HashMap<Option<String>, Cam>,
-    stills: HashMap<u64, Still>,
+    vids: HashMap<(u64, PathBuf), Vid>,
+    /// Texts by what they were made of.
+    stills: HashMap<String, Still>,
+    loader: Loader,
+    pics: HashMap<Pic, Still>,
+    folders: HashMap<PathBuf, Vec<PathBuf>>,
+    /// Counts what changed in the folders.
+    listed: u64,
+    shows: HashMap<u64, Slides>,
+    /// The slideshows that run now, and their seconds per picture.
+    slides: Vec<(u64, u32)>,
+    moment: Moment,
     errors: HashMap<u64, String>,
     frame_ev: HANDLE,
     timer: HANDLE,
     clock: Arc<audio::Clock>,
     mixer: Arc<audio::Mixer>,
     sound: Option<audio::Source>,
-    /// Microphone, its device, and gate and noise suppression.
-    mic: Option<(audio::Source, Option<String>, (bool, bool))>,
-    pcm: [Vec<f32>; 2],
+    mic: Option<Mic>,
+    apps: HashMap<usize, App>,
+    talk: audio::Ramp,
+    duck: audio::Ramp,
+    limit: audio::Limiter,
+    /// The PC, the microphone, video files, single programs.
+    pcm: [Vec<f32>; TRACKS],
     both: Vec<f32>,
     pcm16: Vec<i16>,
     rec: Option<Rec>,
     live: Option<Live>,
+    keep: Option<Keep>,
+    /// Files being written on their own threads.
+    saving: Vec<JoinHandle<()>>,
     locked: bool,
     frames: u32,
     second: Instant,
@@ -379,7 +470,7 @@ impl<'a> Core<'a> {
             let mut s = link.status.lock().unwrap();
             let hevc = !s.caps.looked || s.caps.codecs.iter().any(|c| c.0 == Codec::Hevc);
             (s.caps.gpu, s.caps.tier) = (gpu, if hevc { tier } else { Tier::Light });
-            s.preview = None;
+            s.preview = [None; 2];
         }
         let (w, h) = set.size.px();
         let canvas = r.canvas(w, h, false)?;
@@ -389,12 +480,13 @@ impl<'a> Core<'a> {
         let clock = Arc::new(audio::Clock::new());
         clock.start(qpc_100ns());
         let mut c = Core {
-            link, dev, r, tier, scene: set.scene().clone(), set, next: None, fade: None, canvas, before: None, preview: None, view, preview_seen: 0, preview_at: 0,
-            change: 1, drawn: 0, caps: HashMap::new(), keys: HashMap::new(), cams: HashMap::new(), stills: HashMap::new(), errors: HashMap::new(),
-            frame_ev: ev, timer, mixer: Arc::new(audio::Mixer::new(clock.clone(), 2)), clock, sound: None, mic: None, pcm: Default::default(), both: Vec::new(), pcm16: Vec::new(),
-            rec: None, live: None, locked: false, frames: 0, second: Instant::now(), usage: crate::perf::Usage::new(), disk: None,
+            link, dev, r, tier, scene: set.program().clone(), set, next: None, fade: None, canvas, before: None, preview: [None, None], view, preview_seen: 0, preview_at: 0,
+            change: 1, drawn: 0, caps: HashMap::new(), keys: Vec::new(), cams: HashMap::new(), vids: HashMap::new(), stills: HashMap::new(), loader: Loader::new(ev), pics: HashMap::new(), folders: HashMap::new(), listed: 0, shows: HashMap::new(), slides: Vec::new(), moment: Moment::default(), errors: HashMap::new(),
+            frame_ev: ev, timer, mixer: Arc::new(audio::Mixer::new(clock.clone(), TRACKS)), clock, sound: None, mic: None, apps: HashMap::new(), talk: audio::Ramp::new(0.0), duck: audio::Ramp::new(1.0), limit: audio::Limiter::new(0.97), pcm: Default::default(), both: Vec::new(), pcm16: Vec::new(),
+            rec: None, live: None, keep: None, saving: Vec::new(), locked: false, frames: 0, second: Instant::now(), usage: crate::perf::Usage::new(), disk: None,
         };
         c.sync_sound();
+        c.tick(0);
         c.sync_sources();
         Ok(c)
     }
@@ -414,15 +506,18 @@ impl<'a> Core<'a> {
     fn setup(&mut self, set: Studio) {
         let was = self.capture_fps();
         let old = std::mem::replace(&mut self.set, set);
-        let new = self.set.scene().clone();
-        if new.id == self.scene.id {
-            if new != self.scene { self.scene = new; self.touch(); }
-            self.next = None;
+        let new = self.set.program().clone();
+        if old.takes != self.set.takes {
+            self.next = Some((new, Instant::now()));
         } else if let Some((s, _)) = self.next.as_mut().filter(|n| n.0.id == new.id) {
             *s = new;
+        } else if new.id == self.scene.id {
+            if new != self.scene { self.scene = new; self.touch(); }
+            self.next = None;
         } else {
             self.next = Some((new, Instant::now()));
         }
+        if self.set.prepare != old.prepare || self.set.prepare && self.set.scene() != old.scene() { self.touch(); }
         // on the running captures: starting them again would put black pictures into a recording
         let fps = self.capture_fps();
         for c in self.caps.values() {
@@ -430,6 +525,9 @@ impl<'a> Core<'a> {
             if was != fps { c.cap.set_fps(fps); }
         }
         if old.size != self.set.size && self.rec.is_none() && self.live.is_none() { self.resize(); }
+        // another size starts it again too, in `resize`
+        if self.keep.is_some() && (old.fps, old.quality) != (self.set.fps, self.set.quality) { self.start_keep(); }
+        if let Some(k) = &mut self.keep { k.ring.set_secs(self.set.replay_secs); }
         self.sync_sound();
         self.sync_sources();
     }
@@ -438,7 +536,7 @@ impl<'a> Core<'a> {
         let (w, h) = self.set.size.px();
         if (self.canvas.w, self.canvas.h) == (w, h) { return; }
         match self.r.canvas(w, h, false) {
-            Ok(c) => { self.canvas = c; self.before = None; self.fade = None; self.drawn = 0; self.stills.clear(); self.touch(); }
+            Ok(c) => { self.canvas = c; self.before = None; self.fade = None; self.drawn = 0; self.stills.clear(); self.stop_videos(); self.touch(); if self.keep.is_some() { self.start_keep(); } }
             Err(e) => self.link.trouble(e),
         }
     }
@@ -447,13 +545,51 @@ impl<'a> Core<'a> {
         if self.sound.is_none() { self.sound = Some(audio::spawn(audio::Endpoint::Loopback, self.mixer.clone(), 0, audio::Voice::default())); }
         // the microphone only runs while it is on (Windows shows when an app listens)
         let want = !self.set.mic.muted;
-        let fits = self.mic.as_ref().is_some_and(|m| m.1 == self.set.mic_device && m.2 == (self.set.gate, self.set.denoise));
+        let fits = self.mic.as_ref().is_some_and(|m| m.1 == self.set.mic_device && m.2 == (self.set.gate, self.set.denoise, self.set.level));
         if !want || !fits { self.mic = None; }
         if want && self.mic.is_none() {
-            let voice = audio::Voice { denoise: self.set.denoise, gate_db: self.set.gate.then_some(-48.0), gain: self.set.mic_boost };
+            let voice = audio::Voice { denoise: self.set.denoise, gate_db: self.set.gate.then_some(-48.0), gain: self.set.mic_boost, level: self.set.level };
             let s = audio::spawn(audio::Endpoint::Mic(self.set.mic_device.clone()), self.mixer.clone(), 1, voice);
-            self.mic = Some((s, self.set.mic_device.clone(), (self.set.gate, self.set.denoise)));
+            self.mic = Some((s, self.set.mic_device.clone(), (self.set.gate, self.set.denoise, self.set.level)));
         }
+        if let Some(s) = &self.sound { s.dials.set_delay(self.set.sound_delay); }
+        if let Some((s, ..)) = &self.mic { s.dials.set_gain(self.set.mic_boost); s.dials.set_delay(self.set.mic_delay); }
+        self.sync_apps();
+    }
+
+    /// Listen to the chosen programs, as soon as they run and again when they were started anew.
+    fn sync_apps(&mut self) {
+        let set = &self.set;
+        self.apps.retain(|slot, a| set.apps.iter().any(|x| x.slot == *slot && x.exe == a.exe));
+        let long_ago = Instant::now().checked_sub(RETRY * 2);
+        for x in &set.apps {
+            let a = self.apps.entry(x.slot).or_insert_with(|| App { exe: x.exe.clone(), heard: None, tried: long_ago.unwrap_or_else(Instant::now), silent: None });
+            if let Some((p, s)) = &a.heard {
+                let broken = s.error.lock().unwrap().take();
+                if let Some(e) = &broken {
+                    // tried again every few seconds, written down once
+                    if a.silent != Some(NOT_ALONE) { crate::sys::log(&format!("big window, sound of one program: {e}")); }
+                    a.silent = Some(NOT_ALONE);
+                }
+                if broken.is_some() || !p.alive() { a.heard = None; }
+                if broken.is_none() && a.heard.is_none() { a.silent = Some("Not running"); }
+            }
+            if a.heard.is_none() && a.tried.elapsed() >= RETRY {
+                a.tried = Instant::now();
+                match Running::find(&a.exe) {
+                    Some(p) => {
+                        let s = audio::spawn(audio::Endpoint::Process(p.pid), self.mixer.clone(), 3 + x.slot, audio::Voice::default());
+                        a.heard = Some((p, s));
+                        if a.silent == Some("Not running") { a.silent = None; }
+                    }
+                    None => a.silent = Some("Not running"),
+                }
+            } else if a.tried.elapsed() >= RETRY { a.silent = None; }
+            if let Some((_, s)) = &a.heard { s.dials.set_delay(set.sound_delay); }
+        }
+        let silent: HashMap<usize, &'static str> = self.apps.iter().filter_map(|(k, a)| Some((*k, a.silent?))).collect();
+        let mut st = self.link.status.lock().unwrap();
+        if st.silent != silent { st.silent = silent; drop(st); self.link.tell(); }
     }
 
     /// Start what the scene needs, let go of what it no longer does.
@@ -461,11 +597,16 @@ impl<'a> Core<'a> {
         let t = Instant::now();
         let fps = self.capture_fps();
         let mut errors = HashMap::new();
-        let all: Vec<Source> = self.next.iter().flat_map(|n| n.0.sources.iter()).chain(&self.scene.sources).filter(|s| s.visible).cloned().collect();
-        let mut done = HashSet::new();
+        let (mut pics, mut folders) = (Vec::<Pic>::new(), Vec::new());
+        let program: Vec<Source> = self.next.iter().map(|n| &n.0).chain([&self.scene]).flat_map(|s| &s.sources).filter(|s| s.visible).cloned().collect();
+        let all = self.wanted();
         self.keys.clear();
-        for s in &all {
-            if !done.insert(s.id) { continue; }
+        self.slides.clear();
+        let mut videos = HashSet::new();
+        for (i, s) in all.iter().enumerate() {
+            // in studio mode the same source can be there twice, as it is on air and as it is prepared
+            if all[..i].iter().any(|x| x.id == s.id && x.kind == s.kind) { continue; }
+            errors.remove(&s.id);
             match &s.kind {
                 Kind::Display { .. } | Kind::Window { .. } => {
                     let Some(target) = find::target(&s.kind) else {
@@ -481,45 +622,174 @@ impl<'a> Core<'a> {
                             Err(e) => { errors.insert(s.id, e); continue; }
                         }
                     }
-                    self.keys.insert(s.id, key);
+                    self.keys.push((s.kind.clone(), key));
                 }
                 Kind::Camera { link, .. } => {
-                    let c = self.cams.entry(link.clone()).or_insert_with(|| Cam { cam: camera::start(link.clone(), 1280, self.frame_ev), tex: None, seq: 0, used: t });
+                    let start = || camera::start_exactly(link.clone(), 1280, self.frame_ev);
+                    let c = self.cams.entry(link.clone()).or_insert_with(|| Cam { cam: start(), tex: None, seq: 0, used: t, born: t, trouble: None });
                     c.used = t;
-                    if let Some(e) = c.cam.error.lock().unwrap().clone() { errors.insert(s.id, e); }
+                    let e = c.cam.error.lock().unwrap().clone();
+                    if let Some(e) = e {
+                        // not the last picture for ever
+                        if c.tex.take().is_some() { self.change += 1; }
+                        c.trouble = Some(e);
+                        if c.born.elapsed() >= RETRY { (c.cam, c.seq, c.born) = (start(), 0, t); }
+                    }
+                    if let Some(e) = &c.trouble { errors.insert(s.id, e.clone()); }
                 }
-                Kind::Image { .. } | Kind::Text { .. } => {
-                    let h = self.canvas.h;
-                    let made_of = match &s.kind { Kind::Text { .. } => format!("{h} {:?}", s.kind), k => format!("{k:?}") };
-                    if self.stills.get(&s.id).is_none_or(|x| x.made_of != made_of) {
-                        let img = match &s.kind {
-                            Kind::Image { path } => super::still::picture(path),
-                            Kind::Text { text, size, color, bold, plate } => super::still::text(text, (size * h as f32) as u32, *color, *bold, *plate).ok_or_else(|| "This text could not be drawn.".into()),
-                            _ => continue,
-                        };
-                        let made = match img { Ok(i) => match self.r.upload(&i) {
-                            Some(v) => Some((v, (i.w, i.h))),
-                            None => { errors.insert(s.id, "The graphics chip can't show this picture.".into()); None }
-                        }, Err(e) => { errors.insert(s.id, e); None } };
-                        self.stills.insert(s.id, Still { made_of, made });
-                        self.change += 1;
-                    } else if self.stills[&s.id].made.is_none()
-                        && let Some(e) = self.errors.get(&s.id) { errors.insert(s.id, e.clone()); }
+                Kind::Video { path, looped, volume } => {
+                    let key = (s.id, path.clone());
+                    // as it is on air counts, that one comes first
+                    if !videos.insert(key.clone()) { continue; }
+                    let air = program.iter().any(|x| x.id == s.id && matches!(&x.kind, Kind::Video { path: p, .. } if p == path));
+                    let start = || Player::start(path.clone(), (self.canvas.w, self.canvas.h), self.mixer.clone(), 2, self.frame_ev);
+                    let v = self.vids.entry(key).or_insert_with(|| Vid { player: start(), tex: None, seq: 0, air, born: t, trouble: None });
+                    let e = v.player.error.lock().unwrap().clone();
+                    if let Some(e) = e {
+                        if v.tex.take().is_some() { self.change += 1; }
+                        v.trouble = Some(e);
+                        if v.born.elapsed() >= RETRY {
+                            self.saving.extend(std::mem::replace(&mut v.player, start()).stop());
+                            (v.seq, v.born) = (0, t);
+                        }
+                    } else if air && !v.air {
+                        // it played while it was prepared: on air it begins at the start
+                        v.player.again();
+                        v.tex = None;
+                    }
+                    v.air = air;
+                    v.player.set(*looped, if air { volume.clamp(0.0, 1.0).powi(3) } else { 0.0 });
+                    if let Some(e) = &v.trouble { errors.insert(s.id, e.clone()); }
                 }
-                Kind::Color { .. } => {}
+                Kind::Slides { folder, secs, shuffle } => {
+                    if self.slides.iter().any(|x| x.0 == s.id) { continue; }
+                    self.slides.push((s.id, *secs));
+                    folders.push(folder.clone());
+                    let files = self.folders.get(folder);
+                    let x = self.shows.entry(s.id).or_insert_with(|| Slides { show: Show::default(), folder: folder.clone(), shuffle: *shuffle, state: 0 });
+                    if let Some(files) = files.filter(|_| (x.state, x.shuffle, &x.folder) != (self.listed, *shuffle, folder)) {
+                        let good = files.iter().filter(|p| !matches!(self.pics.get(&((*p).clone(), SLIDE)), Some(Err(_)))).cloned().collect();
+                        x.show.files(good, *shuffle);
+                        (x.state, x.shuffle, x.folder) = (self.listed, *shuffle, folder.clone());
+                    }
+                    if files.is_some() && x.show.next().is_none() { errors.insert(s.id, "There are no pictures in this folder.".into()); }
+                    pics.extend([x.show.now.as_ref(), x.show.old.as_ref(), x.show.next()].into_iter().flatten().map(|p| (p.clone(), SLIDE)));
+                }
+                Kind::Image { path } => {
+                    let p = (path.clone(), BIG);
+                    if let Some(Err(e)) = self.pics.get(&p) { errors.insert(s.id, e.clone()); }
+                    pics.push(p);
+                }
+                Kind::Text { .. } | Kind::Color { .. } => {}
             }
         }
         self.caps.retain(|_, c| c.used.elapsed() < KEEP);
         self.cams.retain(|_, c| c.used.elapsed() < KEEP);
-        self.stills.retain(|id, _| self.set.scenes.iter().any(|s| s.sources.iter().any(|x| x.id == *id)));
+        let ended: Vec<_> = self.vids.keys().filter(|k| !videos.contains(k)).cloned().collect();
+        for k in ended { self.stop_video(&k); }
+        // pictures of the other scenes stay loaded
+        let others = self.set.scenes.iter().flat_map(|s| &s.sources).filter_map(|s| if let Kind::Image { path } = &s.kind { Some((path.clone(), BIG)) } else { None }).filter(|p| self.pics.contains_key(p));
+        pics.extend(others);
+        let mut once = HashSet::new();
+        pics.retain(|p| once.insert(p.clone()));
+        // a broken slide is remembered, so it isn't tried again and again
+        self.pics.retain(|p, v| once.contains(p) || p.1 == SLIDE && v.is_err());
+        self.folders.retain(|f, _| folders.contains(f));
+        self.loader.ask(pics, folders);
+        self.sync_stills(&all);
+        for s in &all { if let Some(Err(e)) = self.still_key(s).and_then(|k| self.stills.get(&k)) { errors.insert(s.id, e.clone()); } }
         self.errors = errors;
         self.publish();
+    }
+
+    fn stop_video(&mut self, key: &(u64, PathBuf)) {
+        // it ends on its own thread, which is waited for only when everything ends
+        if let Some(v) = self.vids.remove(key) { self.saving.retain(|t| !t.is_finished()); self.saving.extend(v.player.stop()); }
+    }
+
+    fn stop_videos(&mut self) { for k in self.vids.keys().cloned().collect::<Vec<_>>() { self.stop_video(&k); } }
+
+    /// Pictures and folders that were read, and changes in the slideshows.
+    fn pictures(&mut self, now: i64) {
+        let done = self.loader.take();
+        let news = !done.is_empty();
+        for d in done {
+            match d {
+                Done::Folder(f, files) => { self.pics.retain(|p, v| v.is_ok() || p.1 != SLIDE || !p.0.starts_with(&f)); self.folders.insert(f, files); self.listed += 1; }
+                Done::Picture(p, img) => {
+                    let made = img.and_then(|i| self.r.upload(&i).map(|v| (v, (i.w, i.h))).ok_or_else(|| "The graphics chip can't show this picture.".into()));
+                    if p.1 == SLIDE && made.is_err() { self.listed += 1; }
+                    self.pics.insert(p, made);
+                }
+            }
+            self.touch();
+        }
+        if news { self.sync_sources(); }
+        for (id, secs) in self.slides.clone() {
+            let Some(x) = self.shows.get_mut(&id) else { continue };
+            let pics = &self.pics;
+            let moved = x.show.old.is_some();
+            let new = x.show.step(now, secs, |p| matches!(pics.get(&(p.to_path_buf(), SLIDE)), Some(Ok(_))));
+            if new || moved { self.change += 1; }
+            // the next one is loaded in good time, and the window learns the new size
+            if new { self.sync_sources(); }
+        }
+    }
+
+    fn sliding(&self) -> bool { self.slides.iter().any(|s| self.shows.get(&s.0).is_some_and(|x| x.show.old.is_some())) }
+
+    /// The visible sources of every scene that is shown somewhere.
+    fn wanted(&self) -> Vec<Source> {
+        let edited = self.set.prepare.then(|| self.set.scene());
+        self.next.iter().map(|n| &n.0).chain([&self.scene]).chain(edited).flat_map(|s| &s.sources).filter(|s| s.visible).cloned().collect()
+    }
+
+    /// What a text is made of.
+    fn still_key(&self, s: &Source) -> Option<String> {
+        match &s.kind {
+            Kind::Text { text, size, color, bold, plate, tick } => Some(format!("{} {color:?} {bold} {plate} {}", (size * self.canvas.h as f32) as u32, tick.text(text, &self.moment))),
+            _ => None,
+        }
+    }
+
+    /// Draw the texts that are missing. True when there was something to do.
+    fn sync_stills(&mut self, all: &[Source]) -> bool {
+        let mut new = false;
+        for s in all {
+            let Some(key) = self.still_key(s) else { continue };
+            if self.stills.contains_key(&key) { continue; }
+            let img = match &s.kind {
+                Kind::Text { text, size, color, bold, plate, tick } => super::still::text(&tick.text(text, &self.moment), (size * self.canvas.h as f32) as u32, *color, *bold, *plate).ok_or_else(|| "This text could not be drawn.".into()),
+                _ => continue,
+            };
+            let made = img.and_then(|i| self.r.upload(&i).map(|v| (v, (i.w, i.h))).ok_or_else(|| "The graphics chip can't show this picture.".into()));
+            self.stills.insert(key, made);
+            new = true;
+        }
+        if new {
+            let keep: HashSet<String> = all.iter().filter_map(|s| self.still_key(s)).collect();
+            self.stills.retain(|k, _| keep.contains(k));
+            self.touch();
+        }
+        new
+    }
+
+    /// Clocks, countdowns and running times: draw them again when they show something else.
+    fn tick(&mut self, now: i64) {
+        let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+        let running = match (&self.live, &self.rec) { (Some(l), _) => now - l.t0, (_, Some(r)) => r.segs.total(now), _ => 0 } / 10_000_000;
+        let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+        let m = Moment { clock: (t.wHour, t.wMinute, t.wSecond), unix, running };
+        if m == std::mem::replace(&mut self.moment, m) { return; }
+        let all = self.wanted();
+        if all.iter().any(|s| matches!(s.kind, Kind::Text { tick, .. } if tick != Tick::None)) && self.sync_stills(&all) { self.publish(); }
     }
 
     /// Sizes and problems for the window.
     fn publish(&self) {
         let mut sizes = HashMap::new();
-        for s in self.scene.sources.iter().chain(self.next.iter().flat_map(|n| n.0.sources.iter())) {
+        // the scene that is being worked on last, so its sizes count
+        for s in &self.wanted() {
             if let Some((_, px, _)) = self.fill(s) { sizes.insert(s.id, px); }
         }
         let mut st = self.link.status.lock().unwrap();
@@ -533,46 +803,67 @@ impl<'a> Core<'a> {
         const ALL: [f32; 2] = [1.0, 1.0];
         match &s.kind {
             Kind::Display { .. } | Kind::Window { .. } => {
-                let key = self.keys.get(&s.id)?;
+                let key = &self.keys.iter().find(|k| k.0 == s.kind)?.1;
                 let (_, v, part, px) = self.caps.get(key)?.last.as_ref()?;
                 Some((if matches!(key, Key::Monitor(_)) { Fill::Opaque(v.clone()) } else { Fill::Picture(v.clone()) }, *px, *part))
             }
             Kind::Camera { link, .. } => { let t = self.cams.get(link)?.tex.as_ref()?; Some((t.fill(), (t.w, t.h), ALL)) }
-            Kind::Image { .. } | Kind::Text { .. } => { let (v, px) = self.stills.get(&s.id)?.made.as_ref()?; Some((Fill::Picture(v.clone()), *px, ALL)) }
+            Kind::Video { path, .. } => { let t = self.vids.get(&(s.id, path.clone()))?.tex.as_ref()?; Some((t.fill(), (t.w, t.h), ALL)) }
+            Kind::Image { path } => self.pic(path, BIG),
+            Kind::Slides { .. } => self.pic(self.shows.get(&s.id)?.show.now.as_ref()?, SLIDE),
+            Kind::Text { .. } => { let (v, px) = self.stills.get(&self.still_key(s)?)?.as_ref().ok()?; Some((Fill::Picture(v.clone()), *px, ALL)) }
             Kind::Color { color } => Some((Fill::Color(color.map(|c| c as f32 / 255.0)), (1, 1), ALL)),
         }
     }
 
+    fn pic(&self, path: &std::path::Path, side: u32) -> Option<(Fill, (u32, u32), [f32; 2])> {
+        let (v, px) = self.pics.get(&(path.to_path_buf(), side))?.as_ref().ok()?;
+        Some((Fill::Picture(v.clone()), *px, [1.0, 1.0]))
+    }
+
     fn layers(&self, scene: &Scene) -> Vec<Layer> {
         let aspect = self.canvas.w as f32 / self.canvas.h as f32;
-        scene.sources.iter().rev().filter(|s| s.visible).filter_map(|s| {
-            let (fill, px, part) = self.fill(s)?;
-            let mut uv = content_uv(s.shape, px);
+        let now = self.now();
+        let make = |s: &Source, (fill, px, part): (Fill, (u32, u32), [f32; 2])| {
+            let mut uv = content_uv(s, px);
             for (i, v) in uv.iter_mut().enumerate() { *v *= part[i % 2]; }
-            Some(Layer {
+            Layer {
                 rect: content_rect(s, Some(px), aspect), uv, fill, opacity: s.opacity.clamp(0.0, 1.0),
                 radius: match s.shape { Shape::Full => 0.0, Shape::Rounded => 0.08, Shape::Circle => 0.5 },
-                mirror: matches!(s.kind, Kind::Camera { mirror: true, .. }),
-                key: s.key.filter(|_| matches!(s.kind, Kind::Camera { .. })),
-            })
+                flip: flipped(s), key: s.key, tune: s.adjust.colours(),
+                px: ((px.0 as f32 / part[0]) as u32, (px.1 as f32 / part[1]) as u32),
+            }
+        };
+        scene.sources.iter().rev().filter(|s| s.visible).flat_map(|s| {
+            let mut new = self.fill(s).map(|f| make(s, f));
+            // the slide before, while the new one fades in over it
+            let slides = self.shows.get(&s.id).filter(|_| matches!(s.kind, Kind::Slides { .. }));
+            let old = slides.and_then(|x| self.pic(x.show.old.as_ref()?, SLIDE)).map(|f| make(s, f));
+            let k = slides.map_or(1.0, |x| x.show.fade(now));
+            let old = old.zip(new.as_mut()).map(|(mut o, n)| {
+                // where the new one doesn't cover it, it has to go by itself
+                if o.rect != n.rect || n.opacity < 1.0 { o.opacity *= 1.0 - k; }
+                n.opacity *= k;
+                o
+            });
+            [old, new].into_iter().flatten()
         }).collect()
     }
 
-    /// The scene now, with the old one fading out over it.
+    /// The program now, while a new scene takes over from the old one.
     fn picture(&self, now: i64) -> Vec<Layer> {
-        let mut v = self.layers(&self.scene);
-        if let (Some(t0), Some(b)) = (self.fade, &self.before) {
-            let left = 1.0 - ((now - t0) as f32 / FADE as f32).clamp(0.0, 1.0);
-            v.push(Layer { rect: [0.0, 0.0, 1.0, 1.0], uv: [0.0, 0.0, 1.0, 1.0], fill: Fill::Opaque(b.srv.clone()), radius: 0.0, opacity: left, mirror: false, key: None });
-        }
-        v
+        let v = self.layers(&self.scene);
+        let (Some(t0), Some(b)) = (self.fade, &self.before) else { return v };
+        change(self.set.transition, (now - t0) as f32 / self.fade_time() as f32, v, Layer::whole(Fill::Opaque(b.srv.clone())))
     }
+
+    fn fade_time(&self) -> i64 { self.set.transition_ms.max(1) as i64 * 10_000 }
 
     /// What the encoders read: texture, part of it, and where that lands in the output.
     fn program(&mut self, now: i64) -> (ID3D11ShaderResourceView, [f32; 4], [f32; 4]) {
         let layers = self.picture(now);
         // one screen or window: straight from the capture, no canvas in between
-        if let [Layer { rect: [x, y, w, h], uv, fill: Fill::Opaque(v), radius: 0.0, opacity, mirror: false, key: None }] = &layers[..]
+        if let [Layer { rect: [x, y, w, h], uv, fill: Fill::Opaque(v), radius: 0.0, opacity, flip: (false, false), key: None, tune: None, .. }] = &layers[..]
             && *opacity >= 1.0 { return (v.clone(), *uv, [*x, *y, x + w, y + h]); }
         if self.drawn != self.change {
             self.r.draw(&self.canvas, layers.into_iter());
@@ -602,10 +893,22 @@ impl<'a> Core<'a> {
         for c in self.cams.values_mut() {
             let f = c.cam.frame.lock().unwrap();
             if f.seq == c.seq || f.w < 2 || f.h < 2 { continue; }
+            c.trouble = None;
             c.seq = f.seq;
             if c.tex.as_ref().is_none_or(|t| (t.w, t.h) != (f.w, f.h)) { c.tex = CamTex::new(&self.r, f.w, f.h); sized = true; }
             if let Some(t) = &c.tex { t.upload(&self.r, &f.nv12); }
             new = true;
+        }
+        for c in self.vids.values_mut() {
+            let f = c.player.frame.lock().unwrap();
+            if f.seq == c.seq { continue; }
+            c.seq = f.seq;
+            new = true;
+            // over, or about to start again
+            if f.w < 2 || f.h < 2 { c.tex = None; continue; }
+            c.trouble = None;
+            if c.tex.as_ref().is_none_or(|t| (t.w, t.h) != (f.w, f.h)) { c.tex = CamTex::new(&self.r, f.w, f.h); sized = true; }
+            if let Some(t) = &mut c.tex { t.hd = f.hd; t.upload(&self.r, &f.nv12); }
         }
         if new || gone { self.touch(); }
         // the window places a new source by its real size
@@ -616,7 +919,7 @@ impl<'a> Core<'a> {
         let Some((s, since)) = &self.next else { return };
         let ready = s.sources.iter().filter(|x| x.visible).all(|x| self.errors.contains_key(&x.id) || self.fill(x).is_some());
         if !ready && since.elapsed() < PATIENCE { return; }
-        if self.set.transition == Transition::Fade {
+        if self.set.transition != Transition::Cut {
             if self.before.is_none() { self.before = self.r.canvas(self.canvas.w, self.canvas.h, false).ok(); }
             let layers = self.picture(now);
             self.r.draw(&self.canvas, layers.into_iter());
@@ -634,17 +937,21 @@ impl<'a> Core<'a> {
         self.preview_at = if now - beat < self.preview_interval() { beat } else { now };
         let (w, h) = self.view;
         if w == 0 { return; }
-        if self.preview.as_ref().is_none_or(|p| (p.w, p.h) != (w, h)) {
-            match self.r.canvas(w, h, true) {
-                Ok(c) => { self.link.status.lock().unwrap().preview = Some((c.shared, w, h)); self.preview = Some(c); }
-                Err(_) => return,
+        let prepare = self.set.prepare;
+        for (i, on) in [true, prepare].into_iter().enumerate() {
+            if !on { if self.preview[i].take().is_some() { self.link.status.lock().unwrap().preview[i] = None; } continue; }
+            if self.preview[i].as_ref().is_none_or(|p| (p.w, p.h) != (w, h)) {
+                match self.r.canvas(w, h, true) {
+                    Ok(c) => { self.link.status.lock().unwrap().preview[i] = Some((c.shared, w, h)); self.preview[i] = Some(c); }
+                    Err(_) => return,
+                }
             }
+            let layers = if prepare && i == 0 { self.layers(self.set.scene()) }
+                // already drawn for the encoder: only scale it
+                else if self.drawn == self.change { vec![Layer::whole(Fill::Opaque(self.canvas.srv.clone()))] }
+                else { self.picture(now) };
+            if let Some(p) = &self.preview[i] { self.r.draw(p, layers.into_iter()); }
         }
-        let layers = if self.drawn == self.change {
-            // already drawn for the encoder: only scale it
-            vec![Layer { rect: [0.0, 0.0, 1.0, 1.0], uv: [0.0, 0.0, 1.0, 1.0], fill: Fill::Opaque(self.canvas.srv.clone()), radius: 0.0, opacity: 1.0, mirror: false, key: None }]
-        } else { self.picture(now) };
-        if let Some(p) = &self.preview { self.r.draw(p, layers.into_iter()); }
         // the window reads it with its own device: the commands must have reached the chip
         self.r.flush();
         self.link.tell();
@@ -777,6 +1084,92 @@ impl<'a> Core<'a> {
         if self.live.is_none() { self.resize(); }
     }
 
+    // ---------- instant replay and pictures ----------
+
+    /// Start (or start again) to keep the last seconds in memory.
+    fn start_keep(&mut self) {
+        self.keep = None;
+        let (w, h) = (self.canvas.w, self.canvas.h);
+        let fps = self.set.fps.max(1);
+        let enc = self.set.replay(self.defaults());
+        let go = || -> Result<Keep, String> {
+            let m = self.dev.manager.as_ref().ok_or("The hardware encoder isn't available.")?;
+            let comp = gpu::Compositor::new(&self.dev.device, &self.dev.ctx, w, h, true)?;
+            let mut v = Err(String::new());
+            for e in enc.attempts() {
+                v = replay::VideoEncoder::new(m, &e, w, h, fps);
+                match &v { Ok(_) => break, Err(x) => crate::sys::log(&format!("replay encoder {:?}: {x}", e.tuned)) }
+            }
+            Ok(Keep { enc: v?, aac: Some(replay::AacEncoder::new(enc.audio_kbps)?), comp, ring: replay::Ring::new(self.set.replay_secs), t0: self.now(), tick: 0, dur: 10_000_000 / fps as i64, seen: 0, last_slot: None })
+        };
+        match go() {
+            Ok(k) => self.keep = Some(k),
+            Err(e) => { crate::sys::log(&format!("big window, replay: {e}")); self.link.trouble("Instant replay can't run: this PC's hardware encoder isn't available."); }
+        }
+    }
+
+    /// One picture per tick, as for a stream.
+    fn keep(&mut self, now: i64) -> Result<(), String> {
+        let Some(k) = &mut self.keep else { return Ok(()) };
+        let due = (now - k.t0) / k.dur;
+        if due > k.tick {
+            k.tick = due;
+            // nothing of the lock screen, and no still picture of the time before
+            if !self.locked {
+                if k.seen != self.change || k.last_slot.is_none() {
+                    let (view, src, dst) = self.program(now);
+                    let k = self.keep.as_mut().unwrap();
+                    (k.comp.params.src, k.comp.params.dst) = (src, dst);
+                    k.last_slot = Some(k.comp.convert(&view));
+                    k.seen = self.change;
+                }
+                let k = self.keep.as_mut().unwrap();
+                if let Some(s) = k.last_slot { k.enc.submit(k.comp.slot_texture(s), k.tick * k.dur, k.dur)?; }
+            }
+        }
+        let Keep { enc, ring, .. } = self.keep.as_mut().unwrap();
+        enc.pump(&mut |p| ring.push_video(p))
+    }
+
+    /// Forget what was before: the PC was locked or asleep.
+    fn forget(&mut self) {
+        if let Some(k) = &mut self.keep { k.ring = replay::Ring::new(self.set.replay_secs); k.enc.want_key(); }
+    }
+
+    fn save_replay(&mut self) {
+        let Some(k) = &self.keep else { return };
+        let (v, a) = k.ring.snapshot();
+        let Some(vt) = replay::type_blob(&k.enc.out_type).filter(|_| !v.is_empty()) else { self.link.trouble("There is nothing to save yet."); return };
+        let at = k.aac.as_ref().and_then(|a| replay::type_blob(&a.out_type));
+        let (link, secs) = (self.link.clone(), k.ring.seconds());
+        self.background(move || {
+            let path = crate::sys::new_file(&crate::sys::videos_dir(), "Cosmos Replay", "mp4");
+            match replay::save(&path, &vt, at.as_deref(), &v, &a) {
+                Ok(path) => { let bytes = std::fs::metadata(&path).map_or(0, |m| m.len()); link.news(News::Saved { path, secs, bytes, note: None }); }
+                Err(e) => { let _ = std::fs::remove_file(&path); link.trouble(format!("The replay could not be saved. {e}")); }
+            }
+        });
+    }
+
+    fn shot(&mut self, now: i64) {
+        if self.drawn != self.change {
+            let layers = self.picture(now);
+            self.r.draw(&self.canvas, layers.into_iter());
+            self.drawn = self.change;
+        }
+        let Some(img) = self.r.read(&self.canvas) else { self.link.trouble("The picture could not be made."); return };
+        let link = self.link.clone();
+        self.background(move || {
+            let path = crate::sys::new_file(&crate::sys::shots_dir(), "Cosmos Record", "png");
+            match crate::imaging::save_png(&img, &path) { Ok(()) => link.news(News::Picture(path)), Err(e) => link.trouble(format!("The picture could not be saved. {}", e.message())) }
+        });
+    }
+
+    fn background(&mut self, f: impl FnOnce() + Send + 'static) {
+        self.saving.retain(|t| !t.is_finished());
+        self.saving.push(std::thread::spawn(move || { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); } f() }));
+    }
+
     // ---------- live ----------
 
     fn start_live(&mut self, key: String) {
@@ -865,36 +1258,71 @@ impl<'a> Core<'a> {
 
     // ---------- sound ----------
 
-    fn listen(&mut self, now: i64) -> Result<(), String> {
+    fn listen(&mut self, now: i64) {
         let until = audio::frames_for(now) - LAG;
-        if until - self.mixer.emitted() < 960 { return Ok(()); }
-        let Some(from) = self.mixer.pull(until, &mut self.pcm) else { return Ok(()) };
+        if until - self.mixer.emitted() < 960 { return; }
+        let Some(from) = self.mixer.pull(until, &mut self.pcm) else { return };
         for (t, g) in [(0, self.set.sound.gain()), (1, self.set.mic.gain())] {
             if g != 1.0 { for s in self.pcm[t].iter_mut() { *s *= g; } }
         }
+        if self.set.push_to_talk {
+            // only this one key is looked at. The sound is a little behind, so a word's start isn't lost
+            let held = self.set.keys.talk.is_some_and(|k| unsafe { GetAsyncKeyState(k as i32) } < 0);
+            self.talk.talk(held, &mut self.pcm[1]);
+        }
+        // videos and single programs have their own loudness and count as sound of the PC from here on
+        for a in &self.set.apps {
+            let g = a.fader.gain();
+            let t = &mut self.pcm[3 + a.slot];
+            let mut top = 0f32;
+            for s in t.iter_mut() { *s *= g; top = top.max(s.abs()); }
+            self.link.levels.put(3 + a.slot, top);
+        }
+        let [pc, voice, more @ ..] = &mut self.pcm;
+        for t in more.iter() { for (a, b) in pc.iter_mut().zip(t) { *a += b; } }
+        if self.set.duck { self.duck.duck(voice, pc); }
         let peak = |b: &[f32], c: usize| b.iter().skip(c).step_by(2).fold(0f32, |m, s| m.max(s.abs()));
         self.link.levels.put(0, peak(&self.pcm[0], 0));
         self.link.levels.put(1, peak(&self.pcm[0], 1));
         self.link.levels.put(2, peak(&self.pcm[1], 0).max(peak(&self.pcm[1], 1)));
         self.both.clear();
         self.both.extend(self.pcm[0].iter().zip(&self.pcm[1]).map(|(a, b)| a + b));
-        if let Some(r) = &mut self.rec {
-            for (a, b, at) in r.segs.sound(from, until) {
-                let part = ((a - from) as usize * 2)..((b - from) as usize * 2);
-                let tracks: &[&Vec<f32>] = if r.two_tracks { &[&self.pcm[0], &self.pcm[1]] } else { &[&self.both] };
-                for (i, t) in tracks.iter().enumerate() {
-                    audio::to_i16(&t[part.clone()], &mut self.pcm16);
-                    r.sink.audio(i, &self.pcm16, audio::frames_to_100ns(at)).map_err(|e| format!("Sound: {}", e.message()))?;
-                }
+        self.limit.process(&mut self.both);
+        // each on its own: when one of them fails, the others go on
+        if let Err(e) = self.sound_to_rec(from, until) { self.close_rec(Some(e)); self.phases(); }
+        if let Err(e) = self.sound_to_keep(from) { self.keep = None; self.link.trouble(format!("Instant replay stopped. {e}")); self.phases(); }
+        if let Err(e) = self.sound_to_live(from) { self.stop_live(false); self.link.trouble(format!("The stream ended. {e}")); }
+    }
+
+    fn sound_to_rec(&mut self, from: i64, until: i64) -> Result<(), String> {
+        let Some(r) = &mut self.rec else { return Ok(()) };
+        for (a, b, at) in r.segs.sound(from, until) {
+            let part = ((a - from) as usize * 2)..((b - from) as usize * 2);
+            let tracks: &[&Vec<f32>] = if r.two_tracks { &[&self.pcm[0], &self.pcm[1]] } else { &[&self.both] };
+            for (i, t) in tracks.iter().enumerate() {
+                audio::to_i16(&t[part.clone()], &mut self.pcm16);
+                r.sink.audio(i, &self.pcm16, audio::frames_to_100ns(at)).map_err(|e| format!("Sound: {}", e.message()))?;
             }
         }
-        if let Some(l) = &mut self.live {
-            let t = audio::frames_to_100ns(from) - l.t0;
-            if t >= 0 && l.net.phase() == rtmp::Phase::Live {
-                audio::to_i16(&self.both, &mut self.pcm16);
-                let net = &l.net;
-                if let Some(a) = &mut l.aac { a.encode(&self.pcm16, t, &mut |p| net.audio(p.data, p.t / 10_000 + LIVE_START_MS))?; }
-            }
+        Ok(())
+    }
+
+    fn sound_to_keep(&mut self, from: i64) -> Result<(), String> {
+        let Some(k) = self.keep.as_mut().filter(|_| !self.locked) else { return Ok(()) };
+        let t = audio::frames_to_100ns(from) - k.t0;
+        audio::to_i16(&self.both, &mut self.pcm16);
+        let ring = &mut k.ring;
+        if t >= 0 && let Some(a) = &mut k.aac { a.encode(&self.pcm16, t, &mut |p| ring.push_audio(p))?; }
+        Ok(())
+    }
+
+    fn sound_to_live(&mut self, from: i64) -> Result<(), String> {
+        let Some(l) = &mut self.live else { return Ok(()) };
+        let t = audio::frames_to_100ns(from) - l.t0;
+        if t >= 0 && l.net.phase() == rtmp::Phase::Live {
+            audio::to_i16(&self.both, &mut self.pcm16);
+            let net = &l.net;
+            if let Some(a) = &mut l.aac { a.encode(&self.pcm16, t, &mut |p| net.audio(p.data, p.t / 10_000 + LIVE_START_MS))?; }
         }
         Ok(())
     }
@@ -912,12 +1340,17 @@ impl<'a> Core<'a> {
                     Cmd::Setup(s) => self.setup(*s),
                     Cmd::Preview(w, h) => {
                         let v = (w.min(self.canvas.w) & !1, h.min(self.canvas.h) & !1);
-                        if v != self.view { self.view = v; self.preview_seen = 0; if w == 0 { self.preview = None; self.link.status.lock().unwrap().preview = None; } }
+                        if v != self.view { self.view = v; self.preview_seen = 0; if w == 0 { self.preview = [None, None]; self.link.status.lock().unwrap().preview = [None; 2]; } }
                     }
                     Cmd::Record(true) => self.start_rec(),
                     Cmd::Record(false) => self.stop_rec(),
                     Cmd::Pause(p) => self.pause(Some(p)),
-                    Cmd::Locked(l) => { self.locked = l; self.pause(None); }
+                    Cmd::Locked(l) => { self.locked = l; self.pause(None); self.forget(); }
+                    Cmd::Keep(true) => if self.keep.is_none() { self.start_keep(); },
+                    Cmd::Keep(false) => self.keep = None,
+                    Cmd::Again(id) => for v in self.vids.iter().filter(|v| v.0.0 == id) { v.1.player.again(); },
+                    Cmd::SaveReplay => self.save_replay(),
+                    Cmd::Shot => { let now = self.now(); self.shot(now); }
                     Cmd::Live(Some(k)) => self.start_live(k),
                     Cmd::Live(None) => self.stop_live(false),
                     Cmd::Quit => { quit = true; self.stop_live(true); self.stop_rec(); }
@@ -928,15 +1361,18 @@ impl<'a> Core<'a> {
             let now = self.now();
             if now - before > audio::SLEPT { self.slept(before, now); }
             before = now;
+            self.tick(now);
+            self.pictures(now);
             self.switch(now);
             if let Some(t0) = self.fade {
                 self.touch();
-                if now - t0 >= FADE { self.fade = None; }
+                if now - t0 >= self.fade_time() { self.fade = None; }
             }
             if let Err(e) = self.record(now) { self.close_rec(Some(e)); }
             if let Err(e) = self.stream(now) { self.stop_live(false); self.link.trouble(format!("The stream ended. {e}")); }
+            if let Err(e) = self.keep(now) { self.keep = None; self.link.trouble(format!("Instant replay stopped. {e}")); self.phases(); }
             if self.view.0 != 0 && self.preview_seen != self.change && now - self.preview_at >= self.preview_interval() - 10_000 { self.show(now); }
-            if let Err(e) = self.listen(now) { self.close_rec(Some(e)); self.stop_live(false); }
+            self.listen(now);
             // stopped: the file closes when the sound up to that moment is in it
             if let Some(end) = self.rec.as_ref().and_then(|r| r.end)
                 && self.mixer.emitted() >= audio::frames_for(end) { self.close_rec(None); self.phases(); }
@@ -949,6 +1385,8 @@ impl<'a> Core<'a> {
     fn slept(&mut self, from: i64, to: i64) {
         if let Some(r) = self.rec.as_mut().filter(|r| r.end.is_none() && r.segs.running()) { r.segs.pause(from); r.segs.resume(to); r.seen = 0; }
         if let Some(l) = &mut self.live { l.tick = (to - l.t0) / l.dur; }
+        if let Some(k) = &mut self.keep { k.tick = (to - k.t0) / k.dur; }
+        self.forget();
     }
 
     fn preview_interval(&self) -> i64 { if self.tier != Tier::Light { 10_000_000 / 60 } else { 10_000_000 / 30 } }
@@ -956,12 +1394,13 @@ impl<'a> Core<'a> {
     /// Sleep until a source has something new, a command arrives, or the next thing is due.
     fn wait(&self, events: &[HANDLE]) {
         let now = self.now();
-        let busy = self.rec.is_some() || self.live.is_some();
+        let busy = self.rec.is_some() || self.live.is_some() || self.keep.is_some();
         let mut at = now + if busy { 200_000 } else if self.view.0 != 0 { 400_000 } else { 2_000_000 };
         if let Some(l) = &self.live { at = at.min(l.t0 + (l.tick + 1) * l.dur); }
+        if let Some(k) = &self.keep { at = at.min(k.t0 + (k.tick + 1) * k.dur); }
         if let Some((r, t)) = self.rec.as_ref().filter(|r| r.segs.running()).and_then(|r| Some((r, r.segs.at(now)?))) { at = at.min(now + tick_time(r.tick + 1, r.fps) - t); }
         if self.view.0 != 0 && self.preview_seen != self.change { at = at.min(self.preview_at + self.preview_interval()); }
-        if self.fade.is_some() || self.next.is_some() { at = at.min(now + 10_000_000 / self.set.fps.max(1) as i64); }
+        if self.fade.is_some() || self.next.is_some() || self.sliding() { at = at.min(now + 10_000_000 / self.set.fps.max(1) as i64); }
         let left = at - now;
         if left <= 0 { return; }
         unsafe {
@@ -975,6 +1414,7 @@ impl<'a> Core<'a> {
         let now = self.now();
         let mut s = self.link.status.lock().unwrap();
         s.rec = match &self.rec { None => RecPhase::Off, Some(r) if r.end.is_some() => RecPhase::Saving, Some(r) if r.segs.running() => RecPhase::On, Some(_) => RecPhase::Paused };
+        s.keep = self.keep.as_ref().map(|k| (k.ring.seconds(), k.ring.bytes));
         s.rec_secs = self.rec.as_ref().map(|r| r.segs.total(now) as f64 / 1e7).unwrap_or(0.0);
         drop(s);
         self.link.tell();
@@ -986,6 +1426,7 @@ impl<'a> Core<'a> {
         self.second = Instant::now();
         if unsafe { self.dev.device.GetDeviceRemovedReason() }.is_err() { return true; }
         self.sync_sources();
+        self.sync_apps();
         for (what, e) in [self.sound.as_ref(), self.mic.as_ref().map(|m| &m.0)].into_iter().flatten().filter_map(|s| s.error.lock().unwrap().take().map(|e| (s.what.clone(), e))).collect::<Vec<_>>() {
             crate::sys::log(&format!("big window, {what}: {e}"));
             self.link.trouble(if what == "microphone" { "The microphone can't be used. Check that it is plugged in and that Windows lets apps use it." }
@@ -1003,7 +1444,7 @@ impl<'a> Core<'a> {
             self.stop_rec();
         }
         let mut ms: Vec<f32> = Vec::new();
-        for c in [self.rec.as_mut().map(|r| &mut r.comp), self.live.as_mut().map(|l| &mut l.comp)].into_iter().flatten() { ms.append(&mut c.gpu_ms); }
+        for c in [self.rec.as_mut().map(|r| &mut r.comp), self.live.as_mut().map(|l| &mut l.comp), self.keep.as_mut().map(|k| &mut k.comp)].into_iter().flatten() { ms.append(&mut c.gpu_ms); }
         let bytes = self.rec.as_ref().and_then(|r| std::fs::metadata(&r.path).ok()).map(|m| m.len()).unwrap_or(0);
         let now = self.now();
         let (cpu, _, _) = self.usage.sample();
@@ -1036,13 +1477,18 @@ impl<'a> Core<'a> {
     fn shut_down(mut self) {
         self.stop_live(true);
         if self.rec.is_some() { self.close_rec(Some("The graphics driver restarted, so the recording was stopped.".into())); }
+        self.keep = None;
+        self.stop_videos();
+        self.loader.end();
+        for t in std::mem::take(&mut self.saving) { let _ = t.join(); }
         // before the window is told: the shared picture is gone in a moment
-        self.link.status.lock().unwrap().preview = None;
+        self.link.status.lock().unwrap().preview = [None; 2];
         self.phases();
         self.caps.clear();
         self.cams.clear();
         self.sound = None;
         self.mic = None;
+        self.apps.clear();
         unsafe { let _ = CloseHandle(self.frame_ev); let _ = CloseHandle(self.timer); }
     }
 }
@@ -1055,6 +1501,22 @@ mod tests {
     fn chips_by_name() {
         assert!(snapdragon_x("Qualcomm(R) Adreno(TM) X1-85 GPU") && snapdragon_x("Snapdragon(R) X Elite - X1E80100 - Qualcomm(R) Adreno(TM) X1-45 GPU"));
         assert!(!snapdragon_x("Qualcomm(R) Adreno(TM) 680 GPU") && !snapdragon_x("AMD Radeon RX 7900 GRE") && !snapdragon_x(""));
+    }
+
+    #[test]
+    fn transitions_begin_and_end_right() {
+        let red = || Layer::whole(Fill::Color([1.0, 0.0, 0.0]));
+        let new = || vec![Layer::new([0.5, 0.0, 0.7, 1.0], [0.0, 0.0, 1.0, 1.0], Fill::Color([0.0, 1.0, 0.0]))];
+        for (how, _) in Transition::ALL {
+            // at first only the old picture is seen, at the end only the new scene
+            let v = change(how, 0.0, new(), red());
+            let last = v.last().unwrap();
+            if !matches!(how, Transition::Cut | Transition::Black) { assert_eq!((last.rect, last.opacity), ([0.0, 0.0, 1.0, 1.0], 1.0), "{how:?}"); }
+            if how == Transition::Black { assert!(v.len() == 2 && last.opacity == 0.0 && matches!(v[0].fill, Fill::Color([1.0, ..]))); }
+            let v = change(how, 1.0, new(), red());
+            assert_eq!(v[0].rect, new()[0].rect);
+            for l in &v[1..] { assert!(l.opacity == 0.0 || l.rect[2] <= 0.0 || l.rect[0] + l.rect[2] <= 0.0, "{how:?}"); }
+        }
     }
 
     #[test]
@@ -1088,7 +1550,7 @@ mod tests {
     fn levels_keep_the_loudest() {
         let l = Levels::default();
         for v in [0.2, 0.7, 0.4] { l.put(0, v); }
-        assert_eq!(l.take(), [0.7, 0.0, 0.0]);
+        assert_eq!(l.take()[..3], [0.7, 0.0, 0.0]);
         assert_eq!(l.take()[0], 0.0);
     }
 }

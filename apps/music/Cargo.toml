@@ -1,6 +1,6 @@
 [package]
 name = "galaxy-music"
-version = "0.1.4"
+version = "0.2.0"
 edition = "2024"
 license = "GPL-3.0-only"
 build = "build.rs"
@@ -16,6 +16,7 @@ selftest = []
 
 [dependencies]
 galaxy-window-state = { path = "../common/window_state" }
+galaxy-signout = { path = "../common/signout" }
 galaxy_update = { path = "../galaxy-update", features = ["egui"] }
 galaxy-gfx = { path = "../common/gfx" }
 galaxy-power = { path = "../common/power" }

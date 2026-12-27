@@ -34,6 +34,22 @@ pub fn recycle(hwnd: HWND, paths: &[PathBuf]) -> Result<(), String> {
     Ok(())
 }
 
+thread_local! { static CARDS: std::cell::RefCell<Option<Box<dyn Fn()>>> = const { std::cell::RefCell::new(None) }; }
+
+/// Call `f` when a card or USB stick was put in or taken out.
+pub fn on_cards(hwnd: HWND, f: impl Fn() + 'static) {
+    use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+    use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+    const WM_DEVICECHANGE: u32 = 0x0219;
+    unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
+        // arrived, or gone; Windows sends these to every window for drives
+        if m == WM_DEVICECHANGE && matches!(w.0, 0x8000 | 0x8004) { CARDS.with_borrow(|f| if let Some(f) = f { f() }); }
+        unsafe { DefSubclassProc(h, m, w, l) }
+    }
+    CARDS.set(Some(Box::new(f)));
+    unsafe { let _ = SetWindowSubclass(hwnd, Some(proc), 0xCA4D, 0); }
+}
+
 /// Open Explorer with the file selected.
 pub fn show_in_explorer(path: &Path) {
     use windows::Win32::UI::Shell::*;
@@ -152,12 +168,30 @@ pub fn launch(app: &str, nice_name: &str, files: &[PathBuf]) -> Result<(), Strin
 
 /// Which Cosmos Suite apps are installed next to us (actions for missing ones are hidden).
 #[derive(Clone, Copy, Default, Debug)]
-pub struct Siblings { pub photo: bool, pub video: bool, pub share: bool, pub mail: bool, pub files: bool, pub select: bool, pub index: bool }
+pub struct Siblings { pub photo: bool, /* new enough to develop raw photos for us */ pub develop: bool, pub video: bool, pub share: bool, pub mail: bool, pub files: bool, pub select: bool, pub index: bool }
 
 impl Siblings {
     pub fn detect() -> Self {
         let has = |a: &str| sibling(a).exists();
-        Siblings { photo: has("GalaxyPhoto"), video: has("GalaxyVideo"), share: has("GalaxyShare"), mail: has("GalaxyMail"), files: has("GalaxyFiles"), select: has("GalaxySelect"), index: has("GalaxyIndex") }
+        let develop = file_version(&sibling("GalaxyPhoto")).is_some_and(|v| v >= crate::develop::PHOTO_VERSION);
+        Siblings { photo: has("GalaxyPhoto"), develop, video: has("GalaxyVideo"), share: has("GalaxyShare"), mail: has("GalaxyMail"), files: has("GalaxyFiles"), select: has("GalaxySelect"), index: has("GalaxyIndex") }
+    }
+}
+
+/// The version in a program's file properties.
+fn file_version(exe: &Path) -> Option<(u16, u16, u16)> {
+    use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VS_FIXEDFILEINFO, VerQueryValueW};
+    let name = HSTRING::from(exe.as_os_str());
+    unsafe {
+        let n = GetFileVersionInfoSizeW(&name, None);
+        if n == 0 { return None; }
+        let mut buf = vec![0u8; n as usize];
+        GetFileVersionInfoW(&name, None, n, buf.as_mut_ptr().cast()).ok()?;
+        let (mut p, mut len) = (std::ptr::null_mut(), 0u32);
+        let found = VerQueryValueW(buf.as_ptr().cast(), windows::core::w!("\\"), &mut p, &mut len).as_bool();
+        if !found || p.is_null() || (len as usize) < size_of::<VS_FIXEDFILEINFO>() { return None; }
+        let v = p.cast::<VS_FIXEDFILEINFO>().read_unaligned();
+        Some(((v.dwFileVersionMS >> 16) as u16, v.dwFileVersionMS as u16, (v.dwFileVersionLS >> 16) as u16))
     }
 }
 
@@ -181,6 +215,8 @@ const REG_NAME: &str = "Galaxy Gallery";
 /// The name people see. (The registry name is the one from before the suite was called Cosmos, so updates don't leave a second entry.)
 pub const APP_NAME: &str = "Cosmos Gallery";
 const APP_KEY: &str = "Software\\GalaxyStudio\\Gallery";
+/// "1" under `APP_KEY`: registering was undone on purpose, here or in Cosmos Settings, so a start doesn't bring it back.
+const REMOVED: &str = "NotDefaultApp";
 pub const IMAGE_TYPES: &[&str] = &[".jpg", ".jpeg", ".png", ".jpe", ".jfif", ".heic", ".heif", ".avif", ".webp", ".bmp", ".gif", ".tif", ".tiff", ".srw", ".dng"];
 pub const VIDEO_TYPES: &[&str] = &[".mp4", ".mov", ".mkv", ".m4v", ".avi", ".wmv", ".webm", ".3gp", ".mts", ".m2ts"];
 
@@ -229,16 +265,47 @@ fn assoc_changed() {
 /// Register Cosmos Gallery as a handler for photos and videos (HKCU), then open Windows' Default apps
 /// page for it so the user confirms (Windows 11 doesn't let apps force defaults).
 pub fn register_default_app() -> Result<(), String> {
+    reg_delete_value(APP_KEY, REMOVED);
     register()?;
     open_uri(&format!("ms-settings:defaultapps?registeredAppUser={}", REG_NAME.replace(' ', "%20")));
     Ok(())
 }
 
-/// Registered by an older version that knew fewer file types: add the new ones. They only join the
-/// "Open with" and Default apps lists; which app opens them stays as it is.
+/// At every start: make sure Windows knows Cosmos Gallery, or nobody can choose it, and with every file
+/// type (an older version knew fewer). The types only join the "Open with" and Default apps lists;
+/// which app opens them stays as it is.
 pub fn refresh_registration() {
     let caps = format!("{APP_KEY}\\Capabilities\\FileAssociations");
-    if is_registered() && IMAGE_TYPES.iter().chain(VIDEO_TYPES).any(|e| !reg_has_value(&caps, e)) { let _ = register(); }
+    let removed = reg_has_value(APP_KEY, REMOVED);
+    let registered = registered_exe();
+    let ours = registered.as_deref().is_some_and(|r| r.eq_ignore_ascii_case(&exe_path().to_string_lossy()));
+    let fewer = ours && IMAGE_TYPES.iter().chain(VIDEO_TYPES).any(|e| !reg_has_value(&caps, e));
+    if fewer || wants_registration(&exe_path(), removed, has_flags(), registered.as_deref()) { let _ = register(); }
+}
+
+/// Should a normal start register the app? `registered`: the program its entries start now, if there are any.
+/// Only from the folder the suite installs it in, so a test or backup copy never takes the entries over.
+fn wants_registration(exe: &Path, removed: bool, has_args: bool, registered: Option<&str>) -> bool {
+    let installed = exe.parent().and_then(|d| d.file_name()).zip(exe.file_stem()).is_some_and(|(d, e)| d.eq_ignore_ascii_case(e));
+    installed && !removed && !has_args && registered.is_none_or(|r| !r.eq_ignore_ascii_case(&exe.to_string_lossy()))
+}
+
+/// Started as a test or a helper (`--…`)?
+fn has_flags() -> bool { std::env::args_os().skip(1).any(|a| a.to_string_lossy().starts_with("--")) }
+
+fn reg_string(key: &str, name: &str) -> Option<String> {
+    use windows::Win32::System::Registry::*;
+    let mut buf = [0u16; 1024];
+    let mut n = size_of_val(&buf) as u32;
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(name), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr().cast()), Some(&mut n)) }.ok().ok()?;
+    Some(String::from_utf16_lossy(&buf[..(n as usize / 2).saturating_sub(1)]))
+}
+
+/// The program that opens photos registered for us.
+fn registered_exe() -> Option<String> {
+    reg_string("Software\\RegisteredApplications", REG_NAME)?;
+    let cmd = reg_string("Software\\Classes\\GalaxyStudio.Gallery.jpg\\shell\\open\\command", "")?;
+    Some(cmd.strip_prefix('"')?.split('"').next()?.to_string())
 }
 
 fn register() -> Result<(), String> {
@@ -274,8 +341,9 @@ fn register() -> Result<(), String> {
     if ok { Ok(()) } else { Err("Some registry entries couldn't be written.".into()) }
 }
 
-/// Remove everything `register_default_app` wrote.
+/// Remove everything `register_default_app` wrote, for good.
 pub fn unregister_default_app() {
+    reg_set(APP_KEY, Some(REMOVED), "1");
     for ext in IMAGE_TYPES.iter().chain(VIDEO_TYPES) {
         let prog = prog_id(ext);
         reg_delete_tree(&format!("Software\\Classes\\{prog}"));
@@ -309,4 +377,20 @@ pub fn working_set_mb() -> f32 {
         }
     }
     0.0
+}
+
+#[cfg(test)]
+mod registration_tests {
+    use super::*;
+
+    #[test]
+    fn when_to_register() {
+        let exe = Path::new(r"C:\Suite\GalaxyGallery\GalaxyGallery.exe");
+        assert!(wants_registration(exe, false, false, None));
+        assert!(wants_registration(exe, false, false, Some(r"D:\Old\GalaxyGallery\GalaxyGallery.exe")), "moved");
+        assert!(!wants_registration(exe, false, false, Some(r"c:\suite\galaxygallery\GALAXYGALLERY.EXE")), "already done");
+        assert!(!wants_registration(exe, true, false, None), "removed on purpose");
+        assert!(!wants_registration(exe, false, true, None), "a test or helper");
+        assert!(!wants_registration(Path::new(r"C:\Suite\GalaxyGallery\backup\GalaxyGallery.exe"), false, false, None), "a copy");
+    }
 }

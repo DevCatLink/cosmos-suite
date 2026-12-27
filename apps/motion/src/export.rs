@@ -14,6 +14,8 @@ use windows::core::{HSTRING, IUnknown, Interface};
 
 use galaxy_gfx::RenderTarget;
 
+use crate::sound::{Piece, RATE};
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Format { H264, Hevc, Av1, Png, PngAlpha }
 
@@ -43,7 +45,7 @@ pub fn av1_available() -> bool {
     })
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Settings {
     /// MP4: the file. PNG: the folder (frames are `<prefix>_00000.png`).
     pub path: PathBuf,
@@ -57,6 +59,8 @@ pub struct Settings {
     /// Composition time range [t0, t1).
     pub t0: f64,
     pub t1: f64,
+    /// What is heard, in composition time.
+    pub sound: Vec<Piece>,
 }
 
 enum Writer { Mp4(Mp4), Png(Png) }
@@ -68,6 +72,8 @@ pub struct Job {
     pub rt: RenderTarget,
     frame: u64,
     pub total: u64,
+    /// There is a sound, but Windows can't encode it.
+    pub silent: bool,
     started: Instant,
 }
 
@@ -77,12 +83,20 @@ impl Job {
         s.w = s.w.max(2);
         s.h = s.h.max(2);
         let total = ((s.t1 - s.t0) * s.fps).round().max(1.0) as u64;
+        let mut silent = false;
         let writer = if s.format.is_video() {
             // GPU NV12 path first; some drivers refuse it, then read back through the CPU
-            let w = match manager.filter(|_| s.hardware) {
-                Some(m) => Mp4::new(device, Some(m), &s).or_else(|e| { crate::media::log(&format!("export: GPU path unavailable ({e})")); Mp4::new(device, None, &s) }),
-                None => Mp4::new(device, None, &s),
+            let open = |s: &Settings| match manager.filter(|_| s.hardware) {
+                Some(m) => Mp4::new(device, Some(m), s).or_else(|e| { crate::media::log(&format!("export: GPU path unavailable ({e})")); Mp4::new(device, None, s) }),
+                None => Mp4::new(device, None, s),
             };
+            let mut w = open(&s);
+            // no AAC encoder (Windows N): better a silent film than none
+            if w.is_err() && !s.sound.is_empty() {
+                let sound = std::mem::take(&mut s.sound);
+                let quiet = open(&s);
+                if quiet.is_ok() { silent = true; w = quiet; } else { s.sound = sound; }
+            }
             Writer::Mp4(w?)
         } else {
             std::fs::create_dir_all(&s.path).map_err(|e| e.to_string())?;
@@ -91,7 +105,7 @@ impl Job {
         let mut rt = RenderTarget::default();
         rt.ensure(device, s.w, s.h);
         if rt.rtv.is_none() || rt.srv.is_none() { return Err("not enough graphics memory for this size".into()); }
-        Ok(Job { settings: s, writer, rt, frame: 0, total, started: Instant::now() })
+        Ok(Job { settings: s, writer, rt, frame: 0, total, silent, started: Instant::now() })
     }
 
     /// Composition time of the next frame to render, or None when all frames were submitted.
@@ -102,7 +116,7 @@ impl Job {
     pub fn submit(&mut self, ctx: &ID3D11DeviceContext) -> Result<(), String> {
         let i = self.frame;
         let r = match &mut self.writer {
-            Writer::Mp4(m) => m.write(ctx, &self.rt, i, self.settings.fps),
+            Writer::Mp4(m) => m.write(ctx, &self.rt, i, self.settings.fps).and_then(|_| m.write_sound(&self.settings, i + 1).map_err(hr)),
             Writer::Png(p) => p.write(ctx, &self.rt, i),
         };
         self.frame += 1;
@@ -217,6 +231,8 @@ struct Mp4 {
     w: u32,
     h: u32,
     gpu: Option<Nv12>,
+    /// Its stream, and the samples (from the start of the film) that are written.
+    sound: Option<(u32, u64)>,
     staging: Vec<ID3D11Texture2D>,
     pending: std::collections::VecDeque<(usize, u64)>,
     /// Pictures (textures or memory) handed to the encoder and not released by it yet.
@@ -285,11 +301,40 @@ impl Mp4 {
             if gpu.is_some() || writer.SetInputMediaType(stream, &inp, tune.as_ref()).is_err() {
                 writer.SetInputMediaType(stream, &inp, None).map_err(hr)?;
             }
+            let sound = if s.sound.is_empty() { None } else { Some((add_sound(&writer).map_err(hr)?, 0)) };
             writer.BeginWriting().map_err(hr)?;
             let mut staging = Vec::new();
             if gpu.is_none() { staging = staging_ring(device, s.w, s.h)?; }
-            Ok(Mp4 { writer, stream, w: s.w, h: s.h, gpu, staging, pending: Default::default(), given: Vec::new(), limit: 16 })
+            Ok(Mp4 { writer, stream, w: s.w, h: s.h, gpu, sound, staging, pending: Default::default(), given: Vec::new(), limit: 16 })
         }
+    }
+
+    /// The sound up to the start of picture `i`.
+    fn write_sound(&mut self, s: &Settings, i: u64) -> windows::core::Result<()> {
+        let Some((stream, at)) = self.sound else { return Ok(()) };
+        let to = (i as f64 / s.fps * RATE as f64).round() as u64;
+        let n = to.saturating_sub(at) as usize;
+        if n == 0 { return Ok(()); }
+        let (mut mixed, mut pcm) = (vec![0f32; n * 2], vec![0i16; n * 2]);
+        crate::sound::mix(&s.sound, s.t0 + at as f64 / RATE as f64, n, &mut mixed);
+        crate::sound::to_i16(&mixed, &mut pcm);
+        unsafe {
+            let bytes = (n * 4) as u32;
+            let buf = MFCreateMemoryBuffer(bytes)?;
+            let mut dst = std::ptr::null_mut();
+            buf.Lock(&mut dst, None, None)?;
+            std::ptr::copy_nonoverlapping(pcm.as_ptr() as *const u8, dst, bytes as usize);
+            buf.Unlock()?;
+            buf.SetCurrentLength(bytes)?;
+            let smp = MFCreateSample()?;
+            smp.AddBuffer(&buf)?;
+            let time = |n: u64| (n as f64 * 1e7 / RATE as f64).round() as i64;
+            smp.SetSampleTime(time(at))?;
+            smp.SetSampleDuration(time(to) - time(at))?;
+            self.writer.WriteSample(stream, &smp)?;
+        }
+        self.sound = Some((stream, to));
+        Ok(())
     }
 
     /// Rendering is faster than encoding, and the sink writer takes every picture it is given: a long
@@ -359,6 +404,27 @@ impl Mp4 {
     fn finish(&mut self, ctx: &ID3D11DeviceContext, fps: f64) -> Result<(), String> {
         while !self.pending.is_empty() { self.drain_one(ctx, fps)?; }
         unsafe { self.writer.Finalize().map_err(hr) }
+    }
+}
+
+/// AAC, stereo, 192 kbit/s.
+fn add_sound(writer: &IMFSinkWriter) -> windows::core::Result<u32> {
+    unsafe {
+        let kind = |sub: &windows::core::GUID, rate: u32| -> windows::core::Result<IMFMediaType> {
+            let t = MFCreateMediaType()?;
+            t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;
+            t.SetGUID(&MF_MT_SUBTYPE, sub)?;
+            t.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, 2)?;
+            t.SetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND, RATE)?;
+            t.SetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE, 16)?;
+            t.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, rate)?;
+            Ok(t)
+        };
+        let stream = writer.AddStream(&kind(&MFAudioFormat_AAC, 24_000)?)?;
+        let pcm = kind(&MFAudioFormat_PCM, RATE * 4)?;
+        pcm.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, 4)?;
+        writer.SetInputMediaType(stream, &pcm, None)?;
+        Ok(stream)
     }
 }
 

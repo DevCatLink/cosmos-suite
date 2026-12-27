@@ -27,7 +27,7 @@ That's it. Next time you open the app you are still linked. You scan the code yo
 - **Closing the window** (the ✕, Alt+F4, or **Ctrl+W**) hides it to the **tray** (the icon near the clock), so messages and notifications keep arriving. The first time, a notification tells you so.
 - **Open it again:** click the tray icon, or start Cosmos Messenger from Start or the taskbar.
 - **Quit completely:** **Ctrl+Q**, or right-click the tray icon → **Quit**.
-- **Notifications:** new messages show as Windows notifications from *Cosmos Messenger* (they also appear in Cosmos Taskbar's notification center). Click one to open that chat. Cosmos Messenger allows them for WhatsApp Web by itself, so you don't have to turn them on in the page. If WhatsApp Web sends no notification of its own, you get a plain "New WhatsApp message" with the number of unread chats. It appears when that number goes up while the window isn't in front, not for further messages in a chat that is already unread. It can't show who wrote.
+- **Notifications:** new messages show as Windows notifications from *Cosmos Messenger* (they also appear in Cosmos Taskbar's notification center). Click one to open that chat. An incoming call has its own notification with **Open** (brings up WhatsApp, where you answer or decline) and **Silence** (only stops the ringing here). Cosmos Messenger allows them for WhatsApp Web by itself, so you don't have to turn them on in the page. If WhatsApp Web sends no notification of its own, you get a plain "New WhatsApp message" with the number of unread chats. It appears when that number goes up while the window isn't in front, not for further messages in a chat that is already unread. It can't show who wrote.
 - **Unread chats:** the number appears next to the title, as a green badge on the taskbar button, and as a green dot on the tray icon (hover it for the number).
 - **Send files:** drag files from Cosmos Files or the desktop onto an open chat.
 - **Downloads** (photos, documents you save) go to your **Downloads** folder. A notification "Saved … " offers **Open** (not for programs such as .exe), **Show in folder** (opens Cosmos Files) and **Share** (opens Cosmos Share with the file, if it is installed).
@@ -82,9 +82,16 @@ It **doesn't**: talk to WhatsApp's servers itself, run any script in the WhatsAp
 
 - `GalaxyMessenger.exe --perf` writes one line per second to `%LOCALAPPDATA%\GalaxyStudio\Messenger\perf.jsonl`: time to the first frame, time until WhatsApp Web loaded, memory and CPU of the app and of its WebView2 processes (the number to look at while it sits in the tray).
 - `--test-notification` shows one test notification.
+- `--test-call` shows the notification for a call. Nobody is called.
 - `--background` starts it hidden in the tray (what "Start with Windows" uses).
 
-Version 0.1.7. Fixes: Messenger could crash while quitting, and the ⋯ button missed every second quick click.
+Version 0.1.11. Calls and messages can make a sound right after Windows starts Messenger in the tray. Before, WhatsApp could stay silent until you first clicked in its window.
+
+New in 0.1.10: A call's notification is always gone once you open the call.
+
+New in 0.1.9: An incoming call has its own notification with *Open* and *Silence*; before, it looked like a message. The window for incoming and running calls has the Cosmos look. Fix: a video call you accepted, or *Move to new window*, could replace WhatsApp in the window and end the call. Calls now stay in the Messenger window; WhatsApp may say that pop-ups are blocked, which you can close.
+
+Fixed in 0.1.7: Messenger could crash while quitting, and the ⋯ button missed every second quick click.
 
 Fixed in 0.1.6: the window comes back maximized if you left it that way, and not in full-screen size after being closed in full screen. The tray icon is added again if Windows wasn't ready for it when you signed in. A busy WhatsApp page isn't reloaded too early any more. Long messages and messages with unusual characters can't stop a notification any more.
 

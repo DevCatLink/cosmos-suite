@@ -2,7 +2,7 @@
 
 Cosmos Taskbar is a fast replacement for the Windows 11 taskbar. It looks like the rest of Cosmos Suite: One UI 9 frosted glass and calm dark greys, with system blue (#3E91FF) only for what's on or selected.
 
-Version 0.3.32.
+Version 0.3.45.
 
 It runs as a normal app for your user account. It doesn't need admin rights, it doesn't install a service and it doesn't change Explorer.
 
@@ -101,6 +101,73 @@ Everything else is under **More settings**:
 - hiding the Windows taskbar
 - the Fn keys test
 - the experimental Cosmos Shell
+
+## What's new in 0.3.45
+
+- **Cosmos Shell, snapping:** after a window goes into one half of the screen (Win+Left/Right, or dragged to the side), a card in the free half offers your other windows. Click one to put it there; Esc, any other key or a click elsewhere closes the card. It isn't shown when another snapped window is there already, or when "suggest what I can snap next to it" is off in Windows' settings (System > Multitasking).
+- **Energy saver while plugged in** (Windows 11 24H2) counts too: solid surfaces instead of blur, and its tile shows that it is on.
+- Fixed: pressing and holding the title of a maximized window at the very edge of the screen could snap it.
+- Fixed: a window on its way to or from the taskbar could get stuck when the PC went to sleep in that moment.
+- Fixed: a window minimized on a screen that is gone now no longer flies in from nowhere, and the flight into the icon comes back after the graphics driver restarts.
+
+## What's new in 0.3.44
+
+- **A Discord call in Cosmos Lounge** sits on the Now Bar with a running clock and buttons for mute, deafen and hang up. Tap it for the card: server and channel, camera, screen sharing, mute, deafen and hang up; a tap on the title opens Lounge. Needs Lounge 0.1.6 (with 0.1.5 the card has fewer buttons).
+- The recorder built into the taskbar is Cosmos Record 0.5.0.
+
+## What's new in 0.3.43
+
+- **Minimize and restore from the bar:** the window rounds off, turns into its app icon and lands on the taskbar with a small bounce; coming back, the icon opens into the window. The icon stays on the taskbar all the time. Click again while a window is on its way down and it turns around. A window you minimize or maximize with its own buttons still gets Windows' animation.
+- **Galaxy Buds over LE Audio:** the Sound popup shows the battery of both earbuds and the case again. Noise control needs classic Bluetooth, and the card says so.
+- **App volume** names the app a sound comes from, for example Cosmos Music or Cosmos Lounge, instead of "Microsoft Edge WebView2".
+
+## What's new in 0.3.42
+
+- The clipboard sync of Cosmos Share in the Control Center leaves out what password managers mark as secret.
+
+## What's new in 0.3.41
+
+- **Minimize and restore from the bar** play once: Windows' own animation is switched off altogether for that moment (less than a second, for this session only, never in your settings). A window you minimize with its own button gets only Windows' animation.
+
+## What's new in 0.3.40
+
+- **A call in Cosmos Messenger** gets a card of its own above the bar, also while Messenger is minimized: the caller, **Open** (the call is answered in Messenger) and **Silence**. It stays while it rings, one minute at most. Needs Messenger 0.1.9 or newer. Like other notifications, it doesn't show with Do not disturb or over a full-screen app.
+- Windows' own banner is hidden earlier for the first notification after signing in.
+
+## What's new in 0.3.39
+
+- **Minimize and restore** play once: Windows' own animation is off for just that moment. A window you bring back from the bar flies out of its icon first and then appears.
+
+## What's new in 0.3.38
+
+- **Minimize and restore:** the bar draws the flight into and out of the app's icon itself, because Windows 11 only fades the window where it is. It follows Windows' animation setting and leaves full-screen games alone.
+- **Print, Alt+Tab, the Win key and the Right Ctrl tap** keep working: Windows can switch a keyboard listener off without a word, so it is put in place again every 10 seconds. Print also has a second way in.
+- **Another key for Cosmos Select:** on laptops where Print needs Fn, go to Settings → More settings, press **Choose** and then the key without Fn. It opens Cosmos Select from then on.
+- Settings and Cosmos Update see the taskbar's real version again (it said 0.3.32 since then).
+- The **Fn keys test** shows the keys' names again instead of squares.
+- **Search finds any file by its name** while you type (group **Files**; right-click one for its folder). It needs Cosmos Index 0.6.1 or newer: choose **Turn on instant file search** in the results once; Windows asks for permission.
+
+## What's new in 0.3.37
+
+- **Minimize and restore:** a window shrinks into its icon on the taskbar and grows out of it again, also on a second screen. It is Windows' own animation, so it follows Windows' animation setting (Settings → Accessibility → Visual effects).
+
+## What's new in 0.3.36
+
+- **Print** and the Right Ctrl tap open Cosmos Select also while another app is in use: it used to close again at once when Windows refused to put it in front. Pressing the key twice quickly no longer closes it either.
+- The log says what Cosmos Select did after each press.
+
+## What's new in 0.3.35
+
+- **Progress bar for Cosmos AI** (0.5.3 or newer) on the Now Bar's pill and card. It fills where the progress is known, and moves along where it isn't. Values of all apps now glide instead of jumping.
+
+## What's new in 0.3.34
+
+- **The Print key opens Cosmos Select again** on keyboards that send only half of the key press, or send it through a driver. `taskbar.log` now notes when Print or a special Fn key arrives (never what you type).
+
+## What's new in 0.3.33
+
+- **Cosmos AI in the Now Bar** (with Cosmos AI 0.5.2 or newer): while its local AI works, the pill shows the step it is at, with Stop right on it. Tap the pill for Open and Stop. If it has a question, that goes in front of everything else. Whenever the Now Bar can't be seen, for example in full screen, Cosmos AI shows its own panel instead.
+- The search finds the "Cosmos pointers" setting (Cosmos Settings 0.4.17 or newer).
 
 ## What's new in 0.3.32
 

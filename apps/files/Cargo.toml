@@ -1,6 +1,6 @@
 [package]
 name = "galaxy-files"
-version = "0.7.1"
+version = "0.8.0"
 edition = "2024"
 license = "GPL-3.0-only"
 build = "build.rs"
@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 galaxy-window-state = { path = "../common/window_state" }
 galaxy-gfx = { path = "../common/gfx" }
+galaxy-signout = { path = "../common/signout" }
 galaxy-power = { path = "../common/power" }
 # auto-updates from the suite's server (chip, Updates card, install on exit)
 galaxy_update = { path = "../galaxy-update", features = ["egui"] }
@@ -38,7 +39,7 @@ windows = { version = "0.101.0", features = [
   "Win32_System_SystemServices", "Win32_System_Threading", "Win32_System_ProcessStatus", "Win32_System_Registry",
   "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_LibraryLoader",
   "Win32_System_WinRT", "Win32_System_SystemInformation",
-  "Win32_Storage_FileSystem", "Win32_Storage_EnhancedStorage", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Time",
+  "Win32_Storage_FileSystem", "Win32_Storage_EnhancedStorage", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_System_Time",
   "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging",
   "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse",
   "Foundation", "Storage", "Storage_Streams", "Data_Pdf",

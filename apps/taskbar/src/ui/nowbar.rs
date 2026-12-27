@@ -11,7 +11,7 @@
 use egui::{Align2, Color32, FontId, Id, Rect, Sense, Stroke, TextureId, pos2, vec2};
 
 use super::pal;
-use crate::nowbar::{Activity, Source};
+use crate::nowbar::{Activity, BtnState, Source};
 use crate::sysload::Kind;
 
 pub mod g {
@@ -91,7 +91,7 @@ fn texts<T>(p: &egui::Painter, layers: &[(T, f32)], reduced: bool, mut draw: imp
 /// Which layout an item uses. Items with the same one blend piece by piece (cover, title …), others
 /// as a whole: the old one leaves, the new one arrives.
 fn layout_of(a: &Activity) -> String {
-    if is_music(a) { "music".into() } else if a.media.is_some() { "media".into() } else if a.rec.is_some() { "rec".into() } else if a.load.is_some() { "load".into() } else { format!("{:?}{}", a.source, a.id) }
+    if is_music(a) { "music".into() } else if a.media.is_some() { "media".into() } else if a.call() { "call".into() } else if a.rec.is_some() { "rec".into() } else if a.load.is_some() { "load".into() } else { format!("{:?}{}", a.source, a.id) }
 }
 
 /// Another item is shown than in the last frame (then its missing cover isn't waited for: the one
@@ -143,7 +143,9 @@ fn on_accent(a: &Activity) -> Color32 {
     if a.accent.is_none() && !matches!(a.source, Source::PhoneCall(_)) { pal().on_accent } else { Color32::WHITE }
 }
 
-fn one_line(a: &Activity) -> String { if a.text.is_empty() { a.title.clone() } else { format!("{} · {}", a.title, a.text) } }
+/// While Cosmos AI works, the pill has only room for its step; "is working" stands in the card.
+/// Afterwards, and when it has a question, the title says it all.
+fn one_line(a: &Activity) -> String { if a.stoppable() && !a.text.is_empty() { a.text.clone() } else if a.agent() || a.text.is_empty() { a.title.clone() } else { format!("{} · {}", a.title, a.text) } }
 
 /// A glyph for a phone player's own button, from its title (Android only gives a name and an
 /// icon resource we can't draw).
@@ -200,7 +202,7 @@ fn rec_clock(a: &crate::nowbar::RecInfo) -> String { crate::nowbar::clock_text(a
 
 /// Where the recorder's buttons are on the pill `r`, in order.
 pub fn rec_buttons(r: Rect, rec: &crate::nowbar::RecInfo, count: usize) -> Vec<Rect> {
-    let n = rec.buttons.iter().filter(|b| b.on_pill()).count();
+    let n = rec.buttons.iter().filter(|b| b.pill).count();
     let x0 = r.right() - 6.0 - count_w(count) - n as f32 * REC_BTN;
     (0..n).map(|i| Rect::from_min_size(pos2(x0 + i as f32 * REC_BTN, r.top()), vec2(REC_BTN, r.height()))).collect()
 }
@@ -239,17 +241,28 @@ pub fn music_button(pt: &egui::Painter, b: &MusicButton, hovered: bool, down: bo
     pt.text(b.at.center(), Align2::CENTER_CENTER, b.glyph, FontId::proportional(13.5), Color32::WHITE);
 }
 
+/// Cosmos AI at work: Stop, right on the pill.
+pub fn stop_button(r: Rect, a: &Activity, count: usize) -> Option<Rect> {
+    a.stoppable().then(|| Rect::from_min_size(pos2(r.right() - 6.0 - count_w(count) - REC_BTN, r.top()), vec2(REC_BTN, r.height())))
+}
+
+pub fn draw_stop(pt: &egui::Painter, r: Rect, hovered: bool, down: bool) {
+    rec_button(pt, r, &crate::nowbar::RecButton { id: "stop".into(), label: String::new(), icon: "\u{E71A}".into(), state: BtnState::Usual, pill: true }, hovered, down);
+}
+
 /// One of them: a glyph on a round highlight; a muted microphone is crossed out on red, the pen
-/// sits on the accent colour while drawing.
+/// sits on the accent colour while drawing, and hanging up is red.
 pub fn rec_button(pt: &egui::Painter, r: Rect, b: &crate::nowbar::RecButton, hovered: bool, down: bool) {
     let p = pal();
     let rad = (r.height().min(r.width()) / 2.0 - 2.0).min(22.0) * if down { 0.92 } else { 1.0 };
     let red = super::tok::RECORD;
-    if b.muted { pt.circle_filled(r.center(), rad, red.gamma_multiply(if hovered { 0.45 } else { 0.3 })); }
-    else if b.active() { pt.circle_filled(r.center(), rad, p.accent); }
+    let muted = b.state == BtnState::Muted;
+    let on = b.state == BtnState::On;
+    if muted { pt.circle_filled(r.center(), rad, red.gamma_multiply(if hovered { 0.45 } else { 0.3 })); }
+    else if on { pt.circle_filled(r.center(), rad, p.accent); }
     else if hovered { pt.circle_filled(r.center(), rad, p.line); }
-    pt.text(r.center(), Align2::CENTER_CENTER, &b.icon, FontId::proportional(14.0), if b.id == "stop" { red } else if b.active() { p.on_accent } else { p.text });
-    if b.muted {
+    pt.text(r.center(), Align2::CENTER_CENTER, &b.icon, FontId::proportional(14.0), if b.state == BtnState::End { super::tok::HANG_UP_GLYPH } else if b.id == "stop" { red } else if on { p.on_accent } else { p.text });
+    if muted || b.state == BtnState::Off {
         let d = vec2(7.0, 7.0);
         pt.line_segment([r.center() - d, r.center() + d], Stroke::new(1.8, p.text));
     }
@@ -260,7 +273,7 @@ pub fn pill_width(ctx: &egui::Context, a: &Activity, count: usize) -> f32 {
     let number = count_w(count);
     if let Some(rec) = &a.rec {
         let live = if rec.live { 34.0 } else { 0.0 };
-        return 30.0 + clock_width(ctx, &rec_clock(rec)) + live + 6.0 + rec.buttons.iter().filter(|b| b.on_pill()).count() as f32 * REC_BTN + 6.0 + number;
+        return 30.0 + clock_width(ctx, &rec_clock(rec)) + live + 6.0 + rec.buttons.iter().filter(|b| b.pill).count() as f32 * REC_BTN + 6.0 + number;
     }
     if is_music(a) {
         let w = ctx.fonts_mut(|f| f.layout_no_wrap(one_line(a), FontId::proportional(13.0), Color32::WHITE).size().x);
@@ -272,7 +285,7 @@ pub fn pill_width(ctx: &egui::Context, a: &Activity, count: usize) -> f32 {
     }
     if let Some(l) = &a.load { return 38.0 + l.pins.iter().map(|k| load_width(ctx, *k)).sum::<f32>() + 4.0 + number; }
     let w = ctx.fonts_mut(|f| f.layout_no_wrap(one_line(a), FontId::proportional(12.5), Color32::WHITE).size().x);
-    (w + 52.0 + number).clamp(96.0, 260.0)
+    (w + 52.0 + number).clamp(96.0, 260.0) + if a.stoppable() { REC_BTN - 6.0 } else { 0.0 }
 }
 
 /// Names and numbers on the pill have one size and one line.
@@ -404,7 +417,8 @@ pub fn pill(ui: &mut egui::Ui, r: Rect, a: &Activity, count: usize, pulse: bool,
         let Some((a, look)) = ctx.data(|d| d.get_temp::<(Activity, PillLook)>(was(k))) else { return };
         pill_item(ui, pt, at, &a, count, fill, &look, false);
         for b in music_buttons(at, &a, count) { music_button(pt, &b, false, false); }
-        if let Some(rec) = &a.rec { for (i, b) in rec_buttons(at, rec, count).into_iter().zip(rec.buttons.iter().filter(|b| b.on_pill())) { rec_button(pt, i, b, false, false); } }
+        if let Some(b) = stop_button(at, &a, count) { draw_stop(pt, b, false, false); }
+        if let Some(rec) = &a.rec { for (i, b) in rec_buttons(at, rec, count).into_iter().zip(rec.buttons.iter().filter(|b| b.pill)) { rec_button(pt, i, b, false, false); } }
     });
     buttons
 }
@@ -498,10 +512,11 @@ fn pill_item(ui: &egui::Ui, painter: &egui::Painter, r: Rect, a: &Activity, coun
         return;
     }
     if let Some(rec) = &a.rec {
-        // ● 3:07 [LIVE] and the buttons (drawn with their input in bar.rs)
+        // ● 3:07 [LIVE] (a green signal for a call) and the buttons (drawn with their input in bar.rs)
         let cy = r.center().y;
         let dot = pos2(r.left() + 17.0, cy);
-        if rec.paused { painter.circle_stroke(dot, 4.0, Stroke::new(1.5, p.muted)); } else { painter.circle_filled(dot, 4.5, super::tok::RECORD); }
+        if rec.call { signal(painter, dot, 17.0, super::tok::CALL); }
+        else if rec.paused { painter.circle_stroke(dot, 4.0, Stroke::new(1.5, p.muted)); } else { painter.circle_filled(dot, 4.5, super::tok::RECORD); }
         // on a crowded bar the buttons win over the text
         let end = rec_buttons(r, rec, count).first().map_or(r.right() - 12.0, |b| b.left());
         let tp = painter.with_clip_rect(Rect::from_min_max(r.min, pos2(end, r.bottom())).intersect(painter.clip_rect()));
@@ -526,19 +541,54 @@ fn pill_item(ui: &egui::Ui, painter: &egui::Painter, r: Rect, a: &Activity, coun
         }
     }
     let tx = c.x + r.height() / 2.0 - 2.0;
-    let galley = ui.ctx().fonts_mut(|f| {
-        let mut job = egui::text::LayoutJob::simple_singleline(one_line(a), FontId::proportional(12.5), p.text);
-        job.wrap = egui::text::TextWrapping::truncate_at_width(r.right() - tx - if count > 1 { 26.0 } else { 12.0 });
-        f.layout_job(job)
-    });
-    painter.galley(pos2(tx, r.center().y - galley.size().y / 2.0), galley, p.text);
+    let end = stop_button(r, a, count).map_or(r.right() - if count > 1 { 26.0 } else { 12.0 }, |b| b.left() - 2.0);
+    let line = |pt: &egui::Painter, text: &str, dx: f32| {
+        let g = super::line_trunc(&ctx, text, FontId::proportional(12.5), p.text, (end - tx).max(10.0));
+        pt.galley(pos2(tx + dx, r.center().y - g.size().y / 2.0), g, p.text);
+    };
+    if a.agent() {
+        // its steps blend into each other
+        let steps = blend(&ctx, Id::unique("pill-step"), one_line(a), false, new, secs);
+        texts(&painter.with_clip_rect(Rect::from_min_max(pos2(tx, r.top()), pos2(end, r.bottom())).intersect(painter.clip_rect())), &steps, look.reduced, |pt, t, _, dx| line(pt, t, dx));
+    } else { line(painter, &one_line(a), 0.0); }
     if count > 1 { painter.text(pos2(r.right() - 14.0, r.center().y), Align2::CENTER_CENTER, format!("{count}"), FontId::proportional(11.0), p.muted); }
-    if let Some(pr) = a.progress {
-        let y = r.bottom() - 3.0;
-        let x0 = tx;
-        let x1 = r.right() - 12.0;
-        painter.line_segment([pos2(x0, y), pos2(x1, y)], Stroke::new(2.0, p.line));
-        painter.line_segment([pos2(x0, y), pos2(x0 + (x1 - x0) * pr, y)], Stroke::new(2.0, ac));
+    progress_bar(&ctx, painter, "pill", a, Rect::from_min_max(pos2(tx, r.bottom() - 5.0), pos2(end - 4.0, r.bottom() - 2.5)), look.reduced, look.fps);
+}
+
+/// Where the moving bar is (0-1, start and end): it comes in at the left, crosses, and leaves at the right.
+fn busy_span(t: f64) -> (f32, f32) {
+    let k = ((t / 1.7).fract()) as f32;
+    let k = k * k * (3.0 - 2.0 * k);
+    let at = -0.35 + 1.35 * k;
+    (at.max(0.0), (at + 0.35).min(1.0))
+}
+
+/// How far an item is. A known value glides to the next one; without one, but at work, a piece of the
+/// bar moves along. Each fades into the other, and out when the work is done.
+fn progress_bar(ctx: &egui::Context, painter: &egui::Painter, place: &str, a: &Activity, r: Rect, still: bool, fps: f64) {
+    let id = |what: &str| Id::unique(("progress", place, a.id.as_str(), what));
+    let there = ctx.animate_bool_with_time(id("there"), a.progress.is_some() || a.busy, 0.4);
+    if there <= 0.0 || r.width() < 8.0 { return; }
+    let known = ctx.animate_bool_with_time(id("known"), a.progress.is_some() || !a.busy, 0.4);
+    // the last value stays while it fades; a bar that comes new doesn't glide from an old one
+    let last = ctx.data(|d| d.get_temp::<f32>(id("last")));
+    let to = a.progress.or(last).unwrap_or(0.0);
+    ctx.data_mut(|d| d.insert_temp(id("last"), to));
+    let part = ctx.animate_value_with_time(id("part"), to, if known <= 0.0 || last.is_none() { 0.0 } else { 0.7 });
+    let (p, ac, round) = (faded(painter, there), accent(a), r.height() / 2.0);
+    p.rect_filled(r, round, pal().line);
+    let span = |p: &egui::Painter, x0: f32, x1: f32| {
+        let w = (x1 - x0) * r.width();
+        if w > 0.5 { p.rect_filled(Rect::from_min_size(pos2(r.left() + x0 * r.width(), r.top()), vec2(w.max(r.height()), r.height())).intersect(r), round, ac); }
+    };
+    if known > 0.0 { span(&faded(&p, known), 0.0, part); }
+    if known < 1.0 {
+        let p = faded(&p, 1.0 - known);
+        if still { span(&faded(&p, 0.45), 0.0, 1.0); } else {
+            let (x0, x1) = busy_span(ctx.input(|i| i.time));
+            span(&p, x0, x1);
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(1.0 / fps));
+        }
     }
 }
 
@@ -582,6 +632,8 @@ pub const CARD_W: f32 = 392.0;
 const MEDIA_H: f32 = 208.0;
 const PLAIN_H: f32 = 160.0;
 const ROW: f32 = 48.0;
+/// A call: symbol, title and hang-up, then one row of wide buttons.
+const CALL_H: f32 = 176.0;
 
 /// Card height (points) for the activities.
 pub fn card_h(acts: &[Activity], sel: usize, expand: Expand) -> f32 {
@@ -593,6 +645,7 @@ pub fn card_h(acts: &[Activity], sel: usize, expand: Expand) -> f32 {
 /// With a second row for the pen while recording.
 fn plain_h(a: Option<&Activity>) -> f32 {
     if let Some(l) = a.and_then(|a| a.load.as_ref()) { return load_h(&l.load); }
+    if a.is_some_and(|a| a.call()) { return CALL_H; }
     PLAIN_H + if a.and_then(|a| a.rec.as_ref()).is_some_and(|r| r.pen.is_some()) { 52.0 } else { 0.0 } }
 
 const TILE_H: f32 = 82.0;
@@ -1096,6 +1149,80 @@ fn rec_card(ui: &mut egui::Ui, rec: &crate::nowbar::RecInfo, at: egui::Pos2, int
     out
 }
 
+/// The sign of a running call: a dot with three arcs, `size` wide.
+fn signal(pt: &egui::Painter, c: egui::Pos2, size: f32, col: Color32) {
+    let u = size / 24.0;
+    let at = c + vec2(-7.0, 7.0) * u;
+    pt.circle_filled(at, 1.7 * u, col);
+    for r in [6.0, 10.5, 15.0] {
+        let arc: Vec<_> = (0..=16).map(|i| at + r * u * egui::Vec2::angled(-std::f32::consts::FRAC_PI_2 * i as f32 / 16.0)).collect();
+        pt.add(egui::Shape::line(arc, Stroke::new(1.8 * u, col)));
+    }
+}
+
+/// A Discord call: where it is and since when, hang up at the top right, and a row of wide buttons.
+/// A click on the title opens Cosmos Lounge.
+fn call_card(ui: &mut egui::Ui, a: &Activity, rec: &crate::nowbar::RecInfo, card: Rect, interactive: bool) -> Option<String> {
+    use super::tok;
+    let p = pal();
+    let pt = ui.painter().clone();
+    let sense = if interactive { Sense::click() } else { Sense::hover() };
+    let mut out = None;
+    // (under it: the rest of the stack)
+    let inner = Rect::from_min_size(card.min, vec2(card.width(), CALL_H)).shrink(20.0);
+    let tile = Rect::from_min_size(inner.min, vec2(48.0, 48.0));
+    let end = rec.buttons.iter().find(|b| b.state == BtnState::End);
+    let right = inner.right() - if end.is_some() { 48.0 + 14.0 } else { 0.0 };
+    if let Some(open) = rec.buttons.iter().find(|b| b.id == "open") {
+        let r = Rect::from_min_max(tile.min, pos2(right, tile.bottom()));
+        let resp = ui.interact(r, Id::unique("call-open"), sense);
+        if resp.hovered() { pt.rect_filled(r, 16.0, p.line); }
+        if resp.on_hover_text(&open.label).clicked() { out = Some(open.id.clone()); }
+    }
+    pt.rect_filled(tile, 16.0, tok::CALL_BG);
+    signal(&pt, tile.center(), 25.0, tok::CALL);
+    // title and clock, and the place under them (alone in the middle without one)
+    let tx = tile.right() + 14.0;
+    let y = tile.center().y - if a.text.is_empty() { 0.0 } else { 11.0 };
+    let clock = rec_clock(rec);
+    let cw = clock_width(ui.ctx(), &clock);
+    let t = super::line_trunc(ui.ctx(), &a.title, FontId::new(17.0, egui::FontFamily::Name("bold".into())), tok::CALL, right - tx - cw - 16.0);
+    let cx = tx + t.size().x + 8.0;
+    pt.galley(pos2(tx, y - t.size().y / 2.0), t, tok::CALL);
+    pt.text(pos2(cx, y + 1.5), Align2::LEFT_CENTER, clock, FontId::proportional(13.0), p.muted);
+    if !a.text.is_empty() {
+        let g = super::line_trunc(ui.ctx(), &a.text, FontId::proportional(14.0), p.text, right - tx - 8.0);
+        pt.galley(pos2(tx, tile.center().y + 11.0 - g.size().y / 2.0), g, p.text);
+    }
+    if !rec.paused { ui.ctx().request_repaint_after(std::time::Duration::from_millis(rec.next_ms(crate::nowbar::unix_ms()) as u64 + 5)); }
+    if let Some(b) = end {
+        let r = Rect::from_min_size(pos2(inner.right() - 48.0, inner.top()), vec2(48.0, 48.0));
+        let resp = ui.interact(r, Id::unique("call-end"), sense);
+        pt.circle_filled(r.center(), if resp.is_pointer_button_down_on() { 22.5 } else { 24.0 }, if resp.hovered() { tok::HANG_UP.lerp_to_gamma(Color32::WHITE, 0.12) } else { tok::HANG_UP });
+        pt.text(r.center(), Align2::CENTER_CENTER, &b.icon, FontId::proportional(20.0), Color32::WHITE);
+        if resp.on_hover_text(&b.label).clicked() { out = Some(b.id.clone()); }
+    }
+    let row: Vec<_> = rec.buttons.iter().filter(|b| b.state != BtnState::End && b.id != "open").collect();
+    let gap = 10.0;
+    let w = (inner.width() - gap * (row.len().max(1) - 1) as f32) / row.len().max(1) as f32;
+    for (i, b) in row.into_iter().enumerate() {
+        let r = Rect::from_min_size(pos2(inner.left() + i as f32 * (w + gap), inner.bottom() - 48.0), vec2(w, 48.0));
+        // (by place: the id changes with every click)
+        let resp = ui.interact(r, Id::unique(("call-btn", i)), sense);
+        let (fill, ink) = match b.state { BtnState::On => (Color32::WHITE, tok::BG), BtnState::Muted => (tok::MUTED_BG, Color32::WHITE), _ => (tok::CALL_BTN, Color32::WHITE) };
+        let fill = if resp.hovered() { fill.lerp_to_gamma(if b.state == BtnState::On { tok::BG } else { Color32::WHITE }, 0.1) } else { fill };
+        pt.rect_filled(if resp.is_pointer_button_down_on() { r.shrink(1.5) } else { r }, 24.0, fill);
+        pt.text(r.center(), Align2::CENTER_CENTER, &b.icon, FontId::proportional(20.0), ink);
+        if matches!(b.state, BtnState::Muted | BtnState::Off) {
+            let d = vec2(9.0, 9.0);
+            pt.line_segment([r.center() - d, r.center() + d], Stroke::new(5.0, fill));
+            pt.line_segment([r.center() - d, r.center() + d], Stroke::new(1.8, ink));
+        }
+        if resp.on_hover_text(&b.label).clicked() { out = Some(b.id.clone()); }
+    }
+    out
+}
+
 /// Behind a song: its blurred, darkened cover, or without one a grey gradient over the blur.
 fn card_bg(painter: &egui::Painter, shape: Rect, rad: f32, cover: Option<TextureId>) {
     if let Some(bgt) = cover {
@@ -1259,8 +1386,8 @@ fn card_item(ui: &mut egui::Ui, acts: &[Activity], sel: usize, card: Rect, look:
     let pt = ui.painter().clone();
     let white = Color32::WHITE;
     let dim = Color32::from_white_alpha(180);
-    // ✕ (hide this activity); not for a recording, whose only controls these are
-    if a.rec.is_none() {
+    // ✕ (hide this activity); not for a recording or a working Cosmos AI, whose only controls these are
+    if a.rec.is_none() && !a.stoppable() {
     let xr = ui.interact(Rect::from_center_size(pos2(card.right() - 26.0, card.top() + 24.0), vec2(32.0, 32.0)), Id::unique("now-x"), if interactive { Sense::click() } else { Sense::hover() });
     if xr.hovered() { pt.circle_filled(xr.rect.center(), 15.0, Color32::from_white_alpha(30)); }
     pt.text(xr.rect.center(), Align2::CENTER_CENTER, super::ic::CLOSE, FontId::proportional(10.0), dim);
@@ -1334,6 +1461,9 @@ fn card_item(ui: &mut egui::Ui, acts: &[Activity], sel: usize, card: Rect, look:
     } else if let Some(l) = &a.load {
         if let Some(act) = load_card(ui, l, look, card, interactive) { out = Some(CardAct::Action(sel, act)); }
         stack_top = card.top() + load_h(&l.load);
+    } else if let Some(rec) = a.rec.as_ref().filter(|r| r.call) {
+        if let Some(act) = call_card(ui, a, rec, card, interactive) { out = Some(CardAct::Action(sel, act)); }
+        stack_top = card.top() + CALL_H;
     } else {
         let ac = accent(a);
         let top = card.top() + 18.0;
@@ -1352,11 +1482,7 @@ fn card_item(ui: &mut egui::Ui, acts: &[Activity], sel: usize, card: Rect, look:
         };
         let t2 = super::line_trunc(ui.ctx(), &text, FontId::proportional(13.0), p.muted, tw + 40.0);
         pt.galley(pos2(card.left() + 76.0, top + 33.0 - t2.size().y / 2.0), t2, p.muted);
-        if let Some(pr) = a.progress {
-            let bar = Rect::from_min_max(pos2(card.left() + 20.0, top + 58.0), pos2(card.right() - 20.0, top + 64.0));
-            pt.rect_filled(bar, 3.0, p.line);
-            pt.rect_filled(Rect::from_min_max(bar.min, pos2(bar.left() + bar.width() * pr, bar.bottom())), 3.0, ac);
-        }
+        progress_bar(ui.ctx(), &pt, "card", a, Rect::from_min_max(pos2(card.left() + 20.0, top + 58.0), pos2(card.right() - 20.0, top + 63.0)), look.reduced, 30.0);
         // action buttons: pills, the first one in the accent colour
         let mut bx = card.left() + 20.0;
         let by = top + 78.0;
@@ -1422,7 +1548,8 @@ mod tests {
         let ctx = egui::Context::default();
         let run = |time: f64, val: Option<u8>| {
             let mut out = Vec::new();
-            let _ = ctx.run_ui(egui::RawInput { time: Some(time), ..Default::default() }, |ui| out = super::blend(ui.ctx(), egui::Id::unique("t"), val, val.is_none(), false, 0.5));
+            let mut full = ctx.run_ui(egui::RawInput { time: Some(time), ..Default::default() }, |ui| out = super::blend(ui.ctx(), egui::Id::unique("t"), val, val.is_none(), false, 0.5));
+            full.textures_delta.clear(); // (nothing is drawn here)
             out
         };
         assert_eq!(run(0.0, Some(1)), [(Some(1), 1.0)]);
@@ -1436,6 +1563,11 @@ mod tests {
         // a song without a cover: after a moment it is believed
         run(3.0, None);
         assert_eq!(run(4.3, None).last().unwrap().0, None);
+    }
+
+    #[test]
+    fn the_moving_bar_stays_inside() {
+        for i in 0..200 { let (a, b) = super::busy_span(i as f64 * 0.017); assert!((0.0..=1.0).contains(&a) && (0.0..=1.0).contains(&b) && b >= a - 1e-4 && b - a <= 0.351); }
     }
 
     #[test]

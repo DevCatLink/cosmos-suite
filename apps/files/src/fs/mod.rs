@@ -7,9 +7,11 @@
 
 pub mod archive;
 pub mod batch;
+pub mod checksum;
 pub mod drives;
 pub mod rar;
 pub mod rar_pack;
+pub mod scan;
 pub mod search;
 pub mod sevenz;
 pub mod size;

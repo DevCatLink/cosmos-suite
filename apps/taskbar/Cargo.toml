@@ -1,6 +1,6 @@
 [package]
 name = "galaxy-taskbar"
-version = "0.3.32"
+version = "0.3.45"
 edition = "2024"
 license = "GPL-3.0-only"
 build = "build.rs"
@@ -26,6 +26,7 @@ galaxy-select = { path = "../select", optional = true }
 galaxy-record = { path = "../record", optional = true }
 galaxy_update = { path = "../galaxy-update" }
 galaxy-index-client = { path = "../index/client" }
+galaxy-find-client = { path = "../find/client" }
 egui = "0.38.1"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
@@ -33,6 +34,7 @@ serde_json = "1.0.157"
 sha2 = "0.10"
 getrandom = "0.4"
 windows-core = "0.101.0"
+windows-numerics = "0.101.0"
 windows = { version = "0.101.0", features = [
   "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D_Fxc",
   "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_DirectComposition", "Win32_Graphics_Dwm",
@@ -46,7 +48,7 @@ windows = { version = "0.101.0", features = [
   "Win32_Media_Audio", "Win32_Media_Audio_Endpoints",
   
   "Win32_System_DataExchange", "Win32_System_Memory", "Win32_Networking_WinHttp",
-  "Foundation", "Foundation_Collections", "Devices_Enumeration", "ApplicationModel", "UI_Notifications", "UI_Notifications_Management", "Media_Control", "Devices_Radios", "Win32_System_Wmi", "Win32_System_Ole", "Win32_Devices_Bluetooth", "Devices_Bluetooth", "Devices_Bluetooth_Rfcomm", "Win32_Networking_WinSock",
+  "Foundation", "Foundation_Collections", "Devices_Enumeration", "ApplicationModel", "UI_Notifications", "UI_Notifications_Management", "Media_Control", "Devices_Radios", "Win32_System_Wmi", "Win32_System_Ole", "Win32_Devices_Bluetooth", "Devices_Bluetooth", "Devices_Bluetooth_Rfcomm", "Devices_Bluetooth_GenericAttributeProfile", "Win32_Networking_WinSock",
   "Networking_Connectivity", "Graphics_Imaging", "Storage_Streams", "Win32_Graphics_Imaging",
 ] }
 

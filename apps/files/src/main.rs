@@ -75,6 +75,8 @@ struct Runtime {
     shown: bool,
     /// Closed by the user, only finishing copies and archives with the window hidden.
     closing: bool,
+    /// Closed, but shown again because Windows waits for the copying to end.
+    back: bool,
     t0: Instant,
 }
 
@@ -126,7 +128,8 @@ impl Runtime {
         app.perf.adapter = gfx.adapter_name.clone();
         shell::dnd::register(hwnd);
         shell::menu::install(hwnd);
-        Ok(Runtime { ws, window, hwnd, applied: None, gfx, painter, egui, state, app, next_repaint: None, font_side: 8192, shown: false, closing: false, t0 })
+        galaxy_signout::watch(hwnd);
+        Ok(Runtime { ws, window, hwnd, applied: None, gfx, painter, egui, state, app, next_repaint: None, font_side: 8192, shown: false, closing: false, back: false, t0 })
     }
 
     /// Windows 11 backdrop (Mica/Acrylic) behind see-through panels, true-black caption otherwise.
@@ -191,8 +194,20 @@ impl Runtime {
         self.window.set_visible(false);
     }
 
+    /// Windows is about to end the session, and with it whatever is still being copied or packed.
+    fn session_ends(&mut self, a: galaxy_signout::Ask) {
+        self.save_placement();
+        self.app.on_close();
+        if a == galaxy_signout::Ask::MayEnd && self.app.working() {
+            galaxy_signout::hold("Files are still being copied, moved or packed.");
+            // closed while it was working: Windows waits only for apps with a window
+            if self.closing && !self.back { self.back = true; self.window.set_visible(true); self.window.request_redraw(); }
+        }
+    }
+
     fn frame(&mut self) {
-        if self.closing { return; }
+        if self.closing && !self.back { return; }
+        if !self.app.working() { galaxy_signout::done(); }
         let t_frame = Instant::now();
         WAKE_PENDING.store(false, Ordering::Release);
         if self.applied != Some((self.app.settings.backdrop, self.app.settings.palette)) { self.apply_backdrop(); }
@@ -274,7 +289,7 @@ impl ApplicationHandler for Handler {
         rt.state.set_clipboard_shortcuts(typing);
         let resp = rt.state.on_window_event(&rt.window, &event);
         match event {
-            WindowEvent::CloseRequested => rt.close(),
+            WindowEvent::CloseRequested => match galaxy_signout::asked() { Some(a) => rt.session_ends(a), None => rt.close() },
             WindowEvent::Moved(_) => rt.note_placement(),
             WindowEvent::Resized(s) => { rt.note_placement(); rt.gfx.resize(s.width, s.height); rt.window.request_redraw(); }
             // another Cosmos Suite app may have changed the shared theme

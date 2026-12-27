@@ -9,7 +9,9 @@ It is part of Cosmos Suite.
 2. **New note** gives you a lined page for the pen. **New document** gives you an empty page for text.
    Both can do everything; only the start differs.
 3. Notes save by themselves, in `Documents\Cosmos Notes`. The library shows them with a picture of their first page.
-   The search there looks through the text of all notes.
+   The search there looks through the text of all notes. The button beside it sorts by name or by date.
+4. A right-click on a note renames, copies, moves or deletes it; one on a folder renames or deletes the folder. You can also
+   drag a note onto a folder.
 
 To open Word files with it by default: Settings → About → Default app. This changes only your own Windows account.
 
@@ -56,6 +58,20 @@ To open Word files with it by default: Settings → About → Default app. This 
 In Word files, drawings are saved as pictures, so they can't be changed with the pen after opening the file again.
 Comments, tracked changes, joined table cells, footnotes and columns aren't supported. If a Word file has something
 Cosmos Notes would lose, it asks before saving over it. Keep the note itself if you want to go on drawing.
+
+**Changed somewhere else:** when a file changes on another PC or in another program while it is open here, Cosmos Notes shows
+the new version. If you had changes of your own, both are kept: yours is saved beside it as "(my version)".
+
+**Signing out:** your notes are saved first. Unsaved changes to Word, Markdown and text files are kept too and are back, still
+unsaved, the next time you open Cosmos Notes.
+
+## What's new in 0.4.0
+
+- Folders can be renamed, notes duplicated, and the library sorted by name.
+- The star on a note reacts to every click. Before, it could disappear under the pointer.
+- Changing only capital letters in a name works. Before, the note got a "(2)".
+- Deleting a folder closes the notes from it that are open. Before, writing in one of them brought the folder back.
+- **Recently opened** no longer stops the window when a file in it lies on a drive that doesn't answer.
 
 ## Not included yet
 

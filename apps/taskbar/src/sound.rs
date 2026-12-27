@@ -87,10 +87,48 @@ pub fn set_default(id: &str) -> Result<(), String> {
     }
 }
 
+const WEBVIEW: &str = "msedgewebview2.exe";
+
+fn is_webview(path: &str) -> bool { path.rsplit('\\').next().is_some_and(|f| f.eq_ignore_ascii_case(WEBVIEW)) }
+
+/// A running program: its parent's pid and its file name.
+type Procs = std::collections::HashMap<u32, (u32, String)>;
+
+fn processes() -> Procs {
+    use windows::Win32::System::Diagnostics::ToolHelp::*;
+    let mut v = Procs::new();
+    unsafe {
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return v };
+        let mut e = PROCESSENTRY32W { dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = Process32FirstW(snap, &mut e).is_ok();
+        while more {
+            let end = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(e.szExeFile.len());
+            v.insert(e.th32ProcessID, (e.th32ParentProcessID, String::from_utf16_lossy(&e.szExeFile[..end])));
+            more = Process32NextW(snap, &mut e).is_ok();
+        }
+        let _ = windows::Win32::Foundation::CloseHandle(snap);
+    }
+    v
+}
+
+/// The app that a WebView2 process belongs to: the first program above it that isn't WebView2 itself.
+fn web_owner(procs: &Procs, pid: u32) -> Option<u32> {
+    let mut at = pid;
+    // the browser process sits between the sound process and the app; the limit guards against a loop
+    for _ in 0..8 {
+        let up = procs.get(&at)?.0;
+        let (_, name) = procs.get(&up).filter(|_| up != 0 && up != at)?;
+        if !is_webview(name) { return Some(up); }
+        at = up;
+    }
+    None
+}
+
 /// Audio sessions of the default output (apps playing or holding audio), by process.
 pub fn sessions() -> Vec<AppVol> {
     let Some(e) = enumerator() else { return Vec::new() };
     let mut out: Vec<AppVol> = Vec::new();
+    let mut procs = None;
     unsafe {
         let Ok(dev) = e.GetDefaultAudioEndpoint(eRender, eConsole) else { return out };
         let Ok(mgr) = dev.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else { return out };
@@ -104,6 +142,11 @@ pub fn sessions() -> Vec<AppVol> {
             let system = c2.IsSystemSoundsSession() == windows::Win32::Foundation::S_OK;
             if out.iter().any(|a| a.pid == pid && !system) { continue; }
             let exe = (pid != 0).then(|| crate::tasks::process_path(pid)).flatten();
+            // web apps play through Edge's WebView2: show the app it belongs to
+            let exe = match exe {
+                Some(e) if is_webview(&e) => web_owner(procs.get_or_insert_with(processes), pid).and_then(crate::tasks::process_path).or(Some(e)),
+                e => e,
+            };
             let name = if system { "System sounds".to_string() } else {
                 exe.as_deref().and_then(crate::icons::file_description)
                     .or_else(|| exe.as_deref().and_then(|e| std::path::Path::new(e).file_stem().map(|s| s.to_string_lossy().to_string())))
@@ -215,5 +258,24 @@ pub fn bt_audio_connect(container: GUID, connect: bool) -> Result<(), String> {
             last = format!("KsProperty {:#x}", hr.0);
         }
         Err(last)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn procs(v: &[(u32, u32, &str)]) -> Procs { v.iter().map(|p| (p.0, (p.1, p.2.to_string()))).collect() }
+
+    #[test]
+    fn web_sound_belongs_to_the_app() {
+        let p = procs(&[(10, 4, "GalaxyMusic.exe"), (20, 10, "msedgewebview2.exe"), (30, 20, "MSEDGEWEBVIEW2.EXE")]);
+        assert_eq!(web_owner(&p, 30), Some(10));
+        assert_eq!(web_owner(&p, 20), Some(10));
+        // the app is gone, or the list goes in a circle
+        assert_eq!(web_owner(&procs(&[(20, 10, "msedgewebview2.exe")]), 20), None);
+        assert_eq!(web_owner(&procs(&[(20, 30, "msedgewebview2.exe"), (30, 20, "msedgewebview2.exe")]), 20), None);
+        assert!(is_webview("C:\\Program Files (x86)\\Microsoft\\EdgeWebView\\msedgewebview2.exe"));
+        assert!(!is_webview("C:\\Program Files\\msedge.exe"));
     }
 }

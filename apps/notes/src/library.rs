@@ -32,6 +32,8 @@ pub struct Library {
     pub root: PathBuf,
     pub entries: Vec<Entry>,
     pub folders: Vec<String>,
+    /// The files opened last. Read with the rest: one of them may be on a drive that takes seconds to answer.
+    recent: Vec<Entry>,
     pub seen: HashMap<PathBuf, Seen>,
     pub view: View,
     pub search: String,
@@ -44,7 +46,7 @@ pub struct Library {
 /// Favourites (relative to the library, so the folder can move) and files opened last.
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
-pub struct Marks { pub favourites: BTreeSet<String>, pub recent: Vec<PathBuf> }
+pub struct Marks { pub favourites: BTreeSet<String>, pub recent: Vec<PathBuf>, /** Sort by name, not by date. */ pub by_name: bool }
 
 fn marks_path() -> PathBuf { crate::app::data_dir().join("library.json") }
 
@@ -65,7 +67,7 @@ impl Library {
             }
         });
         let marks = std::fs::read(marks_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        let mut l = Library { root: root(), entries: Vec::new(), folders: Vec::new(), seen: HashMap::new(), view: View::All, search: String::new(), marks, ask, got, asked: HashMap::new() };
+        let mut l = Library { root: root(), entries: Vec::new(), folders: Vec::new(), recent: Vec::new(), seen: HashMap::new(), view: View::All, search: String::new(), marks, ask, got, asked: HashMap::new() };
         l.scan();
         l
     }
@@ -81,7 +83,14 @@ impl Library {
         self.folders.clear();
         let root = self.root.clone();
         self.walk(&root, "", 0);
-        self.entries.sort_by(|a, b| b.time.cmp(&a.time));
+        if self.marks.by_name { self.entries.sort_by_cached_key(|e| natural(&e.name)); } else { self.entries.sort_by(|a, b| b.time.cmp(&a.time)); }
+        self.recent.clear();
+        if self.view == View::Recent {
+            self.recent.extend(self.marks.recent.iter().filter_map(|p| {
+                let m = std::fs::metadata(p).ok()?;
+                Some(Entry { path: p.clone(), folder: p.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(), name: p.file_stem()?.to_string_lossy().into_owned(), time: m.modified().ok()?, format: Format::of(p)? })
+            }));
+        }
         self.folders.sort_by_key(|f| f.to_lowercase());
         if let View::Folder(f) = &self.view && !self.folders.contains(f) { self.view = View::All; }
     }
@@ -136,23 +145,29 @@ impl Library {
         self.save_marks();
     }
 
-    /// The file has a new name: its marks go along.
+    /// The file or folder has a new name: its marks go along.
     pub fn moved(&mut self, from: &Path, to: &Path) {
         let (a, b) = (self.key(from), self.key(to));
-        if self.marks.favourites.remove(&a) { self.marks.favourites.insert(b); }
-        for r in &mut self.marks.recent { if r == from { *r = to.to_path_buf(); } }
+        self.marks.favourites = std::mem::take(&mut self.marks.favourites).into_iter().map(|f| match below(&f, &a) { Some(rest) => format!("{b}{rest}"), None => f }).collect();
+        for r in &mut self.marks.recent { if let Some(p) = moved(r, from, to) { *r = p; } }
+        if let View::Folder(f) = &mut self.view && let Some(rest) = below(f, &a) { *f = format!("{b}{rest}"); }
         self.save_marks();
     }
 
-    /// What the page shows, newest first.
+    /// It was deleted: a new note of the same name isn't a favourite because of that.
+    pub fn deleted(&mut self, p: &Path) {
+        let k = self.key(p);
+        self.marks.favourites.retain(|f| below(f, &k).is_none());
+        self.marks.recent.retain(|r| !r.starts_with(p));
+        self.save_marks();
+    }
+
+    /// What the page shows, in the chosen order.
     pub fn shown(&mut self) -> Vec<Entry> {
         let q = self.search.trim().to_lowercase();
         let mut v: Vec<Entry> = match &self.view {
             // files elsewhere on the PC only show up here
-            View::Recent => self.marks.recent.iter().filter_map(|p| {
-                let m = std::fs::metadata(p).ok()?;
-                Some(Entry { path: p.clone(), folder: p.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(), name: p.file_stem()?.to_string_lossy().into_owned(), time: m.modified().ok()?, format: Format::of(p)? })
-            }).collect(),
+            View::Recent => self.recent.clone(),
             View::All => self.entries.clone(),
             View::Favourites => self.entries.iter().filter(|e| self.favourite(&e.path)).cloned().collect(),
             View::Folder(f) => self.entries.iter().filter(|e| e.folder == *f || e.folder.starts_with(&format!("{f}/"))).cloned().collect(),
@@ -166,6 +181,25 @@ impl Library {
 
     /// The folder new notes go to.
     pub fn target(&self) -> PathBuf { if let View::Folder(f) = &self.view { self.root.join(f) } else { self.root.clone() } }
+}
+
+/// What follows `at` in the path of something that is `at` or lies in it.
+fn below<'a>(path: &'a str, at: &str) -> Option<&'a str> { path.strip_prefix(at).filter(|r| r.is_empty() || r.starts_with('/')) }
+
+/// Where `p` is after `from`, a file or a folder, has become `to`.
+pub fn moved(p: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
+    p.strip_prefix(from).ok().map(|rest| if rest.as_os_str().is_empty() { to.to_path_buf() } else { to.join(rest) })
+}
+
+/// For sorting: "Note 9" comes before "Note 10", as in Explorer.
+fn natural(name: &str) -> Vec<(String, u64)> {
+    let mut v: Vec<(String, u64)> = vec![Default::default()];
+    let mut digits = false;
+    for c in name.to_lowercase().chars() {
+        if let Some(d) = c.to_digit(10) { digits = true; let n = &mut v.last_mut().unwrap().1; *n = n.saturating_mul(10).saturating_add(d as u64); }
+        else { if digits { v.push(Default::default()); digits = false; } v.last_mut().unwrap().0.push(c); }
+    }
+    v
 }
 
 /// `dir\name.ext`, or with a number when that is taken.
@@ -219,6 +253,20 @@ mod tests {
         assert_eq!(clean("a/b: c?  d."), "a b c d");
         assert_eq!(clean("con"), "con_");
         assert_eq!(clean(" . "), "Note");
+    }
+    #[test]
+    fn a_renamed_folder_takes_its_notes_along() {
+        assert_eq!((below("Uni/a.cosmosnote", "Uni"), below("Uni", "Uni"), below("Unix/a", "Uni")), (Some("/a.cosmosnote"), Some(""), None));
+        let (from, to) = (Path::new("Q:/n/Uni"), Path::new("Q:/n/School"));
+        assert_eq!(moved(Path::new("Q:/n/Uni/x/a.txt"), from, to), Some(PathBuf::from("Q:/n/School/x/a.txt")));
+        assert_eq!(moved(from, from, to), Some(to.to_path_buf()));
+        assert_eq!(moved(Path::new("Q:/n/Unix"), from, to), None);
+    }
+    #[test]
+    fn numbers_in_names() {
+        let mut v = ["Note 10", "note 9", "Note", "Alpha 2 b", "Alpha 2 a", "Note 9 (2)"];
+        v.sort_by_cached_key(|n| natural(n));
+        assert_eq!(v, ["Alpha 2 a", "Alpha 2 b", "Note", "note 9", "Note 9 (2)", "Note 10"]);
     }
     #[test]
     fn old_text() { assert_eq!(decode_text(b"M\xfcll \x80"), "Müll €"); assert_eq!(decode_text(&[0xFF, 0xFE, 0x41, 0]), "A"); }

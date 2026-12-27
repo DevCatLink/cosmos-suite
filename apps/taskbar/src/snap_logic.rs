@@ -10,6 +10,8 @@ impl Rc {
     pub fn contains(&self, x: i32, y: i32) -> bool { x >= self.l && x < self.r && y >= self.t && y < self.b }
     /// The same place within `d` pixels on every side.
     pub fn near(&self, o: &Rc, d: i32) -> bool { [self.l - o.l, self.t - o.t, self.r - o.r, self.b - o.b].iter().all(|v| v.abs() <= d) }
+    /// How many pixels both cover.
+    pub fn shared(&self, o: &Rc) -> i64 { (self.r.min(o.r) - self.l.max(o.l)).max(0) as i64 * (self.b.min(o.b) - self.t.max(o.t)).max(0) as i64 }
     pub fn moved(&self, dx: i32, dy: i32) -> Rc { Rc { l: self.l + dx, t: self.t + dy, r: self.r + dx, b: self.b + dy } }
 }
 
@@ -29,6 +31,9 @@ pub fn zone_rect(z: Zone, w: Rc) -> Rc {
         Zone::BottomRight => Rc { l: cx, t: cy, ..w },
     }
 }
+
+/// The half beside a window that fills the other one.
+pub fn beside(z: Zone) -> Option<Zone> { match z { Zone::Left => Some(Zone::Right), Zone::Right => Some(Zone::Left), _ => None } }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key { Left, Right, Up, Down }
@@ -194,5 +199,17 @@ mod tests {
     fn the_preview_ends_where_it_should() {
         let (a, b) = (Rc { l: 10, t: 20, r: 30, b: 40 }, WORK);
         assert_eq!((between(a, b, 0.0), between(a, b, 1.0)), (a, b));
+    }
+
+    #[test]
+    fn only_a_half_has_another_one_beside_it() {
+        let work = Rc { l: 0, t: 0, r: 1601, b: 900 };
+        for z in [Zone::Left, Zone::Right] {
+            let o = beside(z).unwrap();
+            assert_eq!(beside(o), Some(z));
+            assert_eq!(zone_rect(z, work).shared(&zone_rect(o, work)), 0);
+            assert_eq!(zone_rect(z, work).shared(&work) + zone_rect(o, work).shared(&work), 1601 * 900);
+        }
+        assert!([Zone::Max, Zone::TopLeft, Zone::BottomRight].iter().all(|z| beside(*z).is_none()));
     }
 }

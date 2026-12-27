@@ -609,6 +609,14 @@ impl App {
                 self.win.push(WinCmd::StreamCursor(self.stream.as_ref().is_some_and(|s| !s.overlay)));
                 self.toast(if m == config::MouseMode::Relative { "Mouse: games (relative)" } else { "Mouse: desktop (absolute)" });
             }
+            input::Action::Paste => {
+                let text = shell::clipboard_text().unwrap_or_default().replace("\r\n", "\n");
+                if text.is_empty() { self.toast("There is no copied text on this device."); return; }
+                let n = text.chars().count();
+                if n > 10_000 { self.toast("The copied text is too long to type (10,000 characters at most)."); return; }
+                if !input::send_text(&text) { self.toast("The PC doesn't take typed text."); }
+                else { self.toast(format!("{n} {} typed on the PC", if n == 1 { "character" } else { "characters" })); }
+            }
             input::Action::Minimize => self.win.push(WinCmd::Minimize),
             input::Action::CaptureChanged(on) => {
                 self.toast(if on { "Win, Alt+Tab and other system keys go to the host" } else { "System keys stay on this device" });

@@ -5,13 +5,15 @@
  *    screen always keep WhatsApp's own look.
  *  - `@container style(...)`: only while WhatsApp still defines the colour names used here. If they
  *    are renamed, no rule below applies.
- * Selectors use ids, data-testid, data-icon and role, never WhatsApp's generated class names.
+ * Selectors use ids, data-testid, data-icon, role and icon shapes, never WhatsApp's generated class names.
  * No url() or @import: a style sheet must not cause any request. */
 
 @container style(--WDS-surface-default) and style(--WDS-content-default) and style(--WDS-systems-bubble-surface-outgoing) {
   /* Every level from the page's root down to the chat list, and what sits beside it (chat, menus,
-   * dialogs): WhatsApp may set its theme on any of them. */
-  :has(#pane-side) > * {
+   * dialogs): WhatsApp may set its theme on any of them. The second selector is the call window that
+   * floats over the page: it always brings a dark theme of its own. */
+  :has(#pane-side) > *,
+  [role="application"][style*="bottom:"] div[tabindex="-1"] {
     --galaxy-look: on;
     color-scheme: dark;
 
@@ -154,4 +156,29 @@
   [role="menu"] { border-radius: 20px !important; }
   [role="menu"] [role="menuitem"] { border-radius: 12px !important; }
   [data-animate-modal-popup="true"] { border-radius: 26px !important; }
+
+  /* Call window (incoming, outgoing and running calls): a card that floats over the chat list */
+  [role="application"][style*="bottom:"] > div:last-child {
+    background-color: #171717 !important;
+    border: 1px solid #2E2E2E !important;
+    border-radius: 26px !important;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.6) !important;
+  }
+  [role="application"][style*="bottom:"] div[tabindex="-1"] {
+    --WDS-background-wash-plain: #171717 !important;
+    --WDS-background-wash-plain-RGB: 23, 23, 23 !important;
+  }
+  /* Its buttons, told apart by the shape of their icon (labels depend on the language): decline and end,
+   * accept, accept with video. The camera and microphone buttons are in groups and keep their look. */
+  [role="application"][style*="bottom:"] [role="toolbar"] button:has(path[d^="M12 8C13.9667 8"]) {
+    background-color: #FF5A52 !important;
+    border-radius: 26px !important;
+  }
+  [role="application"][style*="bottom:"] [role="toolbar"] button:not([role="group"] *):has(path[d^="M19.95 21C17.8667"], path[d^="M4 20C3.45 20"]) {
+    background-color: #3DDC84 !important;
+    border-radius: 26px !important;
+  }
+  [role="application"][style*="bottom:"] [role="toolbar"] button:not([role="group"] *):has(path[d^="M12 8C13.9667 8"], path[d^="M19.95 21C17.8667"], path[d^="M4 20C3.45 20"]) * {
+    color: #000000 !important;
+  }
 }

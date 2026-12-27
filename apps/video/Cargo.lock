@@ -847,6 +847,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "galaxy-signout"
+version = "1.0.0"
+dependencies = [
+ "windows",
+]
+
+[[package]]
 name = "galaxy-transitions"
 version = "1.0.0"
 dependencies = [
@@ -867,7 +874,7 @@ dependencies = [
 
 [[package]]
 name = "galaxy_update"
-version = "1.4.2"
+version = "1.4.3"
 dependencies = [
  "ed25519-dalek",
  "egui",
@@ -2347,13 +2354,14 @@ dependencies = [
 
 [[package]]
 name = "splice-rs"
-version = "1.6.2"
+version = "1.7.0"
 dependencies = [
  "egui",
  "egui-winit",
  "egui_dock",
  "flate2",
  "galaxy-gfx",
+ "galaxy-signout",
  "galaxy-transitions",
  "galaxy-window-state",
  "galaxy_update",

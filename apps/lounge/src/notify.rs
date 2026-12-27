@@ -185,6 +185,14 @@ pub fn show_info(session: &str, title: &str, body: &str) -> bool {
     show(&xml, "info", "app")
 }
 
+/// Mentions came, but Discord sent no notification: its own switch is still off. Clicking opens that setting.
+pub fn show_switch_hint(session: &str) -> bool {
+    let launch = xml_escape(&action_url("notif-settings", session, 0));
+    let xml = format!("<toast launch=\"{launch}\" activationType=\"protocol\"><visual><binding template=\"ToastGeneric\"><text>New mention in Discord</text>\
+        <text>To see who writes, click here and switch on Desktop Notifications in Discord.</text></binding></visual><audio src=\"ms-winsoundevent:Notification.IM\"/></toast>");
+    show(&xml, "switch", "app")
+}
+
 /// The page closed this notification (message read): remove it from the notification center too.
 pub fn remove_message(id: u64) {
     use win::UI::Notifications::ToastNotificationManager;

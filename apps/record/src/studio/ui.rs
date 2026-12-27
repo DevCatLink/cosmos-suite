@@ -7,15 +7,15 @@ use std::time::Instant;
 
 use egui::{Align, Align2, Color32, CornerRadius, FontId, Key, Layout, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
 
-use super::engine::{News, RecPhase, Status};
+use super::engine::{LEVELS, News, RecPhase, Status};
 use super::model::*;
 use super::rtmp::Phase;
-use crate::config::Codec;
+use crate::config::{Codec, Hotkey};
 use crate::rec::file_sink::{AAC_KBPS, Rate};
 use crate::ui::settings::{device_combo, row, section, toggle};
 use crate::ui::{RAISED, bold, clock, ic, pal, segmented, size, switch};
 
-/// Texture id of the preview.
+/// Texture id of the preview; the next one is what is on air in studio mode.
 pub const PREVIEW: u64 = 20;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -24,18 +24,54 @@ pub enum Panel { #[default] None, Settings, Live }
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Grab { Move, Size(i32, i32) }
 
-struct Drag { id: u64, grab: Grab, from: Pos2, rect: [f32; 4] }
+struct Drag {
+    id: u64, grab: Grab, from: Pos2, rect: [f32; 4],
+    /// With Alt an edge cuts off instead of resizing: the source as it was, and its real size.
+    crop: Option<(Source, (u32, u32))>,
+}
+
+/// A shortcut that can be chosen.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum KeyId { Replay, Mic, Shot, Take, Talk, Scene(u64) }
+
+pub fn key_of(s: &Studio, k: KeyId) -> Option<Hotkey> {
+    match k {
+        KeyId::Replay => s.keys.replay, KeyId::Mic => s.keys.mic, KeyId::Shot => s.keys.shot, KeyId::Take => s.keys.take,
+        KeyId::Talk => s.keys.talk.map(|vk| Hotkey { mods: 0, vk }),
+        KeyId::Scene(id) => s.scenes.iter().find(|x| x.id == id).and_then(|x| x.hotkey),
+    }
+}
+
+pub fn set_key(s: &mut Studio, k: KeyId, to: Option<Hotkey>) {
+    match k {
+        KeyId::Replay => s.keys.replay = to, KeyId::Mic => s.keys.mic = to, KeyId::Shot => s.keys.shot = to, KeyId::Take => s.keys.take = to,
+        KeyId::Talk => s.keys.talk = to.map(|h| h.vk),
+        KeyId::Scene(id) => if let Some(x) = s.scenes.iter_mut().find(|x| x.id == id) { x.hotkey = to; },
+    }
+}
+
+/// Also for keys that only push to talk can use.
+fn key_label(h: Hotkey) -> String {
+    match h.vk { 4 => "Middle mouse button".into(), 5 => "Mouse button 4".into(), 6 => "Mouse button 5".into(), 0x10 => "Shift".into(), 0x11 => "Ctrl".into(), 0x12 => "Alt".into(), _ => h.label() }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Pick { Image, Video, Folder }
 
 pub enum Act {
-    Record(bool), Pause(bool), Live(bool),
+    Record(bool), Pause(bool), Live(bool), Keep(bool), SaveReplay, Shot,
     Open(PathBuf), Reveal(PathBuf), Edit(PathBuf), Videos,
-    PickImage, ReplaceImage(u64), Fullscreen, Small, SaveKey, ForgetKey, Lists,
+    /// Choose a file: for a new source, or for this one.
+    Pick(Pick, Option<u64>),
+    /// Play this video from the start.
+    Again(u64), Fullscreen, Small, SaveKey, ForgetKey, Lists,
     /// Stop everything, then close the window.
     Close,
 }
 
 #[derive(Default)]
-pub struct Lists { pub displays: Vec<super::find::Display>, pub windows: Vec<Kind>, pub cams: Vec<(String, String)>, pub mics: Vec<(String, String)> }
+pub struct Lists { pub displays: Vec<super::find::Display>, pub windows: Vec<Kind>, pub cams: Vec<(String, String)>, pub mics: Vec<(String, String)>, /// Programs that can be heard on their own.
+    pub apps: Vec<String> }
 
 pub struct View {
     pub set: Studio,
@@ -53,17 +89,25 @@ pub struct View {
     /// Where the preview is, in points (the window asks the engine for that many pixels).
     pub preview: Rect,
     /// Meters: what is shown, falling slowly, in dB.
-    pub meters: [f32; 3],
+    pub meters: [f32; LEVELS],
     drag: Option<Drag>,
     guides: (Option<f32>, Option<f32>),
     rename: Option<(u64, String, bool)>,
+    /// A shortcut that waits for its keys, and what was wrong with the others.
+    pub asking: Option<KeyId>,
+    pub key_notes: Vec<(KeyId, &'static str)>,
+    /// A copied source.
+    clip: Option<Source>,
 }
 
 impl View {
     pub fn new(set: Studio) -> View {
         View { set, st: Status::default(), sel: None, panel: Panel::None, lists: Lists::default(), key: String::new(), has_key: false, toast: None, closing: false, full: false,
-            edit_app: false, preview: Rect::ZERO, meters: [-60.0; 3], drag: None, guides: (None, None), rename: None }
+            edit_app: false, preview: Rect::ZERO, meters: [-60.0; LEVELS], drag: None, guides: (None, None), rename: None, asking: None, key_notes: Vec::new(), clip: None }
     }
+    /// The shortcut line of a source: remember it, or put a copy into this scene.
+    pub fn copy(&mut self) -> bool { if let Some(s) = self.sel.and_then(|id| self.set.source(id)) { self.clip = Some(s.clone()); true } else { false } }
+    pub fn paste(&mut self) -> bool { if let Some(s) = self.clip.clone() { self.sel = Some(self.set.paste(&s)); true } else { false } }
     pub fn busy(&self) -> bool { self.st.rec != RecPhase::Off || self.st.live.is_some() }
     fn aspect(&self) -> f32 { let (w, h) = self.set.size.px(); w as f32 / h as f32 }
 }
@@ -75,7 +119,7 @@ const YELLOW: Color32 = Color32::from_rgb(0xff, 0xd6, 0x0a);
 fn kind_icon(k: &Kind) -> &'static str {
     match k {
         Kind::Display { .. } => ic::DISPLAY, Kind::Window { .. } => ic::WINDOW, Kind::Camera { .. } => ic::WEBCAM,
-        Kind::Image { .. } => ic::IMAGE, Kind::Text { .. } => ic::TEXT, Kind::Color { .. } => ic::COLOR,
+        Kind::Image { .. } => ic::IMAGE, Kind::Video { .. } => ic::VIDEO, Kind::Slides { .. } => ic::SLIDES, Kind::Text { .. } => ic::TEXT, Kind::Color { .. } => ic::COLOR,
     }
 }
 
@@ -93,7 +137,14 @@ pub fn ui(ui: &mut Ui, v: &mut View) -> Vec<Act> {
     let bar = Rect::from_min_max(pos2(main.left(), dock.top() - 8.0 - 44.0), pos2(main.right(), dock.top() - 8.0));
     let stage = Rect::from_min_max(main.min, pos2(main.right(), bar.top() - 8.0));
 
-    preview(ui, v, stage);
+    if v.set.prepare {
+        let w = ((stage.width() - 132.0) / 2.0).max(100.0);
+        let (l, r) = (Rect::from_min_size(stage.min, vec2(w, stage.height())), Rect::from_min_size(pos2(stage.right() - w, stage.top()), vec2(w, stage.height())));
+        preview(ui, v, l);
+        on_air(ui, v, r);
+        let mid = Rect::from_center_size(stage.center(), vec2(116.0, 260.0f32.min(stage.height())));
+        child(ui, mid, |ui| take_column(ui, v));
+    } else { preview(ui, v, stage); }
     child(ui, bar, |ui| source_bar(ui, v, &mut out));
     // OBS's order: scenes, sources, mixer, controls
     let w = dock.width() - 3.0 * GAP;
@@ -103,7 +154,7 @@ pub fn ui(ui: &mut Ui, v: &mut View) -> Vec<Act> {
         x = r.right() + GAP;
         ui.painter().rect_filled(r, CornerRadius::same(20), pal().item);
         let r = r.shrink2(vec2(14.0, 12.0));
-        child(ui, r, |ui| match i { 0 => scenes(ui, v), 1 => sources(ui, v, &mut out), 2 => mixer(ui, v), _ => controls(ui, v, &mut out) });
+        child(ui, r, |ui| match i { 0 => scenes(ui, v), 1 => sources(ui, v, &mut out), 2 => mixer(ui, v, &mut out), _ => controls(ui, v, &mut out) });
     }
     child(ui, status, |ui| status_line(ui, v));
     if v.panel != Panel::None {
@@ -111,6 +162,7 @@ pub fn ui(ui: &mut Ui, v: &mut View) -> Vec<Act> {
         ui.painter().rect_filled(r, CornerRadius::same(20), Color32::from_rgb(0x0c, 0x0c, 0x0e));
         child(ui, r.shrink(4.0), |ui| if v.panel == Panel::Settings { settings(ui, v) } else { live_panel(ui, v, &mut out) });
     }
+    if v.panel != Panel::Settings { v.asking = None; }
     toast(ui, v, stage, &mut out);
     if v.closing { ask_close(ui, v, full, &mut out); }
     out
@@ -126,7 +178,7 @@ fn child(ui: &mut Ui, r: Rect, f: impl FnOnce(&mut Ui)) {
 fn title(ui: &mut Ui, t: &str) { ui.label(bold(t, 13.0).color(pal().muted)); ui.add_space(2.0); }
 
 fn small(ui: &mut Ui, glyph: &str, on: bool, tip: &str) -> egui::Response {
-    let (r, resp) = ui.allocate_exact_size(vec2(32.0, 32.0), if on { Sense::click() } else { Sense::hover() });
+    let (r, resp) = ui.allocate_exact_size(vec2(ui.spacing().interact_size.x.min(32.0), 32.0), if on { Sense::click() } else { Sense::hover() });
     if on && resp.hovered() { ui.painter().rect_filled(r, 10.0, pal().hover); }
     let c = if on { pal().text } else { pal().muted.gamma_multiply(0.4) };
     ui.painter().text(r.center(), Align2::CENTER_CENTER, glyph, FontId::proportional(14.0), c);
@@ -141,6 +193,7 @@ fn pill(text: impl Into<egui::WidgetText>, fill: Color32) -> egui::Button<'stati
 
 fn keys(ui: &mut Ui, v: &mut View, out: &mut Vec<Act>) {
     if ui.ctx().egui_wants_keyboard_input() || v.closing { return; }
+    if v.set.prepare && ui.input(|i| i.key_pressed(Key::Enter)) { v.set.take(); }
     let (del, esc, f11, arrows, digit, fast) = ui.input(|i| {
         let d = |k: Key| i.key_pressed(k) as i32 as f32;
         let digits = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
@@ -170,6 +223,43 @@ fn choose_scene(v: &mut View, i: usize) { if v.set.current != i { v.set.current 
 
 // ---------- preview ----------
 
+/// Studio mode, on the right: what is recorded and streamed.
+fn on_air(ui: &mut Ui, v: &View, stage: Rect) {
+    let a = v.aspect();
+    let w = stage.width().min(stage.height() * a);
+    let r = Rect::from_center_size(stage.center(), vec2(w, w / a));
+    let p = ui.painter();
+    p.rect_filled(r, 0.0, Color32::from_rgb(8, 8, 10));
+    if v.st.preview[1].is_some() { p.image(egui::TextureId::User(PREVIEW + 1), r, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE); }
+    p.rect_stroke(r, 0.0, Stroke::new(2.0, pal().accent), StrokeKind::Outside);
+    tag(ui, r, &format!("On air: {}", v.set.program().name), pal().accent, pal().on_accent);
+}
+
+/// A small label above a picture, or in its corner when there is no room above.
+fn tag(ui: &Ui, r: Rect, text: &str, fill: Color32, c: Color32) {
+    let p = ui.painter();
+    let g = p.layout_no_wrap(text.into(), FontId::proportional(12.5), c);
+    let size = g.size() + vec2(18.0, 8.0);
+    let at = if r.top() - size.y - 6.0 > ui.clip_rect().top() + GAP { pos2(r.left(), r.top() - size.y - 6.0) } else { r.min + vec2(8.0, 8.0) };
+    let b = Rect::from_min_size(at, vec2(size.x.min(r.width() - 16.0), size.y));
+    p.rect_filled(b, b.height() / 2.0, fill);
+    p.with_clip_rect(b).galley(b.min + vec2(9.0, 4.0), g, c);
+}
+
+/// Between the two pictures: the button that swaps them, and how.
+fn take_column(ui: &mut Ui, v: &mut View) {
+    let p = pal();
+    ui.spacing_mut().item_spacing.y = 4.0;
+    let w = ui.available_width();
+    let new = v.set.air.as_ref() != Some(v.set.scene());
+    if ui.add_enabled_ui(new, |ui| ui.add_sized(vec2(w, 44.0), egui::Button::new(RichText::new("Put on air").color(p.on_accent).size(14.0)).fill(p.accent).stroke(Stroke::NONE).corner_radius(255))).inner
+        .on_hover_text("The left picture goes on air (Enter)").on_disabled_hover_text("Both pictures are the same").clicked() { v.set.take(); }
+    ui.add_space(6.0);
+    for (t, name) in Transition::ALL {
+        if list_row(ui, v.set.transition == t, name, 0.0, false, None).clicked() { v.set.transition = t; }
+    }
+}
+
 fn preview(ui: &mut Ui, v: &mut View, stage: Rect) {
     let a = v.aspect();
     let w = stage.width().min(stage.height() * a);
@@ -178,15 +268,16 @@ fn preview(ui: &mut Ui, v: &mut View, stage: Rect) {
     v.preview = r;
     let p = ui.painter().with_clip_rect(stage);
     p.rect_filled(r, 0.0, Color32::from_rgb(8, 8, 10));
-    if v.st.preview.is_some() {
+    if v.st.preview[0].is_some() {
         p.image(egui::TextureId::User(PREVIEW), r, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
     }
     p.rect_stroke(r, 0.0, Stroke::new(1.0, pal().line), StrokeKind::Outside);
     if v.set.scene().sources.is_empty() {
         p.text(r.center(), Align2::CENTER_CENTER, "This scene is empty. Add a source with + below.", FontId::proportional(16.0), pal().muted);
     }
+    if v.set.prepare { tag(ui, r, &format!("Preparing: {}", v.set.scene().name), pal().item, pal().text); }
     let to = |c: [f32; 4]| Rect::from_min_size(r.min + vec2(c[0] * r.width(), c[1] * r.height()), vec2(c[2] * r.width(), c[3] * r.height()));
-    let placed = |v: &View, s: &Source| content_rect(s, v.st.sizes.get(&s.id).copied(), a);
+    let placed = |v: &View, s: &Source| frame_rect(s, v.st.sizes.get(&s.id).copied(), a);
 
     let resp = ui.interact(stage, ui.scope_id().with("stage"), Sense::click_and_drag());
     let sel = v.sel.and_then(|id| v.set.source(id)).filter(|s| s.visible).cloned();
@@ -223,7 +314,9 @@ fn preview(ui: &mut Ui, v: &mut View, stage: Rect) {
                 // from here on the box is exactly the picture, so what is dragged is what is seen
                 let rect = v.set.source(id).map(|s| placed(v, s)).unwrap_or_default();
                 if let Some(s) = v.set.source_mut(id) { s.rect = rect; s.placed = true; }
-                v.drag = Some(Drag { id, grab, from: pos, rect });
+                let alt = ui.input(|i| i.modifiers.alt) && matches!(grab, Grab::Size(..));
+                let crop = v.set.source(id).filter(|s| alt && s.shape != Shape::Circle && !matches!(s.kind, Kind::Color { .. } | Kind::Slides { .. })).cloned().zip(v.st.sizes.get(&id).copied());
+                v.drag = Some(Drag { id, grab, from: pos, rect, crop });
             }
         }
     } else if resp.clicked() {
@@ -234,18 +327,27 @@ fn preview(ui: &mut Ui, v: &mut View, stage: Rect) {
     v.guides = (None, None);
     if let (Some(d), Some(pos)) = (&v.drag, resp.interact_pointer_pos()) {
         let delta = ((pos.x - d.from.x) / r.width(), (pos.y - d.from.y) / r.height());
-        let free = ui.input(|i| i.modifiers.shift);
-        let loose = ui.input(|i| i.modifiers.ctrl);
-        let mut n = match d.grab {
-            Grab::Move => [d.rect[0] + delta.0, d.rect[1] + delta.1, d.rect[2], d.rect[3]],
-            Grab::Size(x, y) => resize(d.rect, (x, y), delta, free),
-        };
-        if d.grab == Grab::Move && !loose { v.guides = snap(&mut n, (8.0 / r.width(), 8.0 / r.height())); }
-        // always leave a piece on the canvas to grab
-        n[0] = n[0].clamp(0.03 - n[2], 0.97);
-        n[1] = n[1].clamp(0.03 - n[3], 0.97);
         let id = d.id;
-        if let Some(s) = v.set.source_mut(id) { s.rect = n; }
+        if let (Some((was, px)), Grab::Size(x, y)) = (&d.crop, d.grab) {
+            let mut n = was.clone();
+            crop_drag(&mut n, *px, a, (x, y), delta);
+            if let Some(s) = v.set.source_mut(id) { *s = n; }
+        } else {
+            let free = ui.input(|i| i.modifiers.shift);
+            let loose = ui.input(|i| i.modifiers.ctrl);
+            let mut n = match d.grab {
+                Grab::Move => [d.rect[0] + delta.0, d.rect[1] + delta.1, d.rect[2], d.rect[3]],
+                Grab::Size(x, y) => resize(d.rect, (x, y), delta, free),
+            };
+            if d.grab == Grab::Move && !loose {
+                let others: Vec<[f32; 4]> = v.set.scene().sources.iter().filter(|s| s.visible && s.id != id).map(|s| placed(v, s)).collect();
+                v.guides = snap(&mut n, &others, (8.0 / r.width(), 8.0 / r.height()));
+            }
+            // always leave a piece on the canvas to grab
+            n[0] = n[0].clamp(0.03 - n[2], 0.97);
+            n[1] = n[1].clamp(0.03 - n[3], 0.97);
+            if let Some(s) = v.set.source_mut(id) { s.rect = n; }
+        }
     }
     if resp.drag_stopped() || !ui.input(|i| i.pointer.any_down()) { v.drag = None; }
 
@@ -274,18 +376,15 @@ fn source_bar(ui: &mut Ui, v: &mut View, out: &mut Vec<Act>) {
     ui.scope_builder(UiBuilder::new().max_rect(ui.max_rect().shrink2(vec2(14.0, 4.0))).layout(Layout::left_to_right(Align::Center)), |ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         let Some(s) = v.sel.and_then(|id| v.set.source_mut(id)) else {
-            ui.label(RichText::new("Click a source to change it. Drag it to move, drag a corner to resize.").color(p.muted).size(13.0));
+            ui.label(RichText::new("Click a source to change it. Drag it to move, drag a corner to resize, hold Alt to cut an edge off.").color(p.muted).size(13.0));
             return;
         };
-        ui.label(RichText::new(kind_icon(&s.kind)).size(15.0));
-        ui.add(egui::Label::new(RichText::new(&s.name).size(14.0)).truncate());
-        if let Some(e) = problem { ui.label(RichText::new(format!("{}  {e}", ic::WARNING)).color(crate::ui::WARN).size(13.0)); }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add_enabled_ui(!s.locked, |ui| {
                 if ui.add(pill("Fill", RAISED)).on_hover_text("As big as the whole picture").clicked() { s.rect = [0.0, 0.0, 1.0, 1.0]; s.placed = true; }
                 if ui.add(pill("Reset", RAISED)).on_hover_text("Back to where it was added").clicked() && let Some(px) = px { s.rect = first_rect(&s.kind, px, canvas); }
                 if ui.add(pill("Centre", RAISED)).clicked() {
-                    let r = content_rect(s, px, a);
+                    let r = frame_rect(s, px, a);
                     s.rect = [(1.0 - r[2]) / 2.0, (1.0 - r[3]) / 2.0, r[2], r[3]];
                 }
             });
@@ -294,49 +393,137 @@ fn source_bar(ui: &mut Ui, v: &mut View, out: &mut Vec<Act>) {
             if ui.add(egui::Slider::new(&mut o, 5.0..=100.0).show_value(false)).on_hover_text(format!("Opacity {o:.0} %")).changed() { s.opacity = o / 100.0; }
             match &mut s.kind {
                 Kind::Color { color } => { ui.color_edit_button_srgb(color); }
-                Kind::Text { text, size, color, bold, plate } => {
+                Kind::Text { text, size, color, bold, plate, tick } => {
+                    time_menu(ui, tick);
                     if ui.selectable_label(*plate, "Plate").on_hover_text("Dark background behind the text").clicked() { *plate = !*plate; }
                     if ui.selectable_label(*bold, crate::ui::bold("B", 14.0)).clicked() { *bold = !*bold; }
                     ui.color_edit_button_srgb(color);
                     let mut z = *size * 100.0;
                     if ui.add(egui::DragValue::new(&mut z).range(1.0..=60.0).speed(0.2).suffix(" %")).on_hover_text("Text size").changed() { *size = z / 100.0; }
-                    ui.add(egui::TextEdit::multiline(text).desired_rows(1).desired_width(ui.available_width().min(320.0)).hint_text("Your text"));
+                    ui.add(egui::TextEdit::multiline(text).desired_rows(1).desired_width((ui.available_width() - 90.0).clamp(60.0, 320.0)).hint_text(if *tick == Tick::None { "Your text" } else { "Text around the time" }))
+                        .on_hover_text(if *tick == Tick::None { "" } else { "The time stands where you write #, or at the end" });
                 }
                 k => {
                     for (sh, l) in [(Shape::Circle, "Circle"), (Shape::Rounded, "Rounded"), (Shape::Full, "Full")] {
                         if ui.selectable_label(s.shape == sh, l).clicked() { s.shape = sh; }
                     }
-                    if let Kind::Camera { mirror, .. } = k && ui.selectable_label(*mirror, "Mirror").clicked() { *mirror = !*mirror; }
                     if matches!(k, Kind::Camera { .. }) { green_screen(ui, &mut s.key); }
-                    if matches!(k, Kind::Image { .. }) && ui.add(pill("Change picture", RAISED)).clicked() { out.push(Act::ReplaceImage(s.id)); }
+                    let picture = matches!(k, Kind::Image { .. });
+                    let id = s.id;
+                    match &mut s.kind {
+                        Kind::Video { looped, volume, .. } => drop_down(ui, false, "Video", "Repeat, loudness, from the start", 300.0, |ui| {
+                            ui.spacing_mut().slider_width = 110.0;
+                            toggle(ui, "Repeat", "Otherwise it disappears at its end", looped);
+                            percent(ui, "Loudness", "Only the recording and stream hear it, you don't", volume, 0.0);
+                            ui.add_space(6.0);
+                            ui.horizontal(|ui| {
+                                if ui.add(pill("From the start", RAISED)).clicked() { out.push(Act::Again(id)); }
+                                if ui.add(pill("Other video…", RAISED)).clicked() { out.push(Act::Pick(Pick::Video, Some(id))); ui.close(); }
+                            });
+                        }),
+                        Kind::Slides { secs, shuffle, .. } => drop_down(ui, false, "Slideshow", "Seconds per picture, order, folder", 300.0, |ui| {
+                            row(ui, "Seconds per picture", "", |ui| { ui.add(egui::DragValue::new(secs).range(1..=3600).speed(0.1)); });
+                            toggle(ui, "Mixed order", "Otherwise by name", shuffle);
+                            ui.add_space(6.0);
+                            ui.horizontal(|ui| if ui.add(pill("Other folder…", RAISED)).clicked() { out.push(Act::Pick(Pick::Folder, Some(id))); ui.close(); });
+                        }),
+                        _ => {}
+                    }
+                    adjust_menu(ui, s, px, a);
+                    if picture && ui.add(pill("Change picture", RAISED)).clicked() { out.push(Act::Pick(Pick::Image, Some(id))); }
                 }
+            }
+            // the name last: it gets the room that is left
+            if ui.available_width() < 60.0 { return; }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.label(RichText::new(kind_icon(&s.kind)).size(15.0));
+                match problem {
+                    Some(e) => { ui.add(egui::Label::new(RichText::new(format!("{}  {e}", ic::WARNING)).color(crate::ui::WARN).size(13.0)).truncate()); }
+                    None => { ui.add(egui::Label::new(RichText::new(&s.name).size(14.0)).truncate()); }
+                }
+            });
+        });
+    });
+}
+
+/// A button that opens a small panel. One button, because the line is short while the settings are open.
+fn drop_down(ui: &mut Ui, on: bool, label: &str, tip: &str, width: f32, f: impl FnOnce(&mut Ui)) {
+    use egui::containers::menu::{MenuButton, MenuConfig};
+    let config = MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    let (r, _) = MenuButton::from_button(egui::Button::selectable(on, label)).config(config).ui(ui, |ui| { ui.set_width(width); ui.spacing_mut().button_padding = vec2(14.0, 6.0); f(ui) });
+    r.on_hover_text(tip);
+}
+
+/// A value of -1..1 or 0..1 as per cent.
+fn percent(ui: &mut Ui, name: &str, detail: &str, v: &mut f32, from: f32) {
+    row(ui, name, detail, |ui| {
+        let mut n = *v * 100.0;
+        if ui.add(egui::Slider::new(&mut n, from..=100.0).max_decimals(0).suffix(" %")).changed() { *v = n / 100.0; }
+    });
+}
+
+fn green_screen(ui: &mut Ui, key: &mut Option<GreenScreen>) {
+    drop_down(ui, key.is_some(), "Green screen", "Makes the colour behind you transparent", 280.0, |ui| green_screen_rows(ui, key));
+}
+
+fn green_screen_rows(ui: &mut Ui, key: &mut Option<GreenScreen>) {
+    let mut on = key.is_some();
+    toggle(ui, "Green screen", "Makes one colour transparent", &mut on);
+    if on != key.is_some() { *key = on.then(GreenScreen::default); }
+    let Some(k) = key else { return };
+    ui.label("Colour that disappears");
+    let mut c = Color32::from_rgb(k.color[0], k.color[1], k.color[2]);
+    if egui::color_picker::color_picker_color32(ui, &mut c, egui::color_picker::Alpha::Opaque) { k.color = [c.r(), c.g(), c.b()]; }
+    percent(ui, "Strength", "More takes more shades", &mut k.strength, 0.0);
+    percent(ui, "Soft edge", "", &mut k.soft, 0.0);
+}
+
+/// Colours, cropping and turning, for every kind of picture.
+fn adjust_menu(ui: &mut Ui, s: &mut Source, px: Option<(u32, u32)>, aspect: f32) {
+    let on = s.adjust != Adjust::default() || (s.key.is_some() && !matches!(s.kind, Kind::Camera { .. }));
+    drop_down(ui, on, "Adjust", "Colours, sharpness, cropping, turning over", 330.0, |ui| {
+        let tall = (ui.ctx().content_rect().height() * 0.6).max(240.0);
+        egui::ScrollArea::vertical().max_height(tall).show(ui, |ui| {
+            ui.spacing_mut().slider_width = 110.0;
+            percent(ui, "Brightness", "", &mut s.adjust.brightness, -100.0);
+            percent(ui, "Contrast", "", &mut s.adjust.contrast, -100.0);
+            percent(ui, "Colour", "", &mut s.adjust.saturation, -100.0);
+            percent(ui, "Sharpness", "", &mut s.adjust.sharpen, 0.0);
+            let mut c = s.adjust.crop;
+            // left is what is left on the canvas, also for a mirrored picture
+            let (fx, fy) = flipped(s);
+            for (name, i) in [("Cut off left", if fx { 2 } else { 0 }), ("Cut off above", if fy { 3 } else { 1 }), ("Cut off right", if fx { 0 } else { 2 }), ("Cut off below", if fy { 1 } else { 3 })] { percent(ui, name, "", &mut c[i], 0.0); }
+            if c != s.adjust.crop && let Some(px) = px { set_crop(s, px, aspect, c); }
+            // a camera is mirrored from the start, as you know yourself from a mirror
+            let sideways = if let Kind::Camera { mirror, .. } = &mut s.kind { mirror } else { &mut s.adjust.flip_x };
+            toggle(ui, "Mirrored", "", sideways);
+            toggle(ui, "Upside down", "", &mut s.adjust.flip_y);
+            if !matches!(s.kind, Kind::Camera { .. }) { green_screen_rows(ui, &mut s.key); }
+            ui.add_space(6.0);
+            if ui.add_enabled(on, pill("Back to normal", RAISED)).clicked() {
+                if let Some(px) = px { set_crop(s, px, aspect, [0.0; 4]); }
+                s.adjust = Adjust::default();
+                if !matches!(s.kind, Kind::Camera { .. }) { s.key = None; }
             }
         });
     });
 }
 
-/// One button, because the line is short while the settings are open.
-fn green_screen(ui: &mut Ui, key: &mut Option<GreenScreen>) {
-    use egui::containers::menu::{MenuButton, MenuConfig};
-    let button = egui::Button::selectable(key.is_some(), "Green screen");
-    let config = MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-    let (r, _) = MenuButton::from_button(button).config(config).ui(ui, |ui| {
-        ui.set_width(280.0);
-        let mut on = key.is_some();
-        toggle(ui, "Green screen", "Makes the colour behind you transparent", &mut on);
-        if on != key.is_some() { *key = on.then(GreenScreen::default); }
-        let Some(k) = key else { return };
-        ui.label("Colour that disappears");
-        let mut c = Color32::from_rgb(k.color[0], k.color[1], k.color[2]);
-        if egui::color_picker::color_picker_color32(ui, &mut c, egui::color_picker::Alpha::Opaque) { k.color = [c.r(), c.g(), c.b()]; }
-        let mut percent = |name: &str, detail: &str, v: &mut f32| row(ui, name, detail, |ui| {
-            let mut n = *v * 100.0;
-            if ui.add(egui::Slider::new(&mut n, 0.0..=100.0).max_decimals(0).suffix(" %")).changed() { *v = n / 100.0; }
-        });
-        percent("Strength", "More takes more shades", &mut k.strength);
-        percent("Soft edge", "", &mut k.soft);
+fn unix() -> i64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64) }
+
+/// A time in a text: clock, countdown or running time.
+fn time_menu(ui: &mut Ui, tick: &mut Tick) {
+    drop_down(ui, *tick != Tick::None, "Time", "A clock, a countdown or how long you are on air", 250.0, |ui| {
+        let countdown = if let Tick::Countdown { .. } = tick { *tick } else { Tick::Countdown { mins: 5, end: None } };
+        for (t, name) in [(Tick::None, "No time"), (Tick::Clock { secs: false }, "Clock"), (Tick::Clock { secs: true }, "Clock with seconds"), (countdown, "Countdown"), (Tick::Running, "Time on air or recorded")] {
+            if list_row(ui, *tick == t, name, 0.0, false, None).clicked() { *tick = t; }
+        }
+        if let Tick::Countdown { mins, .. } = tick { row(ui, "Minutes", "", |ui| { ui.add(egui::DragValue::new(mins).range(1..=600)); }); }
     });
-    r.on_hover_text("Makes the colour behind you transparent");
+    if let Tick::Countdown { mins, end } = tick {
+        let (t, tip) = if end.is_some() { ("Reset", "Back to the full time") } else { ("Start", "Start the countdown") };
+        if ui.add(pill(t, RAISED)).on_hover_text(tip).clicked() { *end = if end.is_some() { None } else { Some(unix() + *mins as i64 * 60) }; }
+    }
 }
 
 // ---------- scenes and sources ----------
@@ -365,7 +552,18 @@ fn rename_row(ui: &mut Ui, r: &mut Option<(u64, String, bool)>) -> Option<String
 }
 
 fn scenes(ui: &mut Ui, v: &mut View) {
-    title(ui, "Scenes");
+    ui.horizontal(|ui| {
+        title(ui, "Scenes");
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().button_padding = vec2(8.0, 2.0);
+            ui.spacing_mut().interact_size.y = 24.0;
+            if ui.selectable_label(v.set.prepare, RichText::new("Studio mode").size(12.5)).on_hover_text("Prepare a scene on the left while another one is on air").clicked() {
+                let on = !v.set.prepare;
+                v.set.set_prepare(on);
+                v.sel = None;
+            }
+        });
+    });
     let h = ui.available_height() - 40.0;
     egui::ScrollArea::vertical().id_salt("scenes").max_height(h).min_scrolled_height(h).auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
@@ -375,13 +573,17 @@ fn scenes(ui: &mut Ui, v: &mut View) {
                 if let Some(n) = rename_row(ui, &mut v.rename) { v.set.scenes[i].name = n; }
                 continue;
             }
-            let r = list_row(ui, v.set.current == i, &v.set.scenes[i].name, 0.0, false, None);
+            let air = v.set.prepare && v.set.program().id == id;
+            let r = list_row(ui, v.set.current == i, &v.set.scenes[i].name, if air { 22.0 } else { 0.0 }, false, None);
+            if air { ui.painter().circle_filled(pos2(r.rect.right() - 14.0, r.rect.center().y), 4.5, pal().accent); }
+            let r = if air { r.on_hover_text("On air") } else { r };
             if r.clicked() { choose_scene(v, i); }
             if r.double_clicked() { v.rename = Some((id, v.set.scenes[i].name.clone(), true)); }
         }
     });
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
+        ui.spacing_mut().interact_size.x = (ui.available_width() - 8.0) / 5.0;
         let i = v.set.current;
         if small(ui, ic::ADD, true, "New scene").clicked() {
             let n = v.set.scenes.len() + 1;
@@ -393,6 +595,7 @@ fn scenes(ui: &mut Ui, v: &mut View) {
             let mut s = v.set.scene().clone();
             s.id = v.set.id();
             s.name = format!("{} copy", s.name);
+            s.hotkey = None;
             for x in s.sources.iter_mut() { x.id = v.set.id(); }
             v.set.scenes.insert(i + 1, s);
             choose_scene(v, i + 1);
@@ -412,7 +615,7 @@ fn sources(ui: &mut Ui, v: &mut View, out: &mut Vec<Act>) {
     let h = ui.available_height() - 40.0;
     egui::ScrollArea::vertical().id_salt("sources").max_height(h).min_scrolled_height(h).auto_shrink([false, false]).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
-        if v.set.scene().sources.is_empty() { ui.label(RichText::new("Add your screen, a window, the camera, a picture or text with +.").color(pal().muted).size(13.0)); }
+        if v.set.scene().sources.is_empty() { ui.label(RichText::new("Add your screen, a window, the camera, a picture, a video or text with +, or drop files here.").color(pal().muted).size(13.0)); }
         for i in 0..v.set.scene().sources.len() {
             let s = v.set.scene().sources[i].clone();
             if v.rename.as_ref().is_some_and(|r| r.0 == s.id) {
@@ -445,6 +648,7 @@ fn sources(ui: &mut Ui, v: &mut View, out: &mut Vec<Act>) {
         if m.response.clicked() { out.push(Act::Lists); }
         let i = v.sel.and_then(|id| v.set.scene().sources.iter().position(|s| s.id == id));
         let n = v.set.scene().sources.len();
+        if small(ui, ic::COPY, i.is_some(), "Copy this source (Ctrl + C, then Ctrl + V in any scene)").clicked() && v.copy() { v.paste(); }
         if small(ui, ic::DELETE, i.is_some(), "Remove (Delete)").clicked() && let Some(id) = v.sel { remove(v, id); }
         if small(ui, ic::UP, i.is_some_and(|i| i > 0), "Bring forward").clicked() && let Some(i) = i { v.set.scene_mut().sources.swap(i, i - 1); }
         if small(ui, ic::DOWN, i.is_some_and(|i| i + 1 < n), "Send back").clicked() && let Some(i) = i { v.set.scene_mut().sources.swap(i, i + 1); }
@@ -481,8 +685,12 @@ fn add_menu(ui: &mut Ui, v: &mut View, out: &mut Vec<Act>) {
             if ui.button(n).clicked() { add = Some((n.clone(), Kind::Camera { link: Some(l.clone()), mirror: true })); }
         });
     }
-    if item(ui, ic::IMAGE, "Picture…") { out.push(Act::PickImage); ui.close(); }
-    if item(ui, ic::TEXT, "Text") { add = Some(("Text".into(), Kind::Text { text: "Your text".into(), size: 0.08, color: [255; 3], bold: true, plate: false })); }
+    for (icon, name, what) in [(ic::IMAGE, "Picture…", Pick::Image), (ic::VIDEO, "Video…", Pick::Video), (ic::SLIDES, "Slideshow…", Pick::Folder)] {
+        if item(ui, icon, name) { out.push(Act::Pick(what, None)); ui.close(); }
+    }
+    if item(ui, ic::TEXT, "Text") { add = Some(("Text".into(), Kind::Text { text: "Your text".into(), size: 0.08, color: [255; 3], bold: true, plate: false, tick: Tick::None })); }
+    if item(ui, ic::REPLAY, "Clock") { add = Some(("Clock".into(), Kind::Text { text: String::new(), size: 0.08, color: [255; 3], bold: true, plate: true, tick: Tick::Clock { secs: false } })); }
+    if item(ui, ic::PLAY, "Countdown") { add = Some(("Countdown".into(), Kind::Text { text: "Starting in".into(), size: 0.12, color: [255; 3], bold: true, plate: false, tick: Tick::Countdown { mins: 5, end: None } })); }
     if item(ui, ic::COLOR, "Colour") { add = Some(("Colour".into(), Kind::Color { color: [0x1b, 0x24, 0x38] })); }
     if let Some((n, k)) = add { v.sel = Some(v.set.add_source(n, k)); ui.close(); }
 }
@@ -501,10 +709,58 @@ fn meter(ui: &mut Ui, r: Rect, db: f32, dim: bool) {
     }
 }
 
-fn mixer(ui: &mut Ui, v: &mut View) {
-    title(ui, "Audio mixer");
+fn mixer(ui: &mut Ui, v: &mut View, out: &mut Vec<Act>) {
+    ui.horizontal(|ui| {
+        title(ui, "Audio mixer");
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().button_padding = vec2(8.0, 2.0);
+            ui.spacing_mut().interact_size.y = 24.0;
+            let m = ui.menu_button(RichText::new("Add a program").size(12.5), |ui| program_menu(ui, v)).response;
+            if m.clicked() { out.push(Act::Lists); }
+            m.on_hover_text("The sound of single programs, for example the game without the chat");
+        });
+    });
     let m = v.meters;
-    let channel = |ui: &mut Ui, name: &str, glyph: [&str; 2], f: &mut Fader, bars: &[f32]| {
+    let tight = !v.set.apps.is_empty();
+    // returns true when the program is to go
+    let channel = |ui: &mut Ui, name: &str, glyph: [&str; 2], f: &mut Fader, bars: &[f32], app: Option<Option<&str>>| {
+        let mut gone = false;
+        // with programs in the list, everything about one goes on a single line
+        if tight {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                if small(ui, glyph[f.muted as usize], true, if f.muted { "Turn on" } else { "Turn off" }).clicked() { f.muted = !f.muted; }
+                ui.allocate_ui_with_layout(vec2(104.0, 24.0), Layout::left_to_right(Align::Center), |ui| {
+                    ui.set_min_width(104.0);
+                    ui.add(egui::Label::new(RichText::new(name).size(13.0)).truncate());
+                });
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.allocate_ui_with_layout(vec2(18.0, 24.0), Layout::left_to_right(Align::Center), |ui| {
+                        ui.set_min_width(18.0);
+                        if app.is_some() {
+                            ui.spacing_mut().button_padding = vec2(2.0, 2.0);
+                            ui.spacing_mut().interact_size.y = 24.0;
+                            gone = ui.add(egui::Button::new(RichText::new(ic::CLOSE).size(10.0)).frame(false)).on_hover_text("Take it out of the mixer").clicked();
+                        }
+                    });
+                    if let Some(n) = app.flatten() {
+                        ui.label(RichText::new(n).size(12.0).color(pal().muted));
+                    } else {
+                        ui.allocate_ui_with_layout(vec2(48.0, 24.0), Layout::right_to_left(Align::Center), |ui| {
+                            ui.set_min_width(48.0);
+                            ui.label(RichText::new(if f.muted { "Off".into() } else { f.label() }).size(12.0).color(pal().muted));
+                        });
+                        ui.spacing_mut().slider_width = (ui.available_width() - 4.0).max(40.0);
+                        let before = f.pos;
+                        ui.add(egui::Slider::new(&mut f.pos, 0.0..=1.0).show_value(false));
+                        if f.pos != before && f.pos > 0.0 && f.muted && glyph[0] == ic::VOLUME { f.muted = false; }
+                    }
+                });
+            });
+            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 4.0), Sense::hover());
+            meter(ui, r, bars.iter().copied().fold(-60.0, f32::max), f.muted);
+            return gone;
+        }
         ui.horizontal(|ui| {
             ui.label(RichText::new(name).size(14.0));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(RichText::new(if f.muted { "Off".into() } else { f.label() }).size(12.0).color(pal().muted)));
@@ -521,11 +777,31 @@ fn mixer(ui: &mut Ui, v: &mut View) {
             if f.pos != before && f.pos > 0.0 && f.muted && glyph[0] == ic::VOLUME { f.muted = false; }
         });
         ui.add_space(4.0);
+        gone
     };
     ui.spacing_mut().item_spacing.y = 4.0;
     egui::ScrollArea::vertical().id_salt("mixer").auto_shrink([false, false]).show(ui, |ui| {
-        channel(ui, "Sound from this PC", [ic::VOLUME, ic::MUTE], &mut v.set.sound, &m[..2]);
-        channel(ui, "Microphone", [ic::MIC, ic::MUTE], &mut v.set.mic, &m[2..]);
+        channel(ui, if tight { "This PC" } else { "Sound from this PC" }, [ic::VOLUME, ic::MUTE], &mut v.set.sound, &m[..2], None);
+        channel(ui, "Microphone", [ic::MIC, ic::MUTE], &mut v.set.mic, &m[2..3], None);
+        let mut gone = None;
+        for a in v.set.apps.iter_mut() {
+            let i = 3 + a.slot;
+            if channel(ui, &super::programs::name(&a.exe), [ic::VOLUME, ic::MUTE], &mut a.fader, &m[i..=i], Some(v.st.silent.get(&a.slot).copied())) { gone = Some(a.slot); }
+        }
+        if let Some(s) = gone { v.set.apps.retain(|a| a.slot != s); }
+    });
+}
+
+fn program_menu(ui: &mut Ui, v: &mut View) {
+    ui.set_width(260.0);
+    if v.set.apps.len() >= APPS { ui.label("There is no room for more programs."); return; }
+    if v.set.apps.is_empty() { note(ui, "Then the sound of the whole PC is turned off, so nothing is heard twice."); }
+    egui::ScrollArea::vertical().id_salt("programs").max_height(320.0).show(ui, |ui| {
+        let list: Vec<&String> = v.lists.apps.iter().filter(|e| !v.set.apps.iter().any(|a| a.exe.eq_ignore_ascii_case(e))).collect();
+        if list.is_empty() { ui.label("No other programs are open"); }
+        let mut add = None;
+        for e in list { if ui.button(super::programs::name(e)).clicked() { add = Some(e.clone()); } }
+        if let Some(e) = add { v.set.add_app(&e); ui.close(); }
     });
 }
 
@@ -560,15 +836,28 @@ fn controls(ui: &mut Ui, v: &mut View, out: &mut Vec<Act>) {
             if big(ui, w, t.into(), p.accent_bg, p.accent_text, true).clicked() { out.push(Act::Live(false)); }
         }
     }
-    if big(ui, w, "Settings".into(), if v.panel == Panel::Settings { p.accent_bg } else { RAISED }, p.text, true).clicked() { v.panel = if v.panel == Panel::Settings { Panel::None } else { out.push(Act::Lists); Panel::Settings }; }
-    if big(ui, w, "My videos".into(), RAISED, p.text, true).clicked() { out.push(Act::Videos); }
+    let round = |ui: &mut Ui, glyph: &str, tip: &str| ui.add_sized(vec2(h, h), egui::Button::new(RichText::new(glyph).size(14.0)).fill(RAISED).corner_radius(255)).on_hover_text(tip).clicked();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         // the line is short while the settings are open
         ui.spacing_mut().button_padding.x = 4.0;
+        if v.st.keep.is_some() {
+            if big(ui, w - h - 6.0, format!("Save last {} s", v.set.replay_secs), p.accent_bg, p.accent_text, true).on_hover_text(match v.set.keys.replay { Some(k) => format!("What just happened becomes a video ({})", k.label()), None => "What just happened becomes a video".into() }).clicked() { out.push(Act::SaveReplay); }
+            if round(ui, ic::STOP, "Turn instant replay off") { out.push(Act::Keep(false)); }
+        } else if big(ui, w, "Instant replay".into(), RAISED, p.text, true).on_hover_text(format!("Keeps the last {} seconds in memory, so you can save them after something happened", v.set.replay_secs)).clicked() { out.push(Act::Keep(true)); }
+    });
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.spacing_mut().button_padding.x = 4.0;
+        if big(ui, w - 2.0 * (h + 6.0), "Settings".into(), if v.panel == Panel::Settings { p.accent_bg } else { RAISED }, p.text, true).clicked() { v.panel = if v.panel == Panel::Settings { Panel::None } else { out.push(Act::Lists); Panel::Settings }; }
+        if round(ui, ic::CAMERA, "Save the picture as a file") { out.push(Act::Shot); }
+        if round(ui, if v.full { ic::WINDOW_BACK } else { ic::FULLSCREEN }, if v.full { "Leave full screen (F11)" } else { "Full screen (F11)" }) { out.push(Act::Fullscreen); }
+    });
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.spacing_mut().button_padding.x = 4.0;
         if small_one(big(ui, w - h - 6.0, "Small recorder".into(), RAISED, p.text, !v.busy())) { out.push(Act::Small); }
-        if ui.add_sized(vec2(h, h), egui::Button::new(RichText::new(if v.full { ic::WINDOW_BACK } else { ic::FULLSCREEN }).size(14.0)).fill(RAISED).corner_radius(255))
-            .on_hover_text(if v.full { "Leave full screen (F11)" } else { "Full screen (F11)" }).clicked() { out.push(Act::Fullscreen); }
+        if round(ui, ic::FOLDER, "My videos") { out.push(Act::Videos); }
     });
 }
 
@@ -590,6 +879,7 @@ fn status_line(ui: &mut Ui, v: &View) {
             Some(Phase::Reconnecting(n)) => l(ui, format!("Connection lost, trying again ({n})"), crate::ui::WARN),
             _ => {}
         }
+        if let Some((secs, bytes)) = s.keep { l(ui, format!("Replay {:.0} s in memory  ·  {}", secs.min(v.set.replay_secs as f64), size(bytes as u64)), p.text); }
         if s.net_dropped > 0 { l(ui, format!("{} pictures dropped (internet too slow)", s.net_dropped), crate::ui::WARN); }
         if s.late > 0 { l(ui, format!("{} pictures late (PC too busy)", s.late), crate::ui::WARN); }
         if !v.busy() { l(ui, "Ready".into(), p.muted); }
@@ -683,6 +973,21 @@ fn advanced_switch(ui: &mut Ui, v: &mut View) {
     }
 }
 
+fn combo<T: PartialEq + Copy>(ui: &mut Ui, id: &str, v: &mut T, all: &[(T, &str)]) {
+    let now = all.iter().find(|x| x.0 == *v).map_or("", |x| x.1);
+    egui::ComboBox::from_id_salt(id).width(130.0).selected_text(now).show_ui(ui, |ui| for (t, n) in all { ui.selectable_value(v, *t, *n); });
+}
+
+fn key_row(ui: &mut Ui, v: &mut View, k: KeyId, name: &str, detail: &str) {
+    let trouble = v.key_notes.iter().find(|n| n.0 == k).map(|n| n.1);
+    let asking = v.asking == Some(k);
+    row(ui, name, trouble.unwrap_or(detail), |ui| {
+        let t = if asking { "Press the keys".into() } else { key_of(&v.set, k).map_or("None".into(), key_label) };
+        if ui.add(pill(t, if asking { pal().accent_bg } else { RAISED })).clicked() { v.asking = if asking { None } else { Some(k) }; }
+        if trouble.is_some() { ui.label(RichText::new(ic::WARNING).color(crate::ui::WARN)); }
+    });
+}
+
 fn settings(ui: &mut Ui, v: &mut View) {
     panel_head(ui, v, "Settings");
     panel_body(ui, "settings", |ui| {
@@ -693,7 +998,14 @@ fn settings(ui: &mut Ui, v: &mut View) {
                 row(ui, "Size", "", |ui| { segmented(ui, &mut v.set.size, &Size::ALL); });
                 row(ui, "Frame rate", "", |ui| { segmented(ui, &mut v.set.fps, &[(30, "30 fps"), (60, "60 fps")]); });
             });
-            row(ui, "Scene change", "", |ui| { segmented(ui, &mut v.set.transition, &[(Transition::Fade, "Fade"), (Transition::Cut, "Cut")]); });
+            row(ui, "Scene change", "", |ui| combo(ui, "transition", &mut v.set.transition, &Transition::ALL));
+            if v.set.transition != Transition::Cut { row(ui, "It takes", "", |ui| {
+                let mut t = v.set.transition_ms as f32 / 1000.0;
+                if ui.add(egui::Slider::new(&mut t, 0.1..=2.0).max_decimals(1).suffix(" s")).changed() { v.set.transition_ms = (t * 1000.0).round() as u32; }
+            }); }
+            let mut on = v.set.prepare;
+            toggle(ui, "Studio mode", "Prepare a scene while another one is on air", &mut on);
+            v.set.set_prepare(on);
             toggle(ui, "Show the mouse pointer", "", &mut v.set.cursor);
             toggle(ui, "Hide this window in recordings", "Also keeps it out of screenshots", &mut v.set.hide_window);
         });
@@ -714,6 +1026,8 @@ fn settings(ui: &mut Ui, v: &mut View) {
                     }); }
                 }
             });
+            row(ui, "Instant replay", "How much is kept", |ui| { ui.add(egui::Slider::new(&mut v.set.replay_secs, 10..=300).step_by(5.0).suffix(" s")); });
+            note(ui, &format!("Needs about {} of memory while it is on.", size(v.set.replay(v.st.caps.tier).kbps as u64 * 125 * v.set.replay_secs as u64)));
             advanced_switch(ui, v);
             if v.set.advanced { ui.add_enabled_ui(v.st.rec == RecPhase::Off, |ui| advanced(ui, v, false)); }
         });
@@ -722,7 +1036,24 @@ fn settings(ui: &mut Ui, v: &mut View) {
             row(ui, "Extra loudness", "For a quiet microphone", |ui| { ui.add(egui::Slider::new(&mut v.set.mic_boost, 1.0..=4.0).custom_formatter(|v, _| format!("{:.0} %", v * 100.0))); });
             toggle(ui, "Noise suppression", "Takes fans and other noise out of your voice", &mut v.set.denoise);
             toggle(ui, "Quiet between sentences", "Keeps keyboard and room noise out", &mut v.set.gate);
+            toggle(ui, "Even loudness", "Quiet and loud words closer together", &mut v.set.level);
+            toggle(ui, "Quieter PC sound while you speak", "Music and games step back behind your voice", &mut v.set.duck);
+            toggle(ui, "Push to talk", "Your voice is only heard while you hold a key", &mut v.set.push_to_talk);
+            if v.set.push_to_talk {
+                key_row(ui, v, KeyId::Talk, "Key to hold", "Also works in games");
+                if v.set.keys.talk.is_none() { note(ui, "Choose a key, until then the microphone stays silent."); }
+            }
+            row(ui, "Voice later", "If you are heard before your lips move", |ui| { ui.add(egui::Slider::new(&mut v.set.mic_delay, 0..=MAX_DELAY).step_by(10.0).suffix(" ms")); });
+            row(ui, "PC sound later", "", |ui| { ui.add(egui::Slider::new(&mut v.set.sound_delay, 0..=MAX_DELAY).step_by(10.0).suffix(" ms")); });
             ui.add_enabled_ui(v.st.rec == RecPhase::Off, |ui| toggle(ui, "Voice on its own track", "Edit your voice separately in Cosmos Studio", &mut v.set.mic_track));
+        });
+        section(ui, "Shortcuts in every program", |ui| {
+            note(ui, "They also work while a game is in front. Click one, then press the keys. Esc removes it.");
+            key_row(ui, v, KeyId::Replay, "Save instant replay", "Only taken while it is on");
+            key_row(ui, v, KeyId::Mic, "Microphone on or off", "");
+            key_row(ui, v, KeyId::Shot, "Save the picture", "");
+            key_row(ui, v, KeyId::Take, "Put on air", "In studio mode");
+            for (id, name) in v.set.scenes.iter().map(|s| (s.id, s.name.clone())).collect::<Vec<_>>() { key_row(ui, v, KeyId::Scene(id), &name, "Scene"); }
         });
         section(ui, "This PC", |ui| {
             ui.label(RichText::new(&v.st.caps.gpu).size(15.0));
@@ -730,7 +1061,7 @@ fn settings(ui: &mut Ui, v: &mut View) {
             note(ui, &if list.is_empty() { "No hardware encoder found".to_string() } else { format!("Encodes in hardware: {}", list.join(", ")) });
         });
         ui.add_space(12.0);
-        note(ui, "Shortcuts: 1 to 9 scenes, arrows move a source, Delete removes it, Ctrl + Z undoes, F11 full screen. Shift while resizing changes the proportions, Ctrl while moving turns off the magnet.");
+        note(ui, "Shortcuts: 1 to 9 scenes, arrows move a source, Delete removes it, Ctrl + Z undoes, F11 full screen. Shift while resizing changes the proportions, Ctrl while moving turns off the magnet, Alt while dragging an edge cuts it off. Ctrl + C and Ctrl + V copy a source, Enter puts the prepared scene on air.");
     });
 }
 
@@ -815,6 +1146,10 @@ fn toast(ui: &mut Ui, v: &mut View, stage: Rect, out: &mut Vec<Act>) {
             ui.horizontal(|ui| {
                 match &n {
                     News::Trouble(t) => { ui.label(RichText::new(ic::WARNING).color(crate::ui::WARN)); ui.add(egui::Label::new(t).wrap()); }
+                    News::Picture(path) => {
+                        ui.label("Picture saved");
+                        for (t, a) in [("Open", Act::Open(path.clone())), ("Show file", Act::Reveal(path.clone()))] { if ui.add(pill(t, RAISED)).clicked() { out.push(a); close = true; } }
+                    }
                     News::Saved { path, secs, bytes, note } => {
                         ui.vertical(|ui| {
                             ui.label(format!("Saved  ·  {}  ·  {}", clock(*secs), size(*bytes)));

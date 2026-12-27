@@ -1,6 +1,6 @@
 [package]
 name = "galaxy-index"
-version = "0.6.1"
+version = "0.7.0"
 edition = "2024"
 license = "GPL-3.0-only"
 build = "build.rs"
@@ -44,7 +44,7 @@ windows = { version = "0.101.0", features = [
   "Win32_System_Threading", "Win32_System_Power", "Win32_System_ProcessStatus", "Win32_System_Pipes",
   "Win32_System_IO", "Win32_System_SystemInformation", "Win32_System_Com", "Win32_System_WinRT",
   "Win32_System_LibraryLoader", "Win32_System_Console", "Win32_Graphics_Gdi", "Win32_Graphics_Dxgi", "Win32_System_Registry", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp",
-  "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_Networking_WinHttp",
+  "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Networking_WinHttp",
   "Foundation", "Foundation_Collections", "Storage", "Storage_Streams", "Graphics_Imaging",
   "Media_Ocr", "Security_Cryptography", "Globalization", "Data_Pdf", "Networking_Connectivity",
 ] }

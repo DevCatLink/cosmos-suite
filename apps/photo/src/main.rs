@@ -17,6 +17,7 @@ mod metadata;
 mod perf;
 #[allow(dead_code, clippy::all)] // shared Cosmos Studio module, kept identical to Cosmos Gallery's copy
 mod render;
+mod serve;
 mod system;
 mod text;
 mod ui;
@@ -159,6 +160,7 @@ impl Runtime {
             _ => return Err("not a Win32 window".into()),
         };
         if ws.place(hwnd, true) { window.set_maximized(true); }
+        galaxy_signout::watch(hwnd);
         window.set_visible(true);
         perf::mark("start_window_ms");
         let size = window.inner_size();
@@ -184,6 +186,7 @@ impl Runtime {
         let state = egui_winit::State::new(egui.clone(), egui::ViewportId::ROOT, &window, Some(window.scale_factor() as f32), None, Some(8192));
         app::Handoff::refresh();
         power::start(move || { let _ = proxy.send_event(Wake::Power); });
+        let _ = std::thread::Builder::new().name("default-app".into()).spawn(|| { power::background_thread(); system::refresh_registration(); });
         perf::mark("start_ready_ms");
         // photos from the command line (Explorer "Open with", other Cosmos Studio apps)
         let files: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).filter(|p| !p.to_string_lossy().starts_with("--") && p.exists()).collect();
@@ -241,6 +244,7 @@ impl Runtime {
             }
         }
         self.run_exports();
+        self.app.close_when_finished();
 
         // ---- UI
         let raw = self.state.take_egui_input(&self.window);
@@ -292,6 +296,7 @@ impl Runtime {
         let delay = out.viewport_output.get(&egui::ViewportId::ROOT).map(|v| v.repaint_delay).unwrap_or(Duration::MAX);
         let now = Instant::now();
         let busy = self.job.is_some() || self.batch.is_some();
+        if !busy { galaxy_signout::done(); }
         let mut next: Option<Instant> = if delay.is_zero() || busy { Some(now) } else if delay < Duration::from_secs(3600) { Some(now + delay) } else { None };
         let mut soon = |t: Instant| next = Some(next.map_or(t, |n| n.min(t)));
         if self.app.loading.is_some() { soon(now + Duration::from_millis(16)); }
@@ -426,6 +431,7 @@ impl Runtime {
             self.app.export_progress = None;
             self.app.pending_send = None;
             self.app.export.message = "Export cancelled.".into();
+            self.app.quit_after_export = false;
         }
         if let Some(req) = self.app.export_request.take() {
             if self.job.is_some() || self.batch.is_some() { self.app.export.message = "An export is already running.".into(); }
@@ -460,6 +466,7 @@ impl Runtime {
                 Ok(false) => {
                     let path = job.path.clone();
                     let missing = job.missing_images(&self.engine);
+                    self.app.export_failed = !missing.is_empty();
                     perf::op("export_last_band_ms", t.elapsed().as_secs_f32() * 1000.0);
                     match &mut self.batch {
                         Some(b) => { b.done += 1; if !missing.is_empty() { b.missing.push(format!("{name}: {}", missing.join(", "))); } b.no_camera_data += job.no_camera_data as usize; }
@@ -474,7 +481,7 @@ impl Runtime {
                 }
                 Err(e) => match &mut self.batch {
                     Some(b) => { b.errors.push(format!("{name}: {e}")); b.done += 1; }
-                    None => { self.app.export_progress = None; self.app.export.message = format!("Export failed: {e}"); self.app.status = self.app.export.message.clone(); self.app.pending_send = None; }
+                    None => { self.app.export_progress = None; self.app.export_failed = true; self.app.export.message = format!("Export failed: {e}"); self.app.status = self.app.export.message.clone(); self.app.pending_send = None; }
                 },
             }
             return;
@@ -535,6 +542,7 @@ impl Runtime {
         let msg = if b.errors.is_empty() { format!("Exported {} photos.", b.done) } else { format!("Exported {} of {} photos. Problems: {}", b.done - b.errors.len(), b.total, b.errors.join("; ")) };
         let msg = if b.no_camera_data > 0 { format!("{msg} {} without the date, camera and lens.", b.no_camera_data) } else { msg };
         let msg = if b.missing.is_empty() { msg } else { format!("{msg} Placed images that couldn't be opened: {}.", b.missing.join("; ")) };
+        self.app.export_failed = !b.errors.is_empty() || !b.missing.is_empty();
         self.app.export.message = msg.clone();
         self.app.status = msg;
         self.app.export_progress = None;
@@ -559,7 +567,7 @@ impl ApplicationHandler<Wake> for Handler {
         rt.window.request_redraw();
     }
 
-    fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+    fn window_event(&mut self, _el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         let Some(rt) = &mut self.rt else { return };
         // Handled before egui sees it: egui-winit answers RedrawRequested with "repaint", so asking for
         // another redraw below would keep the idle window drawing forever.
@@ -570,7 +578,21 @@ impl ApplicationHandler<Wake> for Handler {
         rt.state.set_clipboard_shortcuts(typing);
         let resp = rt.state.on_window_event(&rt.window, &event);
         match event {
-            WindowEvent::CloseRequested => { rt.save_placement(); rt.app.flush_save(); rt.app.save_settings(); el.exit(); }
+            WindowEvent::CloseRequested if let Some(a) = galaxy_signout::asked() => {
+                rt.save_placement(); rt.app.flush_save(); rt.app.save_settings();
+                if a == galaxy_signout::Ask::Ends { (rt.job, rt.batch) = (None, None); } // dropping the job deletes its partial file
+                else if rt.job.is_some() || rt.batch.is_some() { galaxy_signout::hold("Photos are still being exported."); }
+                else if rt.app.has_unsaved() { galaxy_signout::hold("The edits of a photo couldn't be saved."); }
+            }
+            WindowEvent::CloseRequested => {
+                rt.save_placement();
+                rt.app.close(); // `quit` ends it in about_to_wait; otherwise the window asks
+                if !rt.app.quit {
+                    if rt.window.is_minimized() == Some(true) { rt.window.set_minimized(false); }
+                    rt.window.focus_window();
+                    rt.window.request_redraw();
+                }
+            }
             WindowEvent::Moved(_) => rt.note_placement(),
             WindowEvent::Resized(s) => { rt.note_placement(); rt.gfx.resize(s.width, s.height); rt.window.request_redraw(); }
             WindowEvent::DroppedFile(p) => { rt.dropped.push(p); rt.window.request_redraw(); }
@@ -610,6 +632,7 @@ fn main() {
         let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
         let _ = windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(windows::core::w!("GalaxyStudio.Photo"));
     }
+    if std::env::args_os().nth(1).is_some_and(|a| a == serve::FLAG) { serve::run(); return; }
     perf::init(start);
     galaxy_update::app_start("Photo", env!("CARGO_PKG_VERSION"));
     perf::mark("start_updater_ms");

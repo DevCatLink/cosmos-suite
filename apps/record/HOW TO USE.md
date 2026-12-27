@@ -1,6 +1,6 @@
 # Cosmos Record
 
-Version 0.4.2: a big window with scenes, sources, a sound mixer, recording and live streaming. Since 0.2.2: One UI 9 look with the Screen recorder red, frosted toolbar and cards (matching Galaxy
+Version 0.7.0: a big window with scenes, sources, a sound mixer, recording and live streaming. Since 0.2.2: One UI 9 look with the Screen recorder red, frosted toolbar and cards (matching Galaxy
 Taskbar), a simpler result card, and built-in updates.
 
 Record your screen and take screenshots on your laptop or PC. It replaces Samsung's Screen
@@ -115,11 +115,38 @@ stream it live, or both. The small recorder stays as it is. Open it with the big
 
 - **Preview** at the top: exactly what ends up in the video. Click a source to select it, drag it to move it, drag a
   corner to resize it. It snaps to edges and the middle (hold **Ctrl** to stop that, **Shift** to change the
-  proportions). Below the preview you set shape, opacity and more for the selected source.
+  proportions). It also snaps to the other sources. Hold **Alt** and drag an edge to cut that edge off. Below the
+  preview you set shape, opacity and more for the selected source.
+- **Adjust** (below the preview, for every picture source): brightness, contrast, colour, sharpness, cutting edges off, mirrored,
+  upside down, and green screen for windows and pictures too. **Back to normal** takes it all back.
 - **Scenes**: several arrangements to switch between, also while recording or live. Keys **1** to **9**.
-- **Sources**: screen, window, camera, picture, text, colour. The upper one lies in front. The eye hides a source, the
-  lock protects it from being moved.
+- **Studio mode** (button beside "Scenes"): the left picture is the scene you prepare, the right one is on air, that is
+  recorded and streamed. **Put on air** or **Enter** brings the left one over. The red dot marks the scene on air.
+- **Scene change**: Cut, Fade, Slide, Swipe or through Black, with the time it takes (Settings, Picture).
+- **Sources**: screen, window, camera, picture, video, slideshow, text, clock, countdown, colour. You can also drop pictures, videos
+  and folders of pictures on the window. The upper one lies in front. The eye hides a source, the
+  lock protects it from being moved. **Ctrl + C** and **Ctrl + V** copy a source, also into another scene.
+- **Video**: plays a video file as often as you like (**Repeat**) or once; then it disappears at its end. It begins at the start
+  whenever its scene goes on air. Its sound goes into the recording and stream only, you don't hear it yourself; you see it in
+  the mixer, and its loudness has its own slider. It plays what Windows can play. Everything is under **Video** below the preview.
+- **Slideshow**: shows the pictures of a folder, by name or in mixed order, with the seconds you choose. To choose the folder, open any
+  picture in it. Pictures you add to the folder later join in by themselves.
+- **Time in a text**: a clock, a countdown (press **Start**), or how long you are on air or recording. Write **#** where
+  the time should stand, otherwise it stands at the end.
 - **Audio mixer**: loudness and mute for the PC's sound and your microphone. The microphone is off until you turn it on.
+- **Add a program** (in the mixer): a slider for the sound of one program, up to six of them, for example the game but not the chat.
+  With the first one, "This PC" goes off, because it has the program in it too. The small cross takes a program out again.
+  A program that isn't running yet is heard as soon as you start it.
+- **Instant replay**: keeps the last seconds in memory (10 seconds to 5 minutes, Settings, Recording). When something good happened, press
+  **Save last … s** or **Ctrl + Shift + B** and it becomes a video. It works with and without a recording or stream, and forgets
+  everything when the PC is locked. It is off until you turn it on, also after the window was closed. If the small recorder's own instant replay
+  is on as well, that one takes the shortcut.
+- The **camera button** saves the picture as it is on air as a PNG file.
+- **Voice** (Settings, Sound): noise suppression, quiet between sentences, **Even loudness** (quiet and loud words closer
+  together), **Quieter PC sound while you speak**, **Push to talk** with any key or mouse button, and **Voice later** or **PC sound
+  later** when sound and lips don't fit together.
+- **Shortcuts in every program** (Settings): choose keys for each scene, microphone, picture, replay and "Put on air". They work while a
+  game is in front, except in programs that run as administrator. None are set at first, apart from the one for instant replay.
 - **Controls**: **Start recording**, **Go live**, **Settings**. While something runs, the Now Bar shows it too. While
   the big window is open, **Ctrl + Shift + R** starts and stops the recording there.
 - **Small recorder** closes the big window and opens the toolbar. Cosmos Record remembers which of the two you used last and
@@ -210,6 +237,46 @@ uses. Without `--perf` none of this runs.
   nothing until you restore them; closing the window ends the recording and saves it.
 - Settings are stored in `%LOCALAPPDATA%\GalaxyStudio\Record\settings.json`. The look (Solid, Mica, Acrylic) is
   shared by all Cosmos Suite apps.
+
+## What's new in 0.7.0
+
+In the big window:
+
+- **Add a program** in the audio mixer: record the sound of single programs, each with its own slider.
+- **Video files** and **slideshows** as sources.
+- **Drop files on the window** to add them.
+- Photos from phones and cameras stand upright. Before, those held upright lay on their side.
+- Big pictures load in the background and no longer hold up a running recording. A picture that you change on the disk is shown new.
+- A camera that was unplugged comes back by itself when it is plugged in again. Its last picture no longer stands still in the video,
+  and another camera never takes its place.
+- Studio mode: a camera, window or picture that you exchange while preparing is seen on the left at once.
+- Instant replay: changing its length no longer forgets what is in memory. After a restart of the graphics driver it goes on.
+- When the sound of the stream or of instant replay fails, a running recording goes on.
+
+## What's new in 0.5.0
+
+The big window learned the things from OBS Studio that were missing most:
+
+- **Studio mode**: prepare a scene on the left while another one is on air.
+- **Adjust** for every picture source: brightness, contrast, colour, sharpness, cutting edges off (also Alt and dragging),
+  mirrored, upside down. Green screen now also for windows, screens and pictures.
+- Scene changes: besides Cut and Fade now **Slide**, **Swipe** and **Black**, each as fast as you like.
+- **Instant replay** in the big window, 10 seconds to 5 minutes.
+- **Clock**, **countdown** and running time as text.
+- Sound: even loudness, quieter PC sound while you speak, push to talk, and a delay for voice and PC sound. Two loud
+  sounds together no longer crackle.
+- **Shortcuts that work in games** for scenes, microphone, replay, picture and studio mode.
+- Copy sources, also between scenes; sources snap to each other; save the picture as a file.
+- **Extra loudness** for the microphone now works at once. Before, it only changed when the microphone was turned off and on.
+- The camera's **Mirror** button moved into **Adjust**.
+
+## What's new in 0.4.4
+
+- Fixed a possible crash when Cosmos Record closes.
+
+## What's new in 0.4.3
+
+- Deleting on a drive without a recycle bin (most USB sticks) asks first, because there it's for good.
 
 ## What's new in 0.4.2
 

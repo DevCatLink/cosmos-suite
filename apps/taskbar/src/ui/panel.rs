@@ -457,6 +457,44 @@ pub fn editor_times(ed: &Editor, offset_ms: i64) -> Option<(i64, i64)> {
     Some((s, if e > s { e } else { s + 3_600_000 }))
 }
 
+pub enum CallClick { Open, Silence }
+
+pub const CALL_SIZE: egui::Vec2 = egui::vec2(380.0, 136.0);
+
+/// A ringing call: the caller, and what can be done about it.
+pub fn draw_call(ui: &mut egui::Ui, app: &str, caller: &str, text: &str, icon: Option<egui::TextureId>, call: &crate::toast_logic::Call) -> Option<CallClick> {
+    let p = pal();
+    let r = ui.max_rect().shrink(MARGIN);
+    super::glass(ui.painter(), r, 28.0, super::Level::Panel);
+    let mut out = ui.interact(r, Id::unique("call"), Sense::click()).clicked().then_some(CallClick::Open);
+    let badge = Rect::from_min_size(r.min + egui::vec2(18.0, 16.0), egui::vec2(44.0, 44.0));
+    app_badge(ui.painter(), badge, icon, app, None);
+    let x = badge.right() + 14.0;
+    let w = r.right() - x - 18.0;
+    let name = super::line_trunc(ui.ctx(), caller, FontId::new(16.0, egui::FontFamily::Name("bold".into())), p.text, w);
+    ui.painter().galley(pos2(x, badge.center().y - 11.0 - name.size().y / 2.0), name, p.text);
+    let line = super::line_trunc(ui.ctx(), &text.replace('\n', " "), FontId::proportional(13.0), p.muted, w);
+    ui.painter().galley(pos2(x, badge.center().y + 11.0 - line.size().y / 2.0), line, p.muted);
+    // the buttons: Silence left, Open right, as on a phone
+    let row = Rect::from_min_max(pos2(r.left() + 16.0, r.bottom() - 56.0), pos2(r.right() - 16.0, r.bottom() - 16.0));
+    let button = |rect: Rect, name: &str, fill: Color32, over: Color32, ink: Color32| {
+        let b = ui.interact(rect, Id::unique(("call", name)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        ui.painter().rect_filled(rect, rect.height() / 2.0, if b.hovered() { over } else { fill });
+        let g = super::line_trunc(ui.ctx(), name, FontId::proportional(14.0), ink, rect.width() - 20.0);
+        ui.painter().galley(rect.center() - g.size() / 2.0, g, ink);
+        b.clicked()
+    };
+    let (green, light) = (Color32::from_rgb(0x12, 0x82, 0x42), Color32::from_rgb(0x18, 0x97, 0x4E));
+    let mut open = row;
+    if let Some((name, _)) = &call.silence {
+        let half = (row.width() - 10.0) / 2.0;
+        if button(Rect::from_min_size(row.min, egui::vec2(half, row.height())), name, Color32::from_white_alpha(30), Color32::from_white_alpha(46), p.text) { out = Some(CallClick::Silence); }
+        open.min.x = row.right() - half;
+    }
+    if button(open, &call.open.0, green, light, Color32::WHITE) { out = Some(CallClick::Open); }
+    out
+}
+
 /// One UI banner pill for a new notification (shown above the taskbar for 5 s).
 pub fn draw_banner(ui: &mut egui::Ui, app: &str, phone: bool, title: &str, text: &str, icon: Option<egui::TextureId>) -> bool {
     let p = pal();

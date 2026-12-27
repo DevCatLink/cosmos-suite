@@ -813,13 +813,14 @@ dependencies = [
 
 [[package]]
 name = "galaxy-mail"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "egui",
  "egui-winit",
  "galaxy-gfx",
  "galaxy-picker",
  "galaxy-power",
+ "galaxy-signout",
  "galaxy-window-state",
  "galaxy_update",
  "html5gum",
@@ -857,6 +858,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "galaxy-signout"
+version = "1.0.0"
+dependencies = [
+ "windows",
+]
+
+[[package]]
 name = "galaxy-window-state"
 version = "1.0.1"
 dependencies = [
@@ -867,7 +875,7 @@ dependencies = [
 
 [[package]]
 name = "galaxy_update"
-version = "1.4.2"
+version = "1.4.3"
 dependencies = [
  "ed25519-dalek",
  "egui",

@@ -5,7 +5,7 @@
 **Files, photos, video, mail, even the taskbar: one look and one feel, written from scratch in Rust.**<br>
 Free and open source, for x64 PCs and Snapdragon laptops.
 
-**[Download](../../tree/downloads)** &nbsp;·&nbsp; **[Website](https://devcatlink.github.io/cosmos-suite/)** &nbsp;·&nbsp; [All 24 apps](#all-24-apps) &nbsp;·&nbsp; [Build it yourself](#build-it-yourself)
+**[Download](../../tree/downloads)** &nbsp;·&nbsp; **[Website](https://devcatlink.github.io/cosmos-suite/)** &nbsp;·&nbsp; [All 25 apps](#all-25-apps) &nbsp;·&nbsp; [Build it yourself](#build-it-yourself)
 
 </div>
 
@@ -26,7 +26,7 @@ Free and open source, for x64 PCs and Snapdragon laptops.
 
 <sub>The real apps, running in Wine with sample content. Fonts and icons differ a little from Windows. Taskbar, Desktop, Tasks and Photo needed small changes to run there, and the desktop picture is put together from their windows. Picture credits: rocket by SpaceX (CC0), deep field by NASA/ESA Hubble, cat and coffee from scikit-image (CC0).</sub>
 
-## All 24 apps
+## All 25 apps
 
 ### Files and media
 
@@ -45,8 +45,9 @@ Free and open source, for x64 PCs and Snapdragon laptops.
 
 | | App | What it does | Program |
 |---|---|---|---|
-| <img src="apps/icons/out/png/chat/64.png" width="36" height="36" alt=""> | **AI** | claude.ai in tabs (unofficial), and a writing helper that runs on the PC | `GalaxyChat.exe` |
-| <img src="apps/icons/svg/notes.svg" width="36" height="36" alt=""> | **Notes** | Documents and handwriting on one page: formatted text, tables, pens, Word files and PDFs (new; not in the download yet) | `GalaxyNotes.exe` |
+| <img src="apps/icons/out/png/chat/64.png" width="36" height="36" alt=""> | **AI** | claude.ai in tabs (unofficial), plus a local AI that can use the PC for you and a writing helper, which both run on the PC itself | `GalaxyChat.exe` |
+| <img src="apps/icons/svg/notes.svg" width="36" height="36" alt=""> | **Notes** | Documents and handwriting on one page: formatted text, tables, pens, Word files and PDFs (new; comes through Cosmos Update) | `GalaxyNotes.exe` |
+| <img src="apps/icons/svg/trade.svg" width="36" height="36" alt=""> | **Trade** | Paper trading with real prices and play money, no real orders (new; comes through Cosmos Update) | `GalaxyTrade.exe` |
 | <img src="apps/write/assets/write.svg" width="36" height="36" alt=""> | **Write** | Checks spelling and grammar while you type, English and German, on the PC | `GalaxyWrite.exe` |
 | <img src="apps/icons/out/png/select/64.png" width="36" height="36" alt=""> | **Select** | Search anything you see on the screen | `GalaxySelect.exe` |
 | <img src="apps/icons/out/png/index/64.png" width="36" height="36" alt=""> | **Index** | On-device search in photos and PDFs, works in the background | `GalaxyIndex.exe` |

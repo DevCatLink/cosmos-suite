@@ -4,7 +4,7 @@
 use egui::{RichText, Stroke, vec2};
 
 use super::*;
-use crate::app::{App, ExportRequest};
+use crate::app::{App, ExportRequest, Leaving};
 use crate::render::export::{Format, SIZES};
 
 /// Section label inside a dialog (One UI: 13/600, secondary colour).
@@ -86,6 +86,27 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             }
         });
     if !open { app.export.open = false; }
+}
+
+/// Closing the app while an export runs, or while edits can't be saved.
+pub fn leaving(ctx: &egui::Context, app: &mut App) {
+    let Some(why) = app.leaving else { return };
+    let (title, text) = match why {
+        Leaving::Exporting => ("Photos are still being exported", "Close now and the photo being written is lost."),
+        Leaving::Unsaved => ("Edits couldn't be saved", "Windows didn't let Cosmos Photo write them, for example because the card is full or was taken out. Close now and they are lost."),
+    };
+    egui::Modal::new(egui::Id::unique("leaving")).frame(egui::Frame::window(&ctx.global_style()).fill(bg(2)).corner_radius(CARD_R).inner_margin(24)).show(ctx, |ui| {
+        ui.set_width(400.0);
+        ui.label(bold(title, 18.0));
+        ui.add_space(8.0);
+        ui.label(RichText::new(text).color(MUTED).size(13.5));
+        ui.add_space(16.0);
+        ui.horizontal(|ui| {
+            if why == Leaving::Exporting && accent_button(ui, "Close when finished", true).clicked() { app.quit_after_export = true; app.leaving = None; }
+            if pill(ui, "Close now", false).clicked() { app.leaving = None; app.quit = true; }
+            if pill(ui, "Stay", false).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) { app.leaving = None; }
+        });
+    });
 }
 
 fn short(p: &str) -> String {

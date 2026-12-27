@@ -317,6 +317,9 @@ pub struct Ring { video: VecDeque<Packet>, audio: VecDeque<Packet>, pub bytes: u
 impl Ring {
     pub fn new(secs: u32) -> Self { Ring { window: secs as i64 * 10_000_000, ..Default::default() } }
 
+    /// Keep more or less from now on.
+    pub fn set_secs(&mut self, secs: u32) { self.window = secs as i64 * 10_000_000; }
+
     pub fn push_video(&mut self, p: Packet) {
         self.bytes += p.data.len();
         self.video.push_back(p);

@@ -77,8 +77,10 @@ pub fn reveal_in_explorer(p: &Path) {
 // ---------------------------------------------------------------------------------------------- default app
 
 /// Suite naming: HKCU\Software\GalaxyStudio\Photo, ProgIDs GalaxyStudio.Photo.<ext>,
-/// RegisteredApplications name "Cosmos Photo".
+/// RegisteredApplications name "Galaxy Photo" (people see `APP_NAME`).
 const APP_KEY: &str = "Software\\GalaxyStudio\\Photo";
+/// "1" under `APP_KEY`: registering was undone on purpose, here or in Cosmos Settings, so a start doesn't bring it back.
+const REMOVED: &str = "NotDefaultApp";
 const REG_NAME: &str = "Galaxy Photo";
 /// The name people see (the registry name is from before the suite was called Cosmos).
 const APP_NAME: &str = "Cosmos Photo";
@@ -110,6 +112,53 @@ fn reg_set(path: &str, name: Option<&str>, value: Option<&str>) -> Result<(), St
 /// Register as a per-user handler, then open Windows' Default apps page for Cosmos Photo
 /// (Windows 11 only lets the user confirm defaults; apps can't force them).
 pub fn register_default_app() -> Result<(), String> {
+    reg_delete_value(APP_KEY, REMOVED);
+    register()?;
+    open_url("ms-settings:defaultapps?registeredAppUser=Galaxy%20Photo");
+    Ok(())
+}
+
+/// At every start: make sure Windows knows Cosmos Photo, or nobody can choose it. It only joins the
+/// "Open with" and Default apps lists; which app opens photos stays as it is.
+pub fn refresh_registration() {
+    if wants_registration(&exe_path(), reg_string(APP_KEY, REMOVED).is_some(), has_flags(), registered_exe().as_deref()) { let _ = register(); }
+}
+
+/// Should a normal start register the app? `registered`: the program its entries start now, if there are any.
+/// Only from the folder the suite installs it in, so a test or backup copy never takes the entries over.
+fn wants_registration(exe: &Path, removed: bool, has_args: bool, registered: Option<&str>) -> bool {
+    let installed = exe.parent().and_then(|d| d.file_name()).zip(exe.file_stem()).is_some_and(|(d, e)| d.eq_ignore_ascii_case(e));
+    installed && !removed && !has_args && registered.is_none_or(|r| !r.eq_ignore_ascii_case(&exe.to_string_lossy()))
+}
+
+/// Started as a test or a helper (`--…`)?
+fn has_flags() -> bool { std::env::args_os().skip(1).any(|a| a.to_string_lossy().starts_with("--")) }
+
+fn reg_string(key: &str, name: &str) -> Option<String> {
+    let mut buf = [0u16; 1024];
+    let mut n = size_of_val(&buf) as u32;
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(key), &HSTRING::from(name), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr().cast()), Some(&mut n)) }.ok().ok()?;
+    Some(String::from_utf16_lossy(&buf[..(n as usize / 2).saturating_sub(1)]))
+}
+
+/// The program that opens photos registered for us.
+fn registered_exe() -> Option<String> {
+    reg_string("Software\\RegisteredApplications", REG_NAME)?;
+    let cmd = reg_string("Software\\Classes\\GalaxyStudio.Photo.jpg\\shell\\open\\command", "")?;
+    Some(cmd.strip_prefix('"')?.split('"').next()?.to_string())
+}
+
+fn reg_delete_value(path: &str, name: &str) {
+    unsafe {
+        let mut key = HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(path), None, KEY_WRITE, &mut key).is_ok() {
+            let _ = RegDeleteValueW(key, &HSTRING::from(name));
+            let _ = RegCloseKey(key);
+        }
+    }
+}
+
+fn register() -> Result<(), String> {
     let exe = exe_path();
     let exe_s = exe.display().to_string();
     let cmd = format!("\"{exe_s}\" \"%1\"");
@@ -135,28 +184,18 @@ pub fn register_default_app() -> Result<(), String> {
     reg_set(&app, Some("FriendlyAppName"), Some(APP_NAME))?;
     for (ext, _) in ASSOC { reg_set(&format!("{app}\\SupportedTypes"), Some(ext), Some(""))?; }
     unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None); }
-    open_url("ms-settings:defaultapps?registeredAppUser=Galaxy%20Photo");
     Ok(())
 }
 
-/// Undo `register_default_app` (only our own keys).
+/// Undo `register_default_app` (only our own keys), for good.
 pub fn unregister_default_app() {
+    let _ = reg_set(APP_KEY, Some(REMOVED), Some("1"));
     unsafe {
-        let mut keys = vec![APP_KEY.to_string(), format!("Software\\Classes\\Applications\\{}", exe_path().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())];
+        let mut keys = vec![format!("{APP_KEY}\\Capabilities"), format!("Software\\Classes\\Applications\\{}", exe_path().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())];
         keys.extend(ASSOC.iter().map(|(_, p)| format!("Software\\Classes\\{p}")));
         for k in keys { let _ = RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(k)); }
-        for (ext, progid) in ASSOC {
-            let mut key = HKEY::default();
-            if RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(format!("Software\\Classes\\{ext}\\OpenWithProgids")), None, KEY_WRITE, &mut key).is_ok() {
-                let _ = RegDeleteValueW(key, &HSTRING::from(*progid));
-                let _ = RegCloseKey(key);
-            }
-        }
-        let mut key = HKEY::default();
-        if RegOpenKeyExW(HKEY_CURRENT_USER, w!("Software\\RegisteredApplications"), None, KEY_WRITE, &mut key).is_ok() {
-            let _ = RegDeleteValueW(key, &HSTRING::from(REG_NAME));
-            let _ = RegCloseKey(key);
-        }
+        for (ext, progid) in ASSOC { reg_delete_value(&format!("Software\\Classes\\{ext}\\OpenWithProgids"), progid); }
+        reg_delete_value("Software\\RegisteredApplications", REG_NAME);
         SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
     }
 }
@@ -168,5 +207,21 @@ pub fn is_registered() -> bool {
         let ok = RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(format!("{APP_KEY}\\Capabilities")), None, KEY_READ, &mut key).is_ok();
         if ok { let _ = RegCloseKey(key); }
         ok
+    }
+}
+
+#[cfg(test)]
+mod registration_tests {
+    use super::*;
+
+    #[test]
+    fn when_to_register() {
+        let exe = Path::new(r"C:\Suite\GalaxyPhoto\GalaxyPhoto.exe");
+        assert!(wants_registration(exe, false, false, None));
+        assert!(wants_registration(exe, false, false, Some(r"D:\Old\GalaxyPhoto\GalaxyPhoto.exe")), "moved");
+        assert!(!wants_registration(exe, false, false, Some(r"c:\suite\galaxyphoto\GALAXYPHOTO.EXE")), "already done");
+        assert!(!wants_registration(exe, true, false, None), "removed on purpose");
+        assert!(!wants_registration(exe, false, true, None), "a test or helper");
+        assert!(!wants_registration(Path::new(r"C:\Suite\GalaxyPhoto\backup\GalaxyPhoto.exe"), false, false, None), "a copy");
     }
 }

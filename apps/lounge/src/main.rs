@@ -5,6 +5,7 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod call;
 mod check;
 mod config;
 #[path = "../../common/webview/draw.rs"]
@@ -292,10 +293,13 @@ fn fatal(msg: &str) -> ! {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let check = args.iter().any(|a| a == check::FLAG).then(check::Check::begin);
+    let check = args.iter().any(|a| a == check::FLAG || a == check::NOTIF_FLAG).then(check::Check::begin);
+    if args.iter().any(|a| a == check::NOTIF_FLAG) { policy::use_own_page(); }
     let checking = check.is_some();
     if !checking {
         if forward_to_running(&args) { return; }
+        // a button of a call that ended with Lounge
+        if args.first().is_some_and(|a| a == call::FLAG) { call::remove(); return; }
         galaxy_update::app_start(util::APP, env!("CARGO_PKG_VERSION"));
     }
     unsafe {

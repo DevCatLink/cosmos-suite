@@ -1,5 +1,5 @@
-//! WebView2 plumbing: the environment, one controller per tab (in the tab's account profile), the
-//! internal Settings page, and the per-tab event wiring.
+//! WebView2 plumbing: the environment, one controller per tab (in the tab's account profile), our
+//! own pages (Settings, local AI), and the per-tab event wiring.
 //!
 //! Account isolation: every account is its own WebView2 *profile* inside one user data folder
 //! (%LOCALAPPDATA%\GalaxyStudio\Chat\WebView2). Profiles have separate cookies and storage, so two tabs
@@ -108,7 +108,7 @@ pub fn create_env(generation: u32, args: &str) -> windows::core::Result<()> {
 }
 
 /// Creates a controller (hidden until laid out). `profile` = None uses the app's own default profile,
-/// which only the internal Settings page uses. The result goes to `done`.
+/// which only our own pages use. The result goes to `done`.
 pub fn create_controller(
     env: &ICoreWebView2Environment,
     hwnd: HWND,
@@ -290,8 +290,8 @@ pub fn setup_tab(web: &Web, tab: TabId, zoom: u32, scheme: &str) -> windows::cor
     Ok(())
 }
 
-/// Wires the internal Settings page: our own HTML, the only webview with a message channel.
-pub fn setup_settings(web: &Web, scheme: &str) -> windows::core::Result<()> {
+/// Wires our own page (Settings or the local AI): our own HTML, the only webview with a message channel.
+pub fn setup_page(web: &Web, scheme: &str) -> windows::core::Result<()> {
     common_settings(web, true)?;
     web.set_scheme(scheme);
     let mut tok = 0i64;
@@ -318,7 +318,7 @@ pub fn setup_settings(web: &Web, scheme: &str) -> windows::core::Result<()> {
             let Some(args) = args else { return Ok(()) };
             let mut p = PWSTR::null();
             if args.TryGetWebMessageAsString(&mut p).is_ok()
-                && let Ok(v) = serde_json::from_str::<serde_json::Value>(&take_pwstr(p)) { post(Ev::SettingsMsg(v)); }
+                && let Ok(v) = serde_json::from_str::<serde_json::Value>(&take_pwstr(p)) { post(Ev::PageMsg(v)); }
             Ok(())
         })), &mut tok)?;
     }

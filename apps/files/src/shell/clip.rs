@@ -77,6 +77,25 @@ pub fn set_text(hwnd: HWND, s: &str) -> bool {
     }
 }
 
+/// Text on the clipboard (the first few thousand characters).
+pub fn get_text(hwnd: HWND) -> Option<String> {
+    unsafe {
+        if IsClipboardFormatAvailable(CF_UNICODETEXT).is_err() || OpenClipboard(Some(hwnd)).is_err() { return None; }
+        let mut out = None;
+        if let Ok(h) = GetClipboardData(CF_UNICODETEXT) {
+            let h = HGLOBAL(h.0);
+            let p = GlobalLock(h) as *const u16;
+            if !p.is_null() {
+                let t = std::slice::from_raw_parts(p, (GlobalSize(h) / 2).min(8192));
+                out = Some(String::from_utf16_lossy(&t[..t.iter().position(|c| *c == 0).unwrap_or(t.len())]));
+                let _ = GlobalUnlock(h);
+            }
+        }
+        let _ = CloseClipboard();
+        out
+    }
+}
+
 /// Paths from an HDROP handle.
 pub fn hdrop_paths(h: HDROP) -> Vec<PathBuf> {
     unsafe {

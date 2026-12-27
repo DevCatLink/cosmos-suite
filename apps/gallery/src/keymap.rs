@@ -74,6 +74,7 @@ pub const ACTIONS: &[(&str, &str, &str, &[&str])] = &[
     ("faster", "Faster", "Video", &["Shift+."]),
     ("favourite", "Add to / remove from favourites", "File", &["H"]),
     ("edit", "Edit in Cosmos Photo / Cosmos Studio", "File", &["E"]),
+    ("develop", "Develop RAW photos", "File", &["D"]),
     ("show_in_folder", "Open file location", "File", &["Ctrl+Shift+E"]),
     ("copy", "Copy", "File", &["Ctrl+C"]),
     ("share", "Share", "File", &["Ctrl+Shift+S"]),

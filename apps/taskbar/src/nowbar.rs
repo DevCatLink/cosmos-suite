@@ -37,6 +37,8 @@ pub struct Activity {
     pub title: String,
     pub text: String,
     pub progress: Option<f32>,
+    /// At work: without a `progress` that means a moving bar.
+    pub busy: bool,
     pub accent: Option<[u8; 3]>,
     /// (action id, label)
     pub actions: Vec<(String, String)>,
@@ -47,13 +49,14 @@ pub struct Activity {
     pub low: bool,
     /// Music/video: cover, position, what the player supports.
     pub media: Option<MediaInfo>,
-    /// Cosmos Record: its clock and the buttons shown right on the pill.
+    /// Cosmos Record, or a call in Cosmos Lounge: its clock and the buttons shown right on the pill.
     pub rec: Option<RecInfo>,
     /// The performance item's numbers.
     pub load: Option<crate::sysload::Item>,
 }
 
-/// A running recording or live stream (Cosmos Record's extra fields in its live file).
+/// A running recording, live stream or call (the extra fields in the live files of Cosmos Record and
+/// Cosmos Lounge).
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct RecInfo {
     /// Recorded time (pauses excluded) at the Unix time `at_ms`; it runs on from there unless paused.
@@ -62,19 +65,53 @@ pub struct RecInfo {
     pub paused: bool,
     /// Streaming (alone or together with a recording).
     pub live: bool,
+    /// A call, not a recording.
+    pub call: bool,
     pub buttons: Vec<RecButton>,
     /// Drawing on the screen: the pen's colours and the one in use.
     pub pen: Option<(Vec<[u8; 3]>, usize)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct RecButton { pub id: String, pub label: String, pub icon: String, /** The microphone, while it is muted. */ pub muted: bool }
-
-impl RecButton {
+pub struct RecButton {
+    pub id: String,
+    pub label: String,
+    pub icon: String,
+    pub state: BtnState,
     /// Shown right on the pill (the others are only in the card).
-    pub fn on_pill(&self) -> bool { matches!(self.id.as_str(), "pause" | "resume" | "mic_on" | "mic_off" | "pen_on" | "pen_off" | "stop") }
+    pub pill: bool,
+}
+
+/// How a button looks. A live file can say it (`state`), otherwise it follows from the button's id.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub enum BtnState {
+    #[default] Usual,
+    /// The microphone or the sound, while it is muted: crossed out on red.
+    Muted,
+    /// Crossed out, without the red (a call's camera).
+    Off,
     /// Switched on now: its action is the one that switches it off.
-    pub fn active(&self) -> bool { matches!(self.id.as_str(), "pen_off" | "cam_off") }
+    On,
+    /// Hanging up.
+    End,
+}
+
+impl BtnState {
+    fn of(state: Option<&str>, id: &str) -> BtnState {
+        match state {
+            Some("muted") => BtnState::Muted,
+            Some("off") => BtnState::Off,
+            Some("on") => BtnState::On,
+            Some("end") => BtnState::End,
+            Some(_) => BtnState::Usual,
+            None => match id {
+                "mic_on" | "unmute" | "undeafen" => BtnState::Muted,
+                "pen_off" | "cam_off" => BtnState::On,
+                "hang_up" => BtnState::End,
+                _ => BtnState::Usual,
+            },
+        }
+    }
 }
 
 impl RecInfo {
@@ -147,17 +184,40 @@ pub fn app_name(app: &str) -> String {
 pub fn plays_spotify(app: &str) -> bool { let l = app.to_lowercase(); l.contains("spotify") || crate::musicbar::is_music(app) }
 
 impl Activity {
+    pub fn call(&self) -> bool { self.rec.as_ref().is_some_and(|r| r.call) }
+    /// Cosmos AI's agent (or its question, or that it has finished).
+    pub fn agent(&self) -> bool { matches!(&self.source, Source::App(a) if a.eq_ignore_ascii_case("chat")) }
+    /// The agent is working and can be stopped: that button is right on the pill, and the item can't
+    /// be put away, because Cosmos AI doesn't show its own panel meanwhile.
+    pub fn stoppable(&self) -> bool { self.agent() && self.actions.iter().any(|a| a.0 == "stop") }
     pub fn rank(&self) -> u8 {
         match &self.source {
             Source::PhoneCall(_) => 0,
             _ if self.urgent => 0,
             Source::Load => 7, // always there, so everything else goes first
             Source::App(a) if a.eq_ignore_ascii_case("record") => 1,
+            _ if self.stoppable() || self.call() => 1,
             Source::App(_) if self.progress.is_some() => 2,
             Source::App(_) => 3,
             _ if self.low => 6,
             Source::WinMedia | Source::PhoneMedia | Source::Music => 4,
         }
+    }
+}
+
+/// Tells the other apps whether the Now Bar can be seen: the event `Local\CosmosNowBarVisible` is set
+/// as long as it can. Cosmos AI shows its own panel otherwise. It is gone when the taskbar is.
+pub struct Visible { event: Option<windows::Win32::Foundation::HANDLE>, on: bool }
+
+impl Visible {
+    pub fn new() -> Self {
+        Self { event: unsafe { windows::Win32::System::Threading::CreateEventW(None, true, false, windows::core::w!("Local\\CosmosNowBarVisible")).ok() }, on: false }
+    }
+    pub fn set(&mut self, on: bool) {
+        use windows::Win32::System::Threading::{ResetEvent, SetEvent};
+        if on == self.on { return; }
+        self.on = on;
+        if let Some(e) = self.event { unsafe { let _ = if on { SetEvent(e) } else { ResetEvent(e) }; } }
     }
 }
 
@@ -171,35 +231,49 @@ struct LiveFile {
     #[serde(default)] title: String,
     #[serde(default)] text: String,
     #[serde(default)] progress: Option<f32>,
+    #[serde(default)] busy: bool,
     #[serde(default)] accent: Option<String>,
     #[serde(default)] actions: Vec<LiveAction>,
     #[serde(default)] expires: Option<i64>,
     #[serde(default)] urgent: bool,
     /// "low": shown only when nothing else is live (e.g. Cosmos Update downloading).
     #[serde(default)] priority: Option<String>,
-    // Cosmos Record only
+    // Cosmos Record and Cosmos Lounge only
     #[serde(default)] clock_ms: Option<i64>,
     #[serde(default)] clock_at: Option<i64>,
     #[serde(default)] paused: bool,
     #[serde(default)] mode: String,
     #[serde(default)] pen: Option<LivePen>,
+    // Cosmos Lounge only: "Server / Channel", and the buttons that are only in our card
+    #[serde(default)] place: Option<String>,
+    #[serde(default)] more: Vec<LiveAction>,
 }
 #[derive(serde::Deserialize)]
 struct LivePen { #[serde(default)] colors: Vec<String>, #[serde(default)] color: usize }
 #[derive(Clone, serde::Deserialize)]
-struct LiveAction { id: String, #[serde(default)] label: String, #[serde(default)] icon: String }
+struct LiveAction { id: String, #[serde(default)] label: String, #[serde(default)] icon: String, #[serde(default)] state: Option<String>, #[serde(default)] pill: Option<bool> }
 
-/// The recorder's clock and buttons; None for other apps and for a Cosmos Record without a clock.
+/// The clock and buttons of a recorder or a call; None for other apps and without a clock.
 fn rec_info(f: &LiveFile) -> Option<RecInfo> {
-    if !f.app.eq_ignore_ascii_case("record") { return None; }
-    let buttons = f.actions.iter().map(|a| {
-        let icon = if a.icon.chars().count() == 1 { a.icon.clone() } else {
-            match a.id.as_str() { "pause" => "\u{E769}", "resume" => "\u{E768}", "stop" => "\u{E71A}", "mic_off" | "mic_on" => "\u{E720}", "pen_on" | "pen_off" => "\u{E70F}", "cam_on" | "cam_off" => "\u{E960}", "replay" => "\u{E81C}", _ => "\u{E712}" }.into()
+    let call = f.app.eq_ignore_ascii_case("lounge") && f.mode == "call";
+    if !call && !f.app.eq_ignore_ascii_case("record") { return None; }
+    let buttons = f.more.iter().filter(|_| call).chain(&f.actions).map(|a| {
+        // (what is muted gets its line from us, over the plain symbol)
+        let icon = if call && a.id == "unmute" { "\u{E720}".into() } else if call && a.id == "undeafen" { "\u{E7F6}".into() } else if a.icon.chars().count() == 1 { a.icon.clone() } else {
+            match a.id.as_str() { "pause" => "\u{E769}", "resume" => "\u{E768}", "stop" => "\u{E71A}", "mic_off" | "mic_on" => "\u{E720}", "pen_on" | "pen_off" => "\u{E70F}", "cam_on" | "cam_off" => "\u{E960}", "replay" => "\u{E81C}", "mute" => "\u{E720}", "deafen" => "\u{E7F6}", "hang_up" => "\u{E778}", "open" => "\u{E8A7}", _ => "\u{E712}" }.into()
         };
-        RecButton { id: a.id.clone(), label: a.label.clone(), icon, muted: a.id == "mic_on" }
+        let pill = a.pill.unwrap_or(matches!(a.id.as_str(), "pause" | "resume" | "mic_on" | "mic_off" | "pen_on" | "pen_off" | "stop"
+            | "mute" | "unmute" | "deafen" | "undeafen" | "hang_up"));
+        RecButton { state: BtnState::of(a.state.as_deref(), &a.id), id: a.id.clone(), label: a.label.clone(), icon, pill }
     }).collect();
-    Some(RecInfo { clock_ms: f.clock_ms?, at_ms: f.clock_at?, paused: f.paused, live: matches!(f.mode.as_str(), "streaming" | "both"), buttons,
+    Some(RecInfo { clock_ms: f.clock_ms?, at_ms: f.clock_at?, paused: f.paused, live: matches!(f.mode.as_str(), "streaming" | "both"), call, buttons,
         pen: f.pen.as_ref().map(|p| (p.colors.iter().filter_map(|c| hex(c)).collect(), p.color)) })
+}
+
+/// What stands under a call's title: where it is. Lounge 0.1.5 says only "Since 2:41 · Muted", and
+/// our clock already shows the first part.
+fn call_text(place: Option<String>, text: &str) -> String {
+    place.unwrap_or_else(|| text.split_once(" \u{b7} ").map_or(String::new(), |t| t.1.to_string()))
 }
 
 fn hex(s: &str) -> Option<[u8; 3]> {
@@ -219,12 +293,13 @@ pub fn read_live(now_ms: i64) -> Vec<Activity> {
         let Some(f) = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice::<LiveFile>(&b).ok()) else { continue };
         if f.expires.is_some_and(|x| x <= now_ms) { continue; }
         let rec = rec_info(&f);
+        let text = if rec.as_ref().is_some_and(|r| r.call) { call_text(f.place, &f.text) } else { f.text };
         // a png path can't be drawn as a glyph: fall back to a generic "live" dot
         let icon = if f.icon.chars().count() == 1 { f.icon } else { "\u{E7F4}".into() };
         out.push(Activity {
-            id: f.id, source: Source::App(f.app), icon, title: f.title, text: f.text, progress: f.progress.map(|x| x.clamp(0.0, 1.0)),
+            id: f.id, source: Source::App(f.app), icon, title: f.title, text, progress: f.progress.map(|x| x.clamp(0.0, 1.0)),
             accent: f.accent.as_deref().and_then(hex), actions: f.actions.into_iter().map(|a| (a.id, a.label)).collect(),
-            urgent: f.urgent, playing: false, expires_ms: f.expires, low: f.priority.as_deref() == Some("low"), media: None, rec, load: None,
+            urgent: f.urgent, playing: false, expires_ms: f.expires, low: f.priority.as_deref() == Some("low"), media: None, rec, load: None, busy: f.busy,
         });
     }
     out
@@ -236,7 +311,10 @@ pub fn send_action(app: &str, id: &str, action: &str) {
     if app == "Record" && id.starts_with("record-") && crate::recordhost::args(&["--live-action", id, action]) { return; }
     let stem = if app.starts_with("Galaxy") { app.to_string() } else { format!("Galaxy{app}") };
     if let Some(exe) = crate::config::sibling_exe(&stem) {
-        let _ = std::process::Command::new(exe).args(["--live-action", id, action]).spawn();
+        if let Ok(c) = std::process::Command::new(exe).args(["--live-action", id, action]).spawn() {
+            // "Open" brings the app's window to the front
+            unsafe { let _ = windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(c.id()); }
+        }
     }
 }
 
@@ -506,7 +584,7 @@ mod tests {
         assert_eq!(clock_text(r.elapsed_ms(3000)), "1:03");
         assert_eq!(r.next_ms(3000), 500);
         assert_eq!(r.elapsed_ms(0), 61500); // a clock set back never makes the time jump back
-        assert_eq!(r.buttons.iter().map(|b| b.muted).collect::<Vec<_>>(), [false, true, false]);
+        assert_eq!(r.buttons.iter().map(|b| b.state == BtnState::Muted).collect::<Vec<_>>(), [false, true, false]);
         assert!(r.buttons.iter().all(|b| b.icon.chars().count() == 1));
         assert!(r.pen.is_none());
         let p = RecInfo { paused: true, ..r };
@@ -519,8 +597,41 @@ mod tests {
         let r = rec(r##"{"id":"record-1","app":"Record","clock_ms":0,"clock_at":0,"pen":{"colors":["#FF453A","#FFFFFF"],"color":1},
             "actions":[{"id":"pause"},{"id":"mic_off"},{"id":"pen_off"},{"id":"cam_on"},{"id":"replay"},{"id":"stop"}]}"##).unwrap();
         assert_eq!(r.pen, Some((vec![[255, 69, 58], [255, 255, 255]], 1)));
-        assert_eq!(r.buttons.iter().filter(|b| b.on_pill()).map(|b| b.id.as_str()).collect::<Vec<_>>(), ["pause", "mic_off", "pen_off", "stop"]);
-        assert_eq!(r.buttons.iter().filter(|b| b.active()).count(), 1);
+        assert_eq!(r.buttons.iter().filter(|b| b.pill).map(|b| b.id.as_str()).collect::<Vec<_>>(), ["pause", "mic_off", "pen_off", "stop"]);
+        assert_eq!(r.buttons.iter().filter(|b| b.state == BtnState::On).count(), 1);
+    }
+
+    #[test]
+    fn the_agent_goes_first_while_it_can_be_stopped() {
+        let a = |app: &str, urgent: bool, progress: Option<f32>, acts: &[&str]| Activity { id: "chat-agent".into(), source: Source::App(app.into()), icon: "x".into(), title: "t".into(), text: "s".into(), progress,
+            accent: None, actions: acts.iter().map(|a| (a.to_string(), a.to_string())).collect(), urgent, playing: false, expires_ms: None, low: false, media: None, rec: None, load: None, busy: false };
+        let working = a("Chat", false, None, &["open", "stop"]);
+        assert!(working.stoppable() && working.rank() < a("Share", false, Some(0.5), &["cancel"]).rank());
+        let done = a("Chat", false, None, &["open"]);
+        assert!(done.agent() && !done.stoppable() && done.rank() == 3);
+        assert_eq!(a("Chat", true, None, &["open"]).rank(), 0);
+        assert!(!a("Display", false, None, &["stop"]).stoppable());
+    }
+
+    #[test]
+    fn a_call_has_its_clock_and_buttons() {
+        let r = rec(r##"{"id":"lounge-call","app":"Lounge","mode":"call","clock_ms":0,"clock_at":5000,"title":"Discord call","text":"Since 2:41 \u00b7 Muted",
+            "actions":[{"id":"unmute","label":"Unmute","icon":"\uF781"},{"id":"deafen","label":"Deafen","icon":"\uE7F6"},{"id":"hang_up","label":"Hang up","icon":"\uE778"},{"id":"open","label":"Open","icon":"\uE8A7"}]}"##).unwrap();
+        assert!(r.call && !r.live && clock_text(r.elapsed_ms(66_000)) == "1:01");
+        assert_eq!(r.buttons.iter().filter(|b| b.pill).map(|b| (b.id.as_str(), b.state)).collect::<Vec<_>>(), [("unmute", BtnState::Muted), ("deafen", BtnState::Usual), ("hang_up", BtnState::End)]);
+        assert_eq!(call_text(None, "Since 2:41 \u{b7} Muted"), "Muted");
+        assert_eq!(call_text(None, "Since 2:41"), "");
+        assert!(rec(r#"{"id":"x","app":"Lounge","clock_ms":1,"clock_at":1}"#).is_none());
+    }
+
+    #[test]
+    fn a_call_says_which_buttons_are_only_in_the_card() {
+        let r = rec(r##"{"id":"lounge-call","app":"Lounge","mode":"call","clock_ms":0,"clock_at":5000,"title":"Voice Connected","text":"Muted \u00b7 General / Friends \u00b7 since 2:41","place":"General / Friends",
+            "actions":[{"id":"unmute","icon":"\uE720","state":"muted","pill":true},{"id":"deafen","icon":"\uE7F6","state":"","pill":true},{"id":"hang_up","icon":"\uE778","state":"end","pill":true},{"id":"open","icon":"\uE8A7","state":"","pill":false}],
+            "more":[{"id":"camera_on","icon":"\uE714","state":"off","pill":false},{"id":"screen_off","icon":"\uE7F4","state":"on","pill":false}]}"##).unwrap();
+        assert_eq!(r.buttons.iter().map(|b| (b.id.as_str(), b.state, b.pill)).collect::<Vec<_>>(), [("camera_on", BtnState::Off, false), ("screen_off", BtnState::On, false),
+            ("unmute", BtnState::Muted, true), ("deafen", BtnState::Usual, true), ("hang_up", BtnState::End, true), ("open", BtnState::Usual, false)]);
+        assert_eq!(call_text(Some("General / Friends".into()), "Muted \u{b7} General / Friends"), "General / Friends");
     }
 
     #[test]

@@ -363,12 +363,22 @@ pub struct Preset {
     pub tone: Tone,
     pub detail: Detail,
     pub effects: Effects,
+    /// Warmer (+) or cooler (-) than the photo's own white balance, -1..1. Looks saved in Cosmos Gallery have it.
+    #[serde(default)] pub warmth: f32,
+}
+
+/// `temp` made warmer or cooler by `w` (-1..1): equal steps look equally strong at any Kelvin value.
+pub fn warmed(temp: f32, w: f32) -> f32 {
+    if temp < 1000.0 { return (temp + w * 50.0).clamp(-100.0, 100.0); } // JPEG and PNG: not in Kelvin
+    (1e6 / (1e6 / temp - w * 60.0).max(20.0)).clamp(2000.0, 25000.0).round()
 }
 
 impl Preset {
-    pub fn from_develop(name: &str, d: &Develop) -> Self { Preset { name: name.into(), tone: d.tone.clone(), detail: d.detail.clone(), effects: d.effects.clone() } }
-    pub fn apply(&self, d: &mut Develop) {
-        let (temp, tint) = (d.tone.temp, d.tone.tint);
+    pub fn from_develop(name: &str, d: &Develop) -> Self { Preset { name: name.into(), tone: d.tone.clone(), detail: d.detail.clone(), effects: d.effects.clone(), warmth: 0.0 } }
+    /// `as_shot`: the photo's own white balance, where a warmer or cooler look starts from.
+    pub fn apply(&self, d: &mut Develop, as_shot: f32) {
+        let temp = if self.warmth == 0.0 { d.tone.temp } else { warmed(as_shot, self.warmth) };
+        let tint = d.tone.tint;
         d.tone = self.tone.clone();
         d.tone.temp = temp;
         d.tone.tint = tint;
@@ -445,6 +455,26 @@ mod tests {
         let partial: Doc = serde_json::from_str(r#"{"develop":{"tone":{"exposure":1.0}}}"#).unwrap();
         assert_eq!(partial.develop.tone.exposure, 1.0);
         assert_eq!(partial.develop.detail.sharpen_radius, 1.0);
+    }
+
+    #[test]
+    fn warm_looks() {
+        // a look saved before looks had a warmth still loads and keeps the white balance
+        let mut json = serde_json::to_value(Preset::from_develop("Old", &Develop::default())).unwrap();
+        json.as_object_mut().unwrap().remove("warmth");
+        let mut p: Preset = serde_json::from_value(json).unwrap();
+        let mut d = Develop::default();
+        d.tone.temp = 4000.0;
+        p.apply(&mut d, 5500.0);
+        assert_eq!(d.tone.temp, 4000.0);
+        // applying a warm look twice doesn't make it warmer still
+        p.warmth = 0.5;
+        p.apply(&mut d, 5500.0);
+        let once = d.tone.temp;
+        p.apply(&mut d, 5500.0);
+        assert!(once > 5500.0 && d.tone.temp == once);
+        assert_eq!(warmed(5500.0, 0.0), 5500.0);
+        assert!(warmed(5500.0, -1.0) < 5500.0 && warmed(0.0, 1.0) == 50.0);
     }
 
     #[test]

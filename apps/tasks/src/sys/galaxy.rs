@@ -16,7 +16,8 @@ pub const APPS: &[(&str, &str, &str)] = &[
     ("GalaxyDisplay", "Display", "Cosmos Display"), ("GalaxyTasks", "Tasks", "Cosmos Tasks"), ("GalaxyDesktop", "Desktop", "Cosmos Desktop"),
     ("GalaxyTaskbar", "Taskbar", "Cosmos Taskbar"), ("GalaxyPlay", "Play", "Cosmos Play"), ("GalaxyMessenger", "Messenger", "Cosmos Messenger"),
     ("GalaxyWrite", "Write", "Cosmos Write"), ("GalaxyMusic", "Music", "Cosmos Music"), ("GalaxyLounge", "Lounge", "Cosmos Lounge"),
-    ("GalaxyNotes", "Notes", "Cosmos Notes"), ("GalaxyUpdate", "Update", "Cosmos Update"),
+    ("GalaxyNotes", "Notes", "Cosmos Notes"), ("GalaxyCamera", "Camera", "Cosmos Camera"), ("GalaxyTrade", "Trade", "Cosmos Trade"),
+    ("GalaxyUpdate", "Update", "Cosmos Update"),
 ];
 
 pub fn exe(stem: &str) -> PathBuf { if stem == "GalaxyTasks" { shell::exe_path() } else { shell::sibling(stem) } }

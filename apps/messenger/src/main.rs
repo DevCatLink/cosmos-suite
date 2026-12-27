@@ -360,7 +360,7 @@ fn main() {
     if let Err(e) = web::create_env(true) { web::post_start_error(e); }
     notify::register(); // AUMID, toast-click protocol, Start-menu shortcut (cheap, idempotent)
     galaxy_update::mark_started_ok(util::APP); // window and WebView2 are up: this version starts fine
-    if args.iter().any(|a| a.starts_with(notify::PROTOCOL) || a == notify::TEST_FLAG) { post(Ev::Args(args)); }
+    if args.iter().any(|a| a.starts_with(notify::PROTOCOL) || a == notify::TEST_FLAG || a == notify::TEST_CALL_FLAG) { post(Ev::Args(args)); }
 
     let mut msg = MSG::default();
     unsafe {

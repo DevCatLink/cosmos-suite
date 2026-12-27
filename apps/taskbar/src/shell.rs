@@ -118,6 +118,31 @@ fn foreground(h: HWND) -> bool {
 /// Is `h` the foreground window and not minimized (a click on its button minimizes it)?
 pub fn is_front(h: HWND) -> bool { unsafe { GetForegroundWindow() == h && !IsIconic(h).as_bool() } }
 
+/// What HSHELL_GETMINRECT points to: the window, then the place wanted, as four 16-bit numbers
+/// (not the RECT that the headers name; read as one, Windows sees an empty place and only fades).
+#[repr(C)]
+struct MinRectInfo { hwnd: isize, rect: [i16; 4] }
+
+pub struct MinRect(*mut MinRectInfo);
+
+impl MinRect {
+    /// None if there is no writable memory behind it (any program can send us the message).
+    pub fn at(l: LPARAM) -> Option<MinRect> {
+        use windows::Win32::System::Memory::{MEM_COMMIT, MEMORY_BASIC_INFORMATION, PAGE_READWRITE, VirtualQuery};
+        let size = std::mem::size_of::<MinRectInfo>();
+        if l.0 == 0 { return None; }
+        let mut m = MEMORY_BASIC_INFORMATION::default();
+        let n = unsafe { VirtualQuery(Some(l.0 as _), &mut m, std::mem::size_of_val(&m)) };
+        let end = (m.BaseAddress as usize).saturating_add(m.RegionSize);
+        (n != 0 && m.State == MEM_COMMIT && m.Protect == PAGE_READWRITE && (l.0 as usize).checked_add(size).is_some_and(|e| e <= end)).then_some(MinRect(l.0 as _))
+    }
+    pub fn window(&self) -> isize { unsafe { (&raw const (*self.0).hwnd).read_unaligned() } }
+    pub fn answer(&self, r: crate::RECT) {
+        let s = |v: i32| v.clamp(i16::MIN as i32, i16::MAX as i32) as i16;
+        unsafe { (&raw mut (*self.0).rect).write_unaligned([s(r.left), s(r.top), s(r.right), s(r.bottom)]); }
+    }
+}
+
 /// Window class name (for logs and window classification).
 pub fn class_of(h: HWND) -> String {
     let mut buf = [0u16; 128];
@@ -287,4 +312,21 @@ pub fn any_window_class_prefix(prefix: &str) -> bool {
     let mut c = Ctx { prefix, found: false };
     unsafe { let _ = EnumWindows(Some(each), LPARAM(&mut c as *mut Ctx as isize)); }
     c.found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn min_rect_answers_in_four_short_numbers() {
+        let mut m = [0x1234isize, -1, 77];
+        let info = MinRect::at(LPARAM(m.as_mut_ptr() as isize)).unwrap();
+        assert_eq!(info.window(), 0x1234);
+        info.answer(crate::RECT { left: -1920, top: 1040, right: 40000, bottom: 1080 });
+        assert_eq!(m, [0x1234, i64::from_le_bytes([0x80, 0xF8, 0x10, 0x04, 0xFF, 0x7F, 0x38, 0x04]) as isize, 77]);
+        // nothing there, or memory that can't be written
+        assert!(MinRect::at(LPARAM(0)).is_none() && MinRect::at(LPARAM(8)).is_none());
+        assert!(MinRect::at(LPARAM(min_rect_answers_in_four_short_numbers as *const () as isize)).is_none());
+    }
 }

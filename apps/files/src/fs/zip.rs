@@ -371,6 +371,7 @@ pub fn extract(zip: &Path, dest: &Path, prog: &Arc<Progress>) -> std::io::Result
     if cd.iter().any(|e| e.encrypted) { return Err(io_err(PASSWORD)); }
     prog.total.store(cd.iter().fold(0u64, |n, e| n.saturating_add(e.usize)).max(1), Ordering::Relaxed);
     std::fs::create_dir_all(dest)?;
+    let zone = super::rar::zone_of(zip);
     let mut files = 0;
     let mut names: HashMap<String, &Vec<u8>> = HashMap::new();
     for e in &cd {
@@ -383,7 +384,8 @@ pub fn extract(zip: &Path, dest: &Path, prog: &Arc<Progress>) -> std::io::Result
             Entry::Vacant(v) => { v.insert(&e.name); }
             Entry::Occupied(o) => if *o.get() != &e.name { out = super::unique_name(out.parent().unwrap_or(dest), &rel.file_name().unwrap_or_default().to_string_lossy()); }
         }
-        unpack(&mut f, e, &rel, &out, prog)?;
+        let done = unpack(&mut f, e, &rel, &out, prog)?;
+        super::rar::finish(&done, &out, e.mtime, zone);
         files += 1;
     }
     Ok(files)
@@ -477,6 +479,10 @@ mod tests {
         assert_eq!(extract(&d.join("a.zip"), &d.join("out"), &prog).unwrap(), 2);
         assert_eq!(std::fs::read(d.join("out/a/b/text.txt")).unwrap(), std::fs::read(d.join("a/b/text.txt")).unwrap());
         assert_eq!(std::fs::read(d.join("out/a/pic.jpg")).unwrap(), [7u8; 3000]);
+        // dates come along (a ZIP counts in steps of two seconds)
+        let when = |p: &str| std::fs::metadata(d.join(p)).unwrap().modified().unwrap();
+        let (a, b) = (when("a/pic.jpg"), when("out/a/pic.jpg"));
+        assert!(a.duration_since(b).or_else(|_| b.duration_since(a)).unwrap().as_secs() <= 2);
         // never over a file that is already there
         assert!(create(&[d.join("a")], &d.join("a/pic.jpg"), &prog).is_err());
         assert_eq!(std::fs::read(d.join("a/pic.jpg")).unwrap(), [7u8; 3000]);

@@ -6,6 +6,11 @@ pub mod decoder;
 #[allow(dead_code)] // Motion needs only a part of it
 mod mp4;
 pub mod probe;
+#[path = "../../../common/media/mp3.rs"]
+mod mp3;
+#[path = "../../../common/media/sound.rs"]
+#[allow(dead_code)] // no waveforms here
+pub mod sound;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -16,7 +21,10 @@ use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind { Image, Video }
+pub enum Kind { Image, Video, Sound }
+
+/// Files with only sound that Windows can decode.
+pub const SOUND_EXT: &[&str] = &["mp3", "wav", "m4a", "aac", "flac", "wma", "ogg", "opus"];
 
 pub struct GpuImage { pub _tex: ID3D11Texture2D, pub srv: ID3D11ShaderResourceView }
 
@@ -39,16 +47,23 @@ pub struct Footage {
     /// Video only: the file gives a wrong frame rate, `fps` is the real one.
     pub wrong_rate: bool,
     pub image: Option<GpuImage>,
+    /// Its sound, once it is decoded.
+    pub sound: Option<Arc<sound::AudioData>>,
+    pub sound_pending: bool,
+    pub sound_error: Option<String>,
     pub thumb: Option<egui::TextureHandle>,
 }
 
-/// Everything the picker offers can be imported (Windows may still lack the codec for a format).
+/// Everything the picker offers, icons and sound files can be imported (Windows may still lack the codec for a format).
 pub fn kind_of(path: &Path) -> Option<Kind> {
     use galaxy_picker::index;
     match index::kind_of(path) {
         Some(index::Kind::Video) => Some(Kind::Video),
         Some(index::Kind::Image | index::Kind::Raw) => Some(Kind::Image),
-        None => path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ico")).then_some(Kind::Image),
+        None => {
+            let e = path.extension()?.to_str()?.to_ascii_lowercase();
+            if SOUND_EXT.contains(&e.as_str()) { Some(Kind::Sound) } else { (e == "ico").then_some(Kind::Image) }
+        }
     }
 }
 
@@ -57,7 +72,31 @@ struct Job { gen_: u64, id: u64, path: PathBuf, kind: Kind }
 enum Event {
     Image { id: u64, px: Vec<u8>, w: u32, h: u32, thumb: (Vec<u8>, u32, u32) },
     Video { id: u64, probe: probe::Probe, thumb: Option<(Vec<u8>, u32, u32)> },
+    Sound { id: u64, data: Result<sound::AudioData, String> },
     Failed { id: u64, msg: String },
+}
+
+fn sound_dir() -> PathBuf { crate::app::data_dir().join("sound") }
+
+/// Decoded sound takes about 700 MB an hour: what no project used for a month goes, and the oldest beyond 6 GB.
+fn tidy_sound() {
+    let mut v: Vec<(std::time::SystemTime, u64, PathBuf)> = std::fs::read_dir(sound_dir()).into_iter().flatten().flatten().filter_map(|e| { let m = e.metadata().ok()?; Some((m.modified().ok()?, m.len(), e.path())) }).collect();
+    v.sort_by_key(|f| std::cmp::Reverse(f.0));
+    let mut sum = 0;
+    for (t, len, p) in v {
+        sum += len;
+        if sum > 6 << 30 || t.elapsed().is_ok_and(|d| d.as_secs() > 30 * 86_400) { let _ = std::fs::remove_file(p); } // (one in use stays)
+    }
+}
+
+fn load_sound(path: &Path, wanted: impl Fn() -> bool) -> Result<sound::AudioData, String> {
+    let cache = sound_dir().join(format!("{}.pcm", sound::cache_key(path)));
+    if cache.is_file() {
+        let _ = std::fs::File::options().write(true).open(&cache).and_then(|f| f.set_modified(std::time::SystemTime::now())); // used today
+    } else {
+        sound::decode_audio(path, &cache, wanted).map_err(|e| e.message().to_string())?;
+    }
+    sound::AudioData::open(&cache).map_err(|e| e.to_string())
 }
 
 pub struct Media {
@@ -79,6 +118,22 @@ impl Media {
         let (done, rx) = sync_channel::<(u64, Event)>(2);
         let gen_ = Arc::new(AtomicU64::new(0));
         let current = gen_.clone();
+        // sound has a thread of its own: decoding a long film mustn't hold up the next picture
+        let (sounds, waiting) = channel::<(u64, u64, PathBuf)>();
+        let (sdone, current2, repaint2) = (done.clone(), gen_.clone(), repaint.clone());
+        let _ = std::thread::Builder::new().name("sound files".into()).spawn(move || {
+            crate::power::background_thread();
+            unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
+            tidy_sound();
+            for (g, id, path) in waiting {
+                let wanted = || g == current2.load(Ordering::Relaxed);
+                if !wanted() { continue; }
+                let data = load_sound(&path, wanted).map_err(|e| { log(&format!("sound of {}: {e}", path.display())); e });
+                repaint2.request_repaint();
+                if sdone.send((g, Event::Sound { id, data })).is_err() { break; }
+                repaint2.request_repaint();
+            }
+        });
         let _ = std::thread::Builder::new().name("footage".into()).spawn(move || {
             crate::power::background_thread();
             unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
@@ -93,9 +148,19 @@ impl Media {
                         }
                         Err(e) => Event::Failed { id: j.id, msg: e.message().to_string() },
                     },
+                    Kind::Sound => match probe::probe(&j.path) {
+                        // a cover picture in the file can count as a video stream: it isn't wanted here
+                        Ok(p) if p.has_audio => {
+                            let _ = sounds.send((j.gen_, j.id, j.path.clone()));
+                            Event::Video { id: j.id, probe: probe::Probe { duration: p.duration, has_audio: true, fps: 30.0, ..Default::default() }, thumb: None }
+                        }
+                        Ok(_) => Event::Failed { id: j.id, msg: "there is no sound in it".into() },
+                        Err(e) => Event::Failed { id: j.id, msg: e.message().to_string() },
+                    },
                     Kind::Video => match probe::probe(&j.path) {
                         Ok(p) if p.has_video && p.w > 0 && p.h > 0 => {
                             let thumb = probe::thumbnail(&j.path, &p, 192);
+                            if p.has_audio { let _ = sounds.send((j.gen_, j.id, j.path.clone())); }
                             Event::Video { id: j.id, probe: p, thumb }
                         }
                         Ok(_) => Event::Failed { id: j.id, msg: "no video stream".into() },
@@ -115,7 +180,17 @@ impl Media {
     pub fn import(&mut self, id: u64, path: PathBuf) -> bool {
         let Some(kind) = kind_of(&path) else { return false };
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        self.items.push(Footage { id, path: path.clone(), name, kind, ready: false, error: None, w: 0, h: 0, fps: 30.0, duration: 0.0, rotation: 0, shift: 0.0, wrong_rate: false, image: None, thumb: None });
+        self.items.push(Footage { id, path: path.clone(), name, kind, ready: false, error: None, w: 0, h: 0, fps: 30.0, duration: 0.0, rotation: 0, shift: 0.0, wrong_rate: false, image: None, sound: None, sound_pending: false, sound_error: None, thumb: None });
+        let _ = self.tx.send(Job { gen_: self.gen_.load(Ordering::Relaxed), id, path, kind });
+        true
+    }
+
+    /// A file that couldn't be opened is somewhere else now: read it from there.
+    pub fn found_at(&mut self, id: u64, path: PathBuf) -> bool {
+        let Some(kind) = kind_of(&path) else { return false };
+        let Some(f) = self.items.iter_mut().find(|f| f.id == id && f.error.is_some()) else { return false };
+        f.name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        (f.path, f.kind, f.error) = (path.clone(), kind, None);
         let _ = self.tx.send(Job { gen_: self.gen_.load(Ordering::Relaxed), id, path, kind });
         true
     }
@@ -128,7 +203,9 @@ impl Media {
     }
 
     pub fn get(&self, id: u64) -> Option<&Footage> { self.items.iter().find(|f| f.id == id) }
-    pub fn busy(&self) -> bool { self.items.iter().any(|f| !f.ready && f.error.is_none()) }
+    pub fn busy(&self) -> bool { self.items.iter().any(|f| !f.ready && f.error.is_none() || f.sound_pending) }
+    /// Changes when a sound was read or switched projects: what is heard has to be put together again.
+    pub fn sounds(&self) -> usize { self.items.iter().filter(|f| f.sound.is_some()).count() }
     pub fn clear(&mut self) { self.items.clear(); self.gen_.fetch_add(1, Ordering::Relaxed); }
 
     /// Apply finished imports (uploads stills to the GPU). Returns the ids that became ready.
@@ -159,8 +236,14 @@ impl Media {
                     f.shift = probe.shift;
                     f.wrong_rate = probe.wrong_rate;
                     f.thumb = thumb.map(|t| tex(egui, &f.name, t));
+                    f.sound_pending = probe.has_audio && f.sound.is_none() && f.sound_error.is_none();
                     f.ready = true;
                     ready.push(id);
+                }
+                Event::Sound { id, data } => {
+                    let Some(f) = self.items.iter_mut().find(|f| f.id == id) else { continue };
+                    f.sound_pending = false;
+                    match data { Ok(d) => f.sound = Some(Arc::new(d)), Err(e) => f.sound_error = Some(e) }
                 }
                 Event::Failed { id, msg } => {
                     if let Some(f) = self.items.iter_mut().find(|f| f.id == id) { f.error = Some(msg); }
@@ -215,5 +298,17 @@ pub fn log(msg: &str) {
     let p = crate::app::data_dir().join("motion.log");
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
         let _ = writeln!(f, "{msg}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_can_be_imported() {
+        for (f, k) in [("a.MP3", Some(Kind::Sound)), ("a.wav", Some(Kind::Sound)), ("a.mp4", Some(Kind::Video)), ("a.ico", Some(Kind::Image)), ("a.srw", Some(Kind::Image)), ("a.txt", None), ("a", None)] {
+            assert_eq!(kind_of(Path::new(f)), k, "{f}");
+        }
     }
 }

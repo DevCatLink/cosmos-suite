@@ -529,7 +529,7 @@ fn dialogs(ctx: &egui::Context, app: &mut App) {
     let (title, text, button) = match c {
         Confirm::DeleteForever(v) => ("Delete forever?".to_string(), format!("{} message{} will be removed from the server. This can't be undone.", v.len(), if v.len() == 1 { "" } else { "s" }), "Delete forever"),
         Confirm::RemoveAccount(id) => ("Remove account?".to_string(), format!("{} will be removed from Cosmos Mail with its downloaded mail and saved sign-in. Nothing is deleted on the server.", app.account(id).map(|a| a.label()).unwrap_or_default()), "Remove"),
-        Confirm::EmptyFolder(id) => ("Empty folder?".to_string(), format!("Every message in {} will be deleted forever.", app.folder(*id).map(crate::app::folder_label).unwrap_or_default()), "Empty"),
+        Confirm::EmptyFolder(name, v) => ("Empty folder?".to_string(), format!("{} message{} in {name} will be deleted forever. Older ones that aren't loaded here yet stay on the server.", v.len(), if v.len() == 1 { "" } else { "s" }), "Empty"),
     };
     let mut result = None;
     let m = egui::Modal::new(egui::Id::unique("confirm")).frame(modal_frame()).show(ctx, |ui| {
@@ -551,10 +551,7 @@ fn dialogs(ctx: &egui::Context, app: &mut App) {
         Some(true) => match app.confirm.take() {
             Some(Confirm::DeleteForever(v)) => app.delete_forever(v),
             Some(Confirm::RemoveAccount(id)) => settings::remove_account(app, &id),
-            Some(Confirm::EmptyFolder(id)) => {
-                let msgs: Vec<_> = app.db.list(crate::mail::store::Scope::Folder(id), false, false, 100_000);
-                app.delete_forever(msgs);
-            }
+            Some(Confirm::EmptyFolder(_, v)) => app.delete_forever(v),
             None => {}
         },
         Some(false) => app.confirm = None,

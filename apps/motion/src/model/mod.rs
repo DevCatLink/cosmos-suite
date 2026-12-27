@@ -211,6 +211,9 @@ pub struct Layer {
     pub kind: LayerKind,
     #[serde(default = "yes")] pub visible: bool,
     #[serde(default)] pub solo: bool,
+    /// Sound of videos and nested compositions: on or off, and how loud (in %).
+    #[serde(default = "yes")] pub audio: bool,
+    #[serde(default = "full")] pub volume: Prop,
     #[serde(default)] pub locked: bool,
     /// Layer time 0 in composition time (keyframes and footage are relative to it).
     pub start: f64,
@@ -227,6 +230,7 @@ pub struct Layer {
     #[serde(default)] pub motion_blur: bool,
 }
 fn yes() -> bool { true }
+fn full() -> Prop { Prop::f(100.0) }
 
 /// Address of one animatable property inside a layer.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Debug)]
@@ -249,7 +253,7 @@ impl Layer {
             _ => Prop::xy(0.0, 0.0),
         };
         Layer {
-            id, name, kind, visible: true, solo: false, locked: false, start: 0.0, in_pt: 0.0, out_pt: comp.duration,
+            id, name, kind, visible: true, solo: false, audio: true, volume: full(), locked: false, start: 0.0, in_pt: 0.0, out_pt: comp.duration,
             parent: None, blend: Blend::Normal, matte: Matte::None,
             tf: Transform { anchor, pos: Prop::xy(cx, cy), scale: Prop::xy(100.0, 100.0), rot: Prop::f(0.0), opacity: Prop::f(100.0) },
             masks: Vec::new(), fx: Vec::new(), label: (id % 8) as u8, transition: None, motion_blur: false,
@@ -276,6 +280,7 @@ impl Layer {
             PropRef::Rotation => &self.tf.rot,
             PropRef::Opacity => &self.tf.opacity,
             PropRef::Content(i) => match &self.kind {
+                LayerKind::Footage { .. } | LayerKind::Precomp { .. } if i == 0 => &self.volume,
                 LayerKind::Solid { color, .. } if i == 0 => color,
                 LayerKind::Shape(s) => match i { 0 => &s.size, 1 => &s.round, 2 => &s.points, 3 => &s.inner, 4 => &s.fill, 5 => &s.stroke, 6 => &s.stroke_w, 7 => &s.trim_start, 8 => &s.trim_end, _ => return None },
                 LayerKind::Text(t) => match i { 0 => &t.size, 1 => &t.color, 2 => &t.tracking, 3 => &t.leading, _ => return None },
@@ -302,6 +307,7 @@ impl Layer {
             PropRef::Rotation => &mut self.tf.rot,
             PropRef::Opacity => &mut self.tf.opacity,
             PropRef::Content(i) => match &mut self.kind {
+                LayerKind::Footage { .. } | LayerKind::Precomp { .. } if i == 0 => &mut self.volume,
                 LayerKind::Solid { color, .. } if i == 0 => color,
                 LayerKind::Shape(s) => match i { 0 => &mut s.size, 1 => &mut s.round, 2 => &mut s.points, 3 => &mut s.inner, 4 => &mut s.fill, 5 => &mut s.stroke, 6 => &mut s.stroke_w, 7 => &mut s.trim_start, 8 => &mut s.trim_end, _ => return None },
                 LayerKind::Text(t) => match i { 0 => &mut t.size, 1 => &mut t.color, 2 => &mut t.tracking, 3 => &mut t.leading, _ => return None },
@@ -328,6 +334,7 @@ impl Layer {
             PropRef::Rotation => m("Rotation", PKind::Angle),
             PropRef::Opacity => m("Opacity", PKind::Percent),
             PropRef::Content(i) => match (&self.kind, i) {
+                (LayerKind::Footage { .. } | LayerKind::Precomp { .. }, _) => m("Volume", PKind::Num { min: 0.0, max: 200.0, unit: "%" }),
                 (LayerKind::Solid { .. }, _) => m("Color", PKind::Color),
                 (LayerKind::Shape(_), 0) => m("Size", PKind::Pair { unit: "px" }),
                 (LayerKind::Shape(_), 1) => m("Roundness", PX),
@@ -361,7 +368,7 @@ impl Layer {
     /// Kind-specific properties ("Contents" / "Text" group).
     pub fn content_props(&self) -> Vec<PropRef> {
         let ids: &[u8] = match &self.kind {
-            LayerKind::Solid { .. } => &[0],
+            LayerKind::Solid { .. } | LayerKind::Footage { .. } | LayerKind::Precomp { .. } => &[0],
             LayerKind::Shape(s) => match s.kind {
                 ShapeKind::Rect => &[0, 1, 4, 5, 6, 7, 8],
                 ShapeKind::Ellipse => &[0, 4, 5, 6, 7, 8],
@@ -470,7 +477,8 @@ impl Comp {
         let mut way = way.into_iter().fold(0.0, f32::max);
         // a shape or text can also change by itself
         let lt = t - l.start;
-        let changes = l.content_props().into_iter().chain(l.anim_props()).filter_map(|r| l.prop(r)).any(|p| p.animated() && p.at(lt + a - t) != p.at(lt + b - t));
+        let looks = !matches!(l.kind, LayerKind::Footage { .. } | LayerKind::Precomp { .. }); // the volume of those doesn't show
+        let changes = looks && l.content_props().into_iter().chain(l.anim_props()).filter_map(|r| l.prop(r)).any(|p| p.animated() && p.at(lt + a - t) != p.at(lt + b - t));
         if changes { way = way.max(step * max as f32 * 0.5); }
         if way < 0.25 { return None; }
         let n = ((way / step).ceil() as usize).clamp(2, max.max(2));

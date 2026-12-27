@@ -87,7 +87,7 @@ fn check_signature(bytes: &[u8], sig: &str, public: &[u8; 32], o: &Options) -> R
     Err(Error::Failed("Nothing was published: the updates on the server are signed with another key than the one on this PC, so your PCs would refuse this one. Publish from the PC that has the right key, or bring its key here first.".into()))
 }
 
-/// The only subfolders that ship: (app, folder, files; `*.txt` = every text file in it).
+/// The only subfolders that ship: (app, folder, files; `*.txt` = every text file in it, `*.dll` = every library).
 const SUBFOLDERS: &[(&str, &str, &[&str])] = &[
     // German dictionary and rules, and the licences of the dictionaries and libraries
     ("Write", "german", &["de.aff", "de.dic", "de_rules.bin", "de_tokenizer.bin"]),
@@ -97,6 +97,8 @@ const SUBFOLDERS: &[(&str, &str, &[&str])] = &[
     ("Display", "licences", &["*.txt"]),
     // the package identity the taskbar needs for some Windows features
     ("Taskbar", "identity", &["install-identity.ps1", "AppxManifest.xml"]),
+    // Microsoft's C# compiler, for the programs the local AI writes
+    ("Chat", "csharp", &["*.dll", "csc.exe", "csc.exe.config", "Support.cs", "app.manifest", "ThirdPartyNotices.rtf"]),
     ("Taskbar", "identity/Assets", &["Square44x44Logo.png", "Square150x150Logo.png", "StoreLogo.png"]),
 ];
 
@@ -109,11 +111,11 @@ pub fn is_release_file(rel: &str, app: &str) -> bool {
     if n.starts_with('.') || n.contains("backup") || n.contains(".old") || n.contains(".new.") { return false; }
     if let Some((dir, name)) = n.rsplit_once('/') {
         return SUBFOLDERS.iter().any(|(a, d, files)| *a == app && d.eq_ignore_ascii_case(dir)
-            && files.iter().any(|f| f.eq_ignore_ascii_case(name) || (*f == "*.txt" && name.ends_with(".txt"))));
+            && files.iter().any(|f| f.eq_ignore_ascii_case(name) || f.strip_prefix('*').is_some_and(|end| name.ends_with(end))));
     }
     let exe = format!("galaxy{}", app.to_lowercase());
     if [".exe", ".com", ".apk"].iter().any(|e| n == format!("{exe}{e}")) || n.ends_with(".dll") { return true; }
-    if crate::suite::helpers(app).iter().chain(crate::suite::guards(app)).any(|h| h.eq_ignore_ascii_case(&n)) { return true; }
+    if crate::suite::helpers(app).iter().chain(crate::suite::guards(app)).chain(crate::suite::extras(app)).any(|h| h.eq_ignore_ascii_case(&n)) { return true; }
     if n == format!("{exe}-source.tar.gz") || n == format!("{exe}-source.zip") { return true; }
     matches!(n.as_str(), "how to use.md" | "hosting.md" | "source.txt")
         || (n.ends_with(".txt") && (n.contains("license") || n.starts_with("third-party") || n.starts_with("notice")))
@@ -177,7 +179,7 @@ fn collect(o: &Options, log: &mut dyn FnMut(&str)) -> Result<Vec<(PathBuf, Strin
         return Err(Error::Failed(format!("Nothing was published: {g} isn't in {}. It belongs to every {} from 0.3.28 on.", source.display(), crate::suite::display_name(&o.app))));
     }
     // a build for the other processor can't even start, so the app couldn't take the update back
-    for (path, n) in out.iter().filter(|(_, n)| !android && (n.eq_ignore_ascii_case(&exe) || n.eq_ignore_ascii_case("libunwind.dll") || crate::suite::helpers(&o.app).iter().chain(crate::suite::guards(&o.app)).any(|h| h.eq_ignore_ascii_case(n)))) {
+    for (path, n) in out.iter().filter(|(_, n)| !android && (n.eq_ignore_ascii_case(&exe) || n.eq_ignore_ascii_case("libunwind.dll") || crate::suite::helpers(&o.app).iter().chain(crate::suite::guards(&o.app)).chain(crate::suite::extras(&o.app)).any(|h| h.eq_ignore_ascii_case(n)))) {
         if let Some(built) = platform_of(path)? && built != o.platform {
             return Err(Error::Failed(format!("Nothing was published: {n} is built for {built}, not for {}.", o.platform)));
         }

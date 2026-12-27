@@ -27,6 +27,8 @@ pub struct Row {
     pub icon: Icon, pub title: String, pub subtitle: String, pub action: bool, pub target: Target,
     /// From the search history (right-click: Remove from recent).
     pub recent: bool,
+    /// The heading it stands under; drawn above the first row of each.
+    pub group: &'static str,
 }
 
 /// An app in the "Top apps" grid.
@@ -36,6 +38,8 @@ pub struct Tile { pub icon: Icon, pub name: String, pub id: String }
 pub struct View<'a> {
     pub rows: &'a [Row],
     pub busy: bool,
+    /// Said below the rows.
+    pub note: Option<&'static str>,
     /// Typed in the bar's search box: no field of our own.
     pub pill: bool,
     /// Nothing typed: `rows` are the recents, followed by the top apps and quick actions.
@@ -45,7 +49,7 @@ pub struct View<'a> {
     pub quick: &'a [(&'static str, &'static str, &'static str)],
 }
 
-pub enum Act { Run(Target), Context(String, String), RecentMenu(usize), ClearRecent, Close }
+pub enum Act { Run(Target), Context(String, String), RecentMenu(usize), FileMenu(usize), ClearRecent, Close }
 
 /// What the panel did this frame.
 pub struct Out {
@@ -150,6 +154,7 @@ pub fn draw(ui: &mut egui::Ui, query: &mut String, focus: &mut bool, sel: &mut u
             ui.add_space(16.0);
         }
         for (i, row) in v.rows.iter().enumerate() {
+            if !row.group.is_empty() && (i == 0 || v.rows[i - 1].group != row.group) { header(ui, row.group); }
             let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), ROW), Sense::click());
             if resp.hovered() { *sel = i; }
             if *sel == i { ui.painter().rect_filled(r, 12.0, p.item); }
@@ -167,7 +172,13 @@ pub fn draw(ui: &mut egui::Ui, query: &mut String, focus: &mut bool, sel: &mut u
             if resp.secondary_clicked() {
                 if row.recent { out.push(Act::RecentMenu(i)); }
                 else if let Target::App(id) = &row.target { out.push(Act::Context(id.clone(), row.title.clone())); }
+                else if !row.group.is_empty() { out.push(Act::FileMenu(i)); }
             }
+        }
+        if let Some(n) = v.note {
+            ui.add_space(8.0);
+            ui.horizontal(|ui| { ui.add_space(12.0); ui.label(RichText::new(n).size(13.0).color(p.muted)); });
+            ui.add_space(8.0);
         }
         if v.home && !v.rows.is_empty() {
             ui.horizontal(|ui| {

@@ -43,14 +43,17 @@ pub enum Ev {
     /// `at`: when the request left; answers older than the last command are dropped.
     State { at: Instant, state: Option<Playback> },
     Devices(Vec<Device>),
-    Queue(Vec<Track>),
+    /// `after`: the song Spotify took for the playing one; a moment after a change it is still the old one.
+    Queue { after: Option<String>, songs: Vec<Track> },
+    /// The user added a song to the queue.
+    Queued(Track),
     Saved(Vec<(String, bool)>),
-    /// A command failed. `play`: it was the start of a song.
-    Failed { text: String, play: bool },
+    /// A command failed. `play`: it was the start of a song. `later`: it may well work in a moment.
+    Failed { text: String, play: bool, later: bool },
     /// What plays on other devices couldn't be read.
     StateUnknown,
-    /// The device on this PC isn't known to Spotify yet, or the device is gone.
-    NoDevice,
+    /// The device on this PC isn't known to Spotify yet, or the device is gone. `play`: it was the start of a song.
+    NoDevice { play: bool },
     Token(String),
     PlaylistChanged(String),
     Toast(String),
@@ -63,9 +66,19 @@ struct Shared {
     refresh: Mutex<()>,
     /// Spotify asked us to wait ("429"): no requests until then.
     quiet: Mutex<Option<Instant>>,
+    /// The last request to Spotify. Windows closes connections that aren't used for a while.
+    used: Mutex<Instant>,
     out: Sender<Ev>,
     wake: Arc<dyn Fn() + Send + Sync>,
 }
+
+/// Seconds that a token for the player on this PC has to last (Spotify's last an hour).
+const PLAYER_TOKEN: i64 = 50 * 60;
+/// Spotify's "wait" up to so many seconds is waited for, longer ones are reported.
+const SHORT_BREAK: u64 = 3;
+
+/// After so long without a request a new connection may be needed. On Wi-Fi that takes 0.1 to 5 seconds.
+const COLD: Duration = Duration::from_secs(45);
 
 type Job = Box<dyn FnOnce(&Client) + Send>;
 
@@ -78,6 +91,8 @@ pub struct Api { client: Client, load: Sender<Job>, command: Sender<Job>, pub rx
 pub enum Error { SignedOut, Wait(u64), Status(u32, String), Net(String) }
 
 impl Error {
+    /// Not our fault and not for good: worth another try.
+    fn passes(&self) -> bool { matches!(self, Error::Net(_) | Error::Wait(_)) || matches!(self, Error::Status(s, _) if *s >= 500) }
     pub fn text(&self) -> String {
         match self {
             Error::SignedOut => "You're signed out.".into(),
@@ -99,11 +114,14 @@ impl Client {
     fn set_tokens(&self, t: Option<Tokens>) { *self.0.tokens.lock().unwrap() = t; }
 
     /// An access token that is still valid. `after`: the one that was just refused.
-    fn access(&self, after: Option<&str>) -> Result<String, Error> {
+    fn access(&self, after: Option<&str>) -> Result<String, Error> { self.access_for(0, after) }
+
+    /// An access token that is good for at least `secs` seconds.
+    fn access_for(&self, secs: i64, after: Option<&str>) -> Result<String, Error> {
         let good = || -> Result<Option<String>, Error> {
             let g = self.0.tokens.lock().unwrap();
             let t = g.as_ref().ok_or(Error::SignedOut)?;
-            Ok((!t.expired() && after != Some(t.access.as_str())).then(|| t.access.clone()))
+            Ok((t.lasts(secs) && after != Some(t.access.as_str())).then(|| t.access.clone()))
         };
         if let Some(a) = good()? { return Ok(a); }
         let _one = self.0.refresh.lock().unwrap();
@@ -127,17 +145,29 @@ impl Client {
         }
     }
 
+    fn hand_over(&self, t: String) {
+        let left = self.0.tokens.lock().unwrap().as_ref().map_or(0, |t| t.minutes_left());
+        crate::log::write(&format!("player: got a key for {left} min"));
+        self.send(Ev::Token(t));
+    }
+
     fn call(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, Error> {
         if let Some(t) = *self.0.quiet.lock().unwrap() && t > Instant::now() { return Err(Error::Wait((t - Instant::now()).as_secs() + 1)); }
         let bytes = body.map(|b| b.to_string().into_bytes()).unwrap_or_default();
         let what = path.split('?').next().unwrap_or("");
-        let mut refused = None;
+        let (mut refused, mut waited) = (None, false);
         loop {
             let access = self.access(refused.as_deref())?;
             let mut h = format!("Authorization: Bearer {access}\r\n");
             if !bytes.is_empty() { h += "Content-Type: application/json\r\n"; }
+            *self.0.used.lock().unwrap() = Instant::now();
             let r = http::request("api.spotify.com", method, &format!("/v1{path}"), &h, &bytes, 16 << 20).map_err(Error::Net)?;
             match r.status {
+                // a short break: wait for it here, so that a command isn't lost
+                429 if !waited && r.retry_after.is_some_and(|s| s <= SHORT_BREAK) => {
+                    waited = true;
+                    std::thread::sleep(Duration::from_secs(r.retry_after.unwrap_or(1).max(1)));
+                }
                 401 if refused.is_none() => refused = Some(access),
                 429 => {
                     let s = r.retry_after.unwrap_or(30).max(1);
@@ -183,7 +213,7 @@ fn worker(name: &str, rx: Arc<Mutex<Receiver<Job>>>, c: Client) {
 impl Api {
     pub fn new(wake: Arc<dyn Fn() + Send + Sync>) -> Api {
         let (out, rx) = channel();
-        let client = Client(Arc::new(Shared { tokens: Mutex::new(auth::load()), refresh: Mutex::new(()), quiet: Mutex::new(None), out, wake }));
+        let client = Client(Arc::new(Shared { tokens: Mutex::new(auth::load()), refresh: Mutex::new(()), quiet: Mutex::new(None), used: Mutex::new(Instant::now() - COLD), out, wake }));
         let (load, lrx) = channel::<Job>();
         let lrx = Arc::new(Mutex::new(lrx));
         for _ in 0..4 { worker("api load", lrx.clone(), client.clone()); }
@@ -217,6 +247,21 @@ impl Api {
         if !self.running.lock().unwrap().insert(key.clone()) { return; }
         let running = self.running.clone();
         let _ = self.load.send(Box::new(move |c| { f(c); running.lock().unwrap().remove(&key); }));
+    }
+
+    /// Somebody is at the window and may tap a song next: have a connection and a key ready, so that the
+    /// tap doesn't wait for them. The request carries no sign-in, Spotify only answers "401".
+    pub fn warm(&self) {
+        if !self.signed_in() { return; }
+        {
+            let mut used = self.client.0.used.lock().unwrap();
+            if used.elapsed() < COLD { return; }
+            *used = Instant::now();
+        }
+        self.once("warm".into(), |c| {
+            let _ = http::request("api.spotify.com", "GET", "/v1/me", "", &[], 1 << 16);
+            let _ = c.access_for(120, None);
+        });
     }
 
     /// Everything the home page and the side bar show.
@@ -317,8 +362,24 @@ impl Api {
         self.once(format!("saved {uri}"), move |c| if let Ok(v) = c.get(&format!("/me/library/contains?uris={}", http::encode(&uri)))
             && let Some(b) = v[0].as_bool() { c.send(Ev::Saved(vec![(uri, b)])); });
     }
-    /// For the player on this PC, which asks for a token whenever it needs one.
-    pub fn token(&self) { self.once("token".into(), |c| if let Ok(t) = c.access(None) { c.send(Ev::Token(t)); }); }
+    /// For the player on this PC. It asks when it connects and shortly before its token runs out, and it stops
+    /// playing when it gets one that doesn't last: so it always gets a new one. `refused`: what it couldn't use.
+    pub fn token(&self, refused: Option<String>) {
+        let _ = self.load.send(Box::new(move |c| {
+            for wait in [1, 2, 4, 8, 15, 0] {
+                match c.access_for(PLAYER_TOKEN, refused.as_deref()) {
+                    Ok(t) => return c.hand_over(t),
+                    Err(Error::SignedOut) => return,
+                    Err(e) if wait == 0 => {
+                        crate::log::write(&format!("player: no new key for it: {}", e.text()));
+                        // the old one is better than none
+                        if let Ok(t) = c.access(refused.as_deref()) { c.hand_over(t); }
+                    }
+                    Err(_) => std::thread::sleep(Duration::from_secs(wait)),
+                }
+            }
+        }));
+    }
 
     // ---------------------------------------------------------------- commands (in order)
 
@@ -327,8 +388,8 @@ impl Api {
     fn player(&self, method: &'static str, path: String, body: Option<Value>) {
         self.command(move |c| match c.call(method, &path, body) {
             Ok(_) => {}
-            Err(Error::Status(404, _)) => c.send(Ev::NoDevice),
-            Err(e) => c.send(Ev::Failed { text: e.text(), play: false }),
+            Err(Error::Status(404, _)) => c.send(Ev::NoDevice { play: false }),
+            Err(e) => c.send(Ev::Failed { text: e.text(), play: false, later: false }),
         });
     }
 
@@ -338,16 +399,17 @@ impl Api {
         let (mut body, mut fallback) = (what.body(), what.fallback());
         if let (Some(b), true) = (&mut body, pos_ms > 0) { b["position_ms"] = json!(pos_ms); }
         self.command(move |c| {
+            let start = Instant::now();
             for wait in [400, 800, 1600, 0] {
                 let mut r = c.call("PUT", &path, body.clone());
                 // refused because of what should be played, not because of the device
                 if matches!(&r, Err(Error::Status(400 | 404, why)) if !why.to_lowercase().contains("device"))
                     && let Some(f) = fallback.take() { body = Some(f); r = c.call("PUT", &path, body.clone()); }
                 match r {
-                    Ok(_) => return,
+                    Ok(_) => return crate::log::write(&format!("song change: Spotify took the order after {} ms", start.elapsed().as_millis())),
                     Err(Error::Status(404, _)) if fresh && wait > 0 => std::thread::sleep(Duration::from_millis(wait)),
-                    Err(Error::Status(404, _)) => return c.send(Ev::NoDevice),
-                    Err(e) => return c.send(Ev::Failed { text: e.text(), play: true }),
+                    Err(Error::Status(404, _)) => return c.send(Ev::NoDevice { play: true }),
+                    Err(e) => return c.send(Ev::Failed { text: e.text(), play: true, later: e.passes() }),
                 }
             }
         });
@@ -362,12 +424,27 @@ impl Api {
     pub fn transfer(&self, id: &str, play: bool) { self.player("PUT", "/me/player".into(), Some(json!({"device_ids": [id], "play": play}))); }
 
     pub fn enqueue(&self, t: &Track) {
-        let (uri, name) = (t.uri.clone(), t.name.clone());
-        self.command(move |c| c.send(match c.call("POST", &format!("/me/player/queue?uri={}", http::encode(&uri)), None) {
-            Ok(_) => Ev::Toast(format!("“{name}” is in the queue")),
-            Err(Error::Status(404, _)) => Ev::Toast("Play something first, then add to the queue.".into()),
-            Err(e) => Ev::Toast(e.text()),
-        }));
+        let t = t.clone();
+        self.command(move |c| match c.call("POST", &format!("/me/player/queue?uri={}", http::encode(&t.uri)), None) {
+            Ok(_) => { c.send(Ev::Toast(format!("“{}” is in the queue", t.name))); c.send(Ev::Queued(t)); }
+            Err(Error::Status(404, _)) => c.send(Ev::Toast("Play something first, then add to the queue.".into())),
+            Err(e) => c.send(Ev::Toast(e.text())),
+        });
+    }
+
+    /// After the player was started anew: put back the songs the user had added, if Spotify forgot them.
+    pub fn requeue(&self, uris: Vec<String>) {
+        if uris.is_empty() { return; }
+        // not on the command thread: a song tapped meanwhile must not wait
+        self.once("requeue".into(), move |c| {
+            std::thread::sleep(Duration::from_millis(2500));
+            let Ok(v) = c.get("/me/player/queue") else { return };
+            let there = queue_songs(&v);
+            for u in uris.iter().filter(|u| !there.iter().any(|t| t.uri == **u)) {
+                if c.call("POST", &format!("/me/player/queue?uri={}", http::encode(u)), None).is_err() { return; }
+            }
+            fetch_queue(c);
+        });
     }
 
     /// Save to or remove from the library (songs, albums, artists, playlists).
@@ -406,9 +483,11 @@ impl Api {
     }
 }
 
+fn queue_songs(v: &Value) -> Vec<Track> { v["queue"].as_array().into_iter().flatten().filter_map(|t| Track::parse(t, None)).collect() }
+
 fn fetch_queue(c: &Client) {
     let Ok(v) = c.get("/me/player/queue") else { return };
-    c.send(Ev::Queue(v["queue"].as_array().into_iter().flatten().filter_map(|t| Track::parse(t, None)).collect()));
+    c.send(Ev::Queue { after: v["currently_playing"]["uri"].as_str().map(str::to_string), songs: queue_songs(&v) });
 }
 
 fn with_device(path: &str, device: Option<&str>) -> String {
@@ -449,6 +528,8 @@ impl Play {
 
     fn fallback(&self) -> Option<Value> {
         if let Play::Later { rest, .. } = self { return Some(json!({ "uris": rest })); }
+        // an artist, for example, can't be started at a certain song
+        if let Play::Context { from: Start::Song(t), .. } = self { return Some(json!({ "uris": [t] })); }
         let Play::Liked { from, loaded, .. } = self else { return None };
         let at = from.as_ref().and_then(|f| loaded.iter().position(|u| u == f)).unwrap_or(0);
         let uris: Vec<String> = loaded.iter().skip(at).take(100).cloned().collect();

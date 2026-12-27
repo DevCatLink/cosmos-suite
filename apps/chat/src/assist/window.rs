@@ -22,13 +22,16 @@ use windows::core::{PCWSTR, w};
 
 use super::draw::{col, format, text_width, wtext};
 use super::copilot;
-use super::engine::{Engine, Msg};
+use super::engine::{Engine, Msg, Place};
 use super::helper::{self, *};
+use super::local::sync::{self, Service};
 use super::select::{self, Source};
 use super::tasks::{self, BUTTONS, Request, Task};
 use super::theme::{self, Palette};
 use super::util::{copy_text, wide};
 use super::{model, npu};
+
+static SYNC: std::sync::OnceLock<Service> = std::sync::OnceLock::new();
 
 /// Something arrived in the channel.
 const WM_WAKE: u32 = WM_APP + 1;
@@ -102,7 +105,7 @@ struct App {
     engine_gen: u32,
     engine_ready: bool,
     /// The NPU didn't work since the helper started: the processor does it.
-    npu_failed: bool,
+    gave_up: Vec<Place>,
     next_id: u64,
     model: ModelState,
     stop: Arc<AtomicBool>,
@@ -289,16 +292,23 @@ impl App {
     /// Loads the model if it isn't loaded. Called when the window opens, so that it's ready when the user is; closing the window unloads it.
     /// `chars` is how long the request is or will be: long ones stay away from the NPU (see npu.rs).
     fn wake_engine(&mut self, chars: usize) -> bool {
-        let npu = self.config.npu && !self.npu_failed && chars <= npu::MAX_CHARS && helper::npu_files().is_some();
+        let place = [Place::Card, Place::Npu].into_iter()
+            .find(|p| !self.gave_up.contains(p) && (!p.npu() || self.config.npu && chars <= npu::MAX_CHARS) && p.files().is_some()).unwrap_or_default();
         // an engine on the processor may stay for short requests too, it is about as fast
-        if self.engine.as_ref().is_some_and(|e| npu || !e.npu) { return true; }
+        if self.engine.as_ref().is_some_and(|e| e.place == place || !e.place.npu()) { return true; }
         self.engine = None;
+        super::race::make_room();
         self.engine_gen += 1;
         self.engine_ready = false;
         let (tx, g, h) = (self.tx.clone(), self.engine_gen, self.hwnd.0 as isize);
-        match Engine::start(npu, move |id, m| { let _ = tx.send(Event::Engine(g, id, m)); wake(h); }) {
-            Ok(e) => { self.engine = Some(e); true }
-            Err(_) if npu => { self.npu_failed = true; self.wake_engine(chars) }
+        match Engine::start(place, &model::file(), &[], move |id, m| { let _ = tx.send(Event::Engine(g, id, m)); wake(h); }) {
+            Ok(e) => {
+                self.engine = Some(e);
+                // two loaded models would need about 10 GB: an agent that has nothing to do gives its one back
+                if let Ok(h) = unsafe { FindWindowW(w!("GalaxyStudio.Chat"), None) } { unsafe { let _ = PostMessageW(Some(h), helper::WM_FREE, WPARAM(0), LPARAM(0)); } }
+                true
+            }
+            Err(_) if place != Place::Processor => { self.gave_up.push(place); self.wake_engine(chars) }
             Err(e) => { self.say(&format!("GalaxyAIEngine.exe could not start: {e}"), true); false }
         }
     }
@@ -309,7 +319,7 @@ impl App {
         let id = self.next_id;
         let seed = unsafe { windows::Win32::System::SystemInformation::GetTickCount() } ^ id as u32;
         if !self.engine.as_mut().is_some_and(|e| e.ask(id, &request, seed)) {
-            if self.engine.take().is_some_and(|e| e.npu) { self.npu_failed = true; return self.start(task, request, source); }
+            if let Some(e) = self.engine.take().filter(|e| e.place != Place::Processor) { self.gave_up.push(e.place); return self.start(task, request, source); }
             self.say("The AI engine stopped. Please try again.", true); return; }
         self.run = Some(Run { id, task, request, source, answer: String::new(), stopping: false });
         self.failed = false;
@@ -331,8 +341,8 @@ impl App {
                 self.engine_ready = true;
                 if self.run.is_some() { self.say("Thinking…", false); } else if let Some(e) = &mut self.engine { e.rests(); }
             }
-            Msg::Fatal(_) | Msg::Gone if self.engine.as_ref().is_some_and(|e| e.npu) => self.without_npu(),
-            Msg::Done { ref why, .. } if current && why == "error" && self.engine.as_ref().is_some_and(|e| e.npu) => self.without_npu(),
+            Msg::Fatal(_) | Msg::Gone if self.engine.as_ref().is_some_and(|e| e.place != Place::Processor) => self.step_down(),
+            Msg::Done { ref why, .. } if current && why == "error" && self.engine.as_ref().is_some_and(|e| e.place != Place::Processor) => self.step_down(),
             Msg::Read(p) if current => self.say(&format!("Reading your text… {:.0} %", p * 100.0), false),
             Msg::Text(t) if current => {
                 if let Some(r) = self.run.as_mut() {
@@ -347,7 +357,7 @@ impl App {
             Msg::Done { why, words_s } if current => {
                 let Some(r) = self.run.take() else { return };
                 if let Some(e) = &mut self.engine { e.rests(); }
-                let place = if self.engine.as_ref().is_some_and(|e| e.npu) { " on the NPU" } else { "" };
+                let place = match self.engine.as_ref().map(|e| e.place) { Some(Place::Card) => " on the graphics card", Some(p) if p.npu() => " on the NPU", _ => "" };
                 let neat = tasks::tidy(&r.answer, &r.source);
                 if neat != r.answer { set_text(self.edits[ANSWER], &neat); }
                 send(self.edits[ANSWER], EM_SETREADONLY, 0, 0);
@@ -371,9 +381,9 @@ impl App {
         }
     }
 
-    /// The NPU gave up: the processor takes over, with the same request if there is one.
-    fn without_npu(&mut self) {
-        self.npu_failed = true;
+    /// The NPU or the graphics card gave up: the processor takes over, with the same request if there is one.
+    fn step_down(&mut self) {
+        if let Some(e) = &self.engine { self.gave_up.push(e.place); }
         self.engine = None;
         self.engine_ready = false;
         match self.run.take() {
@@ -415,7 +425,7 @@ impl App {
         self.status.clear();
         self.stop = Arc::new(AtomicBool::new(false));
         let (tx, stop, h) = (self.tx.clone(), self.stop.clone(), self.hwnd.0 as isize);
-        std::thread::spawn(move || model::download(stop, |s| { let _ = tx.send(Event::Model(s)); wake(h); }));
+        std::thread::spawn(move || model::download(&model::E4B, stop, |s| { let _ = tx.send(Event::Model(s)); wake(h); }));
         self.relayout();
     }
 
@@ -585,7 +595,7 @@ impl App {
                     Btn::Copy => ("Copy", ""),
                     Btn::Again => ("Try again", ""),
                     Btn::Reuse => ("Work on this text", ""),
-                    Btn::Download => (if model::begun() { "Continue" } else { "Download" }, ""),
+                    Btn::Download => (if model::E4B.begun() { "Continue" } else { "Download" }, ""),
                 };
                 let main = matches!(k, Btn::Go | Btn::Stop | Btn::Insert | Btn::Download) && !off;
                 let back = if main { p.accent } else if hot && !off { p.hover } else if *k == Btn::Close { p.bg } else { p.item };
@@ -597,7 +607,8 @@ impl App {
             if !self.status.is_empty() {
                 text(&self.status, &self.gfx.small, self.status_at.d2d(), if self.failed { theme::DANGER } else { p.muted }, 1.0);
             } else {
-                let key = if self.copilot_ok && self.hotkey_ok { format!(" · The Copilot key or {} opens this window", self.config.hotkey) } else if self.copilot_ok { " · The Copilot key opens this window".into() } else if self.hotkey_ok { format!(" · {} opens this window", self.config.hotkey) } else { String::new() };
+                let copilot = self.copilot_ok && !self.config.copilot_asks;
+                let key = if copilot && self.hotkey_ok { format!(" · The Copilot key or {} opens this window", self.config.hotkey) } else if copilot { " · The Copilot key opens this window".into() } else if self.hotkey_ok { format!(" · {} opens this window", self.config.hotkey) } else { String::new() };
                 text(&format!("Enter starts · Esc closes{key}"), &self.gfx.small, self.status_at.d2d(), p.muted, 1.0);
             }
             if rt.EndDraw(None, None).is_err() { self.gfx.rt = None; return Ok(false); }
@@ -725,12 +736,18 @@ fn register_hotkey() {
     });
 }
 
+/// Opens the local AI in the main window (or brings it to the front there), or this window: as set.
+fn copilot_pressed() {
+    let main = std::env::current_exe().ok().map(|e| e.with_file_name("GalaxyChat.exe")).filter(|p| p.is_file());
+    let asks = with(|a| a.config.copilot_asks) == Some(true);
+    if !(asks && (helper::hand_over(helper::COPYDATA_ARGS, "--ask") || main.is_some_and(|e| std::process::Command::new(e).arg("--ask").spawn().is_ok()))) { show(true); }
+}
+
 extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match msg {
             WM_HOTKEY => {
-                if wp.0 as i32 >= COPILOT_ID { with(|a| a.copilot_presses.1 += 1); }
-                show(true);
+                if wp.0 as i32 >= COPILOT_ID { with(|a| a.copilot_presses.1 += 1); copilot_pressed(); } else { show(true); }
                 LRESULT(0)
             }
             copilot::WM_COPILOT => {
@@ -741,7 +758,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             WM_TIMER if wp.0 == COPILOT_TIMER => {
                 let _ = KillTimer(Some(hwnd), COPILOT_TIMER);
                 let missed = with(|a| { let (keys, hotkeys) = a.copilot_presses; a.copilot_presses.1 = keys; hotkeys < keys });
-                if missed == Some(true) { show(true); }
+                if missed == Some(true) { copilot_pressed(); }
                 LRESULT(0)
             }
             WM_SHOW => { show(false); LRESULT(0) }
@@ -749,7 +766,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 let before = with(|a| a.config.npu);
                 register_hotkey();
                 with(|a| if before != Some(a.config.npu) {
-                    a.npu_failed = false;
+                    a.gave_up.clear();
                     // a running answer is finished first; the next window uses the new setting
                     if a.run.is_none() && a.engine.is_some() { a.unload(); a.wake_engine(0); }
                 });
@@ -765,6 +782,9 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 if matches!(a.model, ModelState::Loading(_) | ModelState::Checking) { s |= STATUS_LOADING; }
                 s
             }).unwrap_or(STATUS_RUNNING | version_number() << 8) as isize),
+            helper::WM_RACE => { super::race::check(); LRESULT(0) }
+            helper::WM_FREE => { super::race::make_room(); with(|a| if a.run.is_none() { a.unload(); }); LRESULT(0) }
+            helper::WM_SYNC => { if let Some(s) = SYNC.get() { s.poke(); } LRESULT(0) }
             WM_FORGET_MODEL => {
                 with(|a| {
                     a.stop.store(true, Ordering::Relaxed);
@@ -873,17 +893,17 @@ pub fn run(visible: bool) -> windows::core::Result<()> {
         let app = App {
             hwnd, edits, gfx: Gfx::new()?, pal: theme::load_suite().pal(), dpi: 96.0, font: HFONT::default(), buttons: vec![], boxes: Default::default(), status_at: R::default(), card: R::default(),
             hover: None, pressed: None, tracking: false, open: false, height: 400.0, from: None, run: None, last: None, status: String::new(), failed: false,
-            engine: None, engine_gen: 0, engine_ready: false, npu_failed: false, next_id: 0, model: if model::ready() { ModelState::Ready } else { ModelState::Missing },
+            engine: None, engine_gen: 0, engine_ready: false, gave_up: vec![], next_id: 0, model: if model::ready() { ModelState::Ready } else { ModelState::Missing },
             stop: Arc::default(), hotkey_ok: false, copilot_ok: false, copilot_presses: (0, 0), config: Config::default(), tx,
         };
         APP.with(|a| *a.borrow_mut() = Some(app));
         with(|a| { a.set_theme(); a.set_dpi(GetDpiForWindow(hwnd)); });
-        if npu::restarted() {
-            let mut c = helper::load().unwrap_or_default();
-            c.npu = false;
-            c.npu_restarted = true;
-            helper::save(&c);
-        }
+        npu::check_restart();
+        // the chats of the local AI, shared with the user's other PCs if they switched that on
+        let _ = SYNC.set(Service::start(crate::util::data_dir().join("local"), sync::PORT, None, || {
+            if let Ok(h) = FindWindowW(helper::MAIN, None) { let _ = PostMessageW(Some(h), helper::WM_SYNCED, WPARAM(0), LPARAM(0)); }
+        }));
+        super::race::check();
         register_hotkey();
         if visible { show(false); }
         let mut msg = MSG::default();

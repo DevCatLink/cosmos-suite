@@ -58,6 +58,7 @@ pub const SUBTLE: Color32 = Color32::from_rgb(0xC9, 0xC9, 0xCD);
 pub const MUTED: Color32 = Color32::from_rgb(0xA6, 0xA6, 0xAB);
 pub const DISABLED: Color32 = Color32::from_rgb(0x5C, 0x5C, 0x60);
 pub const DANGER: Color32 = Color32::from_rgb(0xFF, 0x5A, 0x52);
+pub const WARN: Color32 = Color32::from_rgb(0xFF, 0xB2, 0x24);
 pub const KEY: Color32 = Color32::from_rgb(0xFF, 0xD3, 0x6E);
 pub const PLAYHEAD: Color32 = Color32::from_rgb(255, 74, 61);
 /// AE-style layer label colours.
@@ -183,6 +184,8 @@ pub mod ic {
     pub const MENU: &str = "\u{E700}";
     pub const MORE: &str = "\u{E712}";
     pub const RESET: &str = "\u{E72C}";
+    pub const SOUND: &str = "\u{E767}";
+    pub const MUTED: &str = "\u{E74F}";
     pub const EYE: &str = "\u{E890}";
     pub const HIDDEN: &str = "\u{ED1A}";
     pub const LOCK: &str = "\u{E72E}";
@@ -401,6 +404,7 @@ fn more_menu(ui: &mut Ui, app: &mut App) {
     }
     ui.separator();
     if item(ui, "Import footage…", "Ctrl+I").clicked() { shortcuts::run("import", app); ui.close(); }
+    if item(ui, "Import sound…", "").clicked() { shortcuts::import_sound(app); ui.close(); }
     if item(ui, "Render queue", "").on_hover_text("MP4 (H.264/HEVC) and PNG sequences").clicked() { app.focus_tab(Tab::RenderQueue); ui.close(); }
     ui.separator();
     if item(ui, "Settings", "Ctrl+,").clicked() { app.settings_open = true; ui.close(); }

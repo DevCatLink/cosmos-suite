@@ -92,6 +92,15 @@ pub fn enable() {
     }
 }
 
+/// A notification was announced: if Windows' banner isn't known yet, find it now rather than when
+/// it shows (any thread).
+pub fn look() {
+    if !ON.load(Ordering::Relaxed) || BANNER.load(Ordering::Relaxed) != 0 { return; }
+    for h in core_windows() {
+        if let Some(k) = classify(h) { slot(k).store(h.0 as isize, Ordering::Relaxed); hide(h); }
+    }
+}
+
 fn slot(k: Kind) -> &'static AtomicIsize { match k { Kind::Banner => &BANNER, Kind::Center => &CENTER } }
 
 /// Give both windows back (thread-safe, also from a separate `--restore` process).

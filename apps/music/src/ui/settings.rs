@@ -32,10 +32,23 @@ pub fn draw(ui: &mut Ui, app: &mut App) {
 
 fn page(ui: &mut Ui, app: &mut App) {
     group(ui, app, "Playing", |ui, app| {
-        let before = (app.s.play_closed, app.s.keep_ready);
+        let state = |s: &crate::app::Settings| (s.play_closed, s.keep_ready, s.go_on, s.skip_explicit);
+        let before = state(&app.s);
         setting_row(ui, "Keep playing when closed", "The music goes on when you close the window. An icon by the clock brings it back.", |ui| { switch(ui, &mut app.s.play_closed); });
         setting_row(ui, "Always ready", "The first song starts faster, but the player keeps using memory. Otherwise it closes after ten minutes without music.", |ui| { switch(ui, &mut app.s.keep_ready); });
-        if before != (app.s.play_closed, app.s.keep_ready) { app.s.save(); if app.s.keep_ready { app.start_player(); } }
+        setting_row(ui, "Go on when a list ends", "Plays more by the artist of the last song. Spotify doesn't offer its own suggestions to other apps.", |ui| { switch(ui, &mut app.s.go_on); });
+        setting_row(ui, "Skip explicit songs", "Songs that Spotify marks as explicit are left out when the music plays on this PC.", |ui| { switch(ui, &mut app.s.skip_explicit); });
+        if before != state(&app.s) { app.s.save(); if app.s.keep_ready { app.start_player(); } }
+    });
+    group(ui, app, "Sleep timer", |ui, app| {
+        ui.label(RichText::new("The music gets quieter and stops by itself.").size(13.0).color(MUTED));
+        ui.add_space(10.0);
+        super::bar::sleep_choice(ui, app);
+        ui.add_space(12.0);
+    });
+    group(ui, app, "Sound", |ui, _| {
+        setting_row(ui, "Output for this app", "Windows can send Cosmos Music to other speakers or headphones than the rest.", |ui| { if chip(ui, "Open", false).clicked() { crate::sys::open_uri("ms-settings:apps-volume"); } });
+        setting_row(ui, "Sound effects and mono", "Equalizer, spatial sound and mono belong to Windows and your headphones' driver.", |ui| { if chip(ui, "Open", false).clicked() { crate::sys::open_uri("ms-settings:sound"); } });
     });
     group(ui, app, "Appearance of all Cosmos apps", |ui, app| {
         ui.horizontal(|ui| for b in Backdrop::ALL {

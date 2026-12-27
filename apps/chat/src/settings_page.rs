@@ -10,7 +10,8 @@ use crate::util;
 
 impl App {
     pub fn push_settings_state(&self) {
-        let Some(w) = &self.settings_web else { return };
+        let Some(w) = &self.page_web else { return };
+        if self.page != crate::app::Page::Settings { return; }
         let p = self.theme.pal();
         let accounts: Vec<Value> = self.st.accounts.iter().map(|a| json!({
             "id": a.id, "name": a.name, "color": hex(a.color),
@@ -28,9 +29,7 @@ impl App {
             "engineRestart": self.engine_restart_needed(),
             "theme": { "backdrop": self.theme.backdrop.name(), "palette": self.theme.palette },
             "palettes": PALETTE_NAMES,
-            "pal": { "bg": hex(p.bg), "card": hex(p.card), "item": hex(p.item), "hover": hex(p.hover), "line": hex(p.line),
-                     "accent": hex(p.accent), "accentText": hex(p.accent_text), "accentBg": hex(p.accent_bg), "onAccent": hex(p.on_accent),
-                     "text": hex(p.text), "muted": hex(p.muted), "danger": hex(theme::DANGER) },
+            "pal": palette(p),
             "dataDir": util::data_dir().to_string_lossy(),
             "batterySaver": util::battery_saver_on(),
             "update": self.upd.state_json(),
@@ -64,7 +63,7 @@ impl App {
                 let mut c = helper::load().unwrap_or_default();
                 match s("cmd").as_str() {
                     "on" => { c.enabled = v["value"] == true; helper::apply(&c); }
-                    "copilot" => { c.copilot_key = v["value"] == true; helper::apply(&c); }
+                    "copilot" => { let to = s("value"); c.copilot_key = to != "off"; c.copilot_asks = to != "write"; helper::apply(&c); }
                     "hotkey" => { c.hotkey = s("value"); helper::apply(&c); }
                     "npu" => { c.npu = v["value"] == true; c.npu_restarted = false; helper::apply(&c); }
                     "open" => if !helper::tell(helper::WM_SHOW) { helper::start("--show"); },
@@ -122,9 +121,16 @@ fn helper_state() -> Value {
     if !helper::installed() { return Value::Null; }
     let (c, st) = (helper::load().unwrap_or_default(), helper::status());
     json!({
-        "on": c.enabled, "copilot": c.copilot_key, "npu": helper::npu_files().map(|_| c.npu), "npuRestarted": c.npu_restarted, "hotkey": helper::HOTKEYS[c.hotkey_index()].0, "hotkeys": helper::HOTKEYS.iter().map(|h| h.0).collect::<Vec<_>>(),
+        "on": c.enabled, "copilot": if !c.copilot_key { "off" } else if c.copilot_asks { "ask" } else { "write" }, "npu": crate::assist::engine::Place::Npu.files().map(|_| c.npu), "npuRestarted": c.npu_restarted, "hotkey": helper::HOTKEYS[c.hotkey_index()].0, "hotkeys": helper::HOTKEYS.iter().map(|h| h.0).collect::<Vec<_>>(),
         "running": st != 0, "hotkeyOk": st & helper::STATUS_HOTKEY != 0, "model": st & helper::STATUS_MODEL != 0, "loading": st & helper::STATUS_LOADING != 0, "copilotOk": st & helper::STATUS_COPILOT != 0, "copilotSeen": st & helper::STATUS_COPILOT_SEEN != 0, "small": st & helper::STATUS_SMALL != 0,
     })
+}
+
+/// The suite's colours for our pages.
+pub fn palette(p: &theme::Palette) -> Value {
+    json!({ "bg": hex(p.bg), "card": hex(p.card), "item": hex(p.item), "hover": hex(p.hover), "line": hex(p.line),
+        "accent": hex(p.accent), "accentText": hex(p.accent_text), "accentBg": hex(p.accent_bg), "onAccent": hex(p.on_accent),
+        "text": hex(p.text), "muted": hex(p.muted), "danger": hex(theme::DANGER) })
 }
 
 pub const HTML: &str = r##"<!doctype html>
@@ -195,7 +201,7 @@ a{color:var(--accentText)}
 <div id="ai"><h2>Writing helper</h2>
 <div class="card">
   <div class="row"><div class="grow">Open with a hotkey<div class="sub">Writes texts, corrects spelling and grammar, makes bullet points and more, over any program. The AI model runs on this PC; your texts never leave it.</div></div><div class="toggle" id="aiOn" tabindex="0"></div></div>
-  <div class="row"><div class="grow">Copilot key<div class="sub" id="aiCopilotSub">On laptops that have one, it opens the writing helper instead of Copilot</div></div><div class="toggle" id="aiCopilot" tabindex="0"></div></div>
+  <div class="row"><div class="grow">Copilot key<div class="sub" id="aiCopilotSub"></div></div><div class="seg" id="aiCopilot"></div></div>
   <div class="row"><div class="grow">Hotkey<div class="sub" id="aiKeySub"></div></div><div class="seg" id="aiKey"></div></div>
   <div class="row" id="aiNpuRow"><div class="grow">Use the NPU<div class="sub" id="aiNpuSub"></div></div><div class="toggle" id="aiNpu" tabindex="0"></div></div>
   <div class="row"><div class="grow">AI model<div class="sub" id="aiModel"></div></div><button class="danger" id="aiForget">Delete</button><button id="aiOpen" onclick="send({t:'helper',cmd:'open'})">Open helper</button></div>
@@ -235,6 +241,7 @@ a{color:var(--accentText)}
 <kbd>Ctrl + R</kbd><span>Reload</span>
 <kbd>Ctrl + L</kbd><span>Copy the page link</span>
 <kbd>Ctrl + Shift + S</kbd><span>Split view on / off</span>
+<kbd>Ctrl + Shift + A</kbd><span>Local AI on / off</span>
 <kbd>Ctrl + ,</kbd><span>Settings</span>
 <kbd>Middle click</kbd><span>Close a tab · drag tabs to reorder · right-click a tab for more</span>
 </div></div>
@@ -245,7 +252,7 @@ a{color:var(--accentText)}
 <h2>About</h2>
 <div class="card">
   <div class="row"><div class="grow">Cosmos AI <span id="ver"></span><div class="sub">Unofficial client for claude.ai. Not made by or affiliated with Anthropic.</div></div></div>
-  <div class="row"><div class="grow">Privacy<div class="sub">You sign in on the claude.ai page itself. Cosmos AI never reads, stores or fills in passwords or codes, never reads your chats, and adds no scripts to claude.ai.</div></div></div>
+  <div class="row"><div class="grow">Privacy<div class="sub">You sign in on the claude.ai page itself. Cosmos AI never reads, stores or fills in passwords or codes, never reads your chats, and adds no scripts to claude.ai. The local AI runs on this PC; only its web searches leave it (Local AI > Model > Internet switches them off), and it never looks into these tabs or your other chats.</div></div></div>
   <div class="row"><div class="grow">Data folder<div class="sub" id="dataDir"></div></div><button onclick="send({t:'openData'})">Open</button></div>
 </div>
 </main>
@@ -286,14 +293,14 @@ function renderHelper(){
   const h=S.helper; $('ai').style.display=h?'':'none'; if(!h) return;
   const say=(cmd,value)=>{ send({t:'helper',cmd,value}); setTimeout(()=>send({t:'helper',cmd:'look'}), 1200); };
   const sw=(id,on,cmd)=>{ const t=$(id); toggle(t, on, ''); t.onclick=()=>say(cmd,!on); t.onkeydown=e=>{ if(e.key===' '||e.key==='Enter'){ e.preventDefault(); say(cmd,!on); } }; };
-  sw('aiOn',h.on,'on'); sw('aiCopilot',h.copilot,'copilot'); sw('aiNpu',h.npu===true,'npu');
-  $('aiCopilotSub').textContent=h.on&&h.copilot&&h.running&&!h.copilotOk?'Windows refused to let the helper listen for the key':'On laptops that have one, it opens the writing helper instead of Copilot'+(h.copilotSeen?'. The key arrived since the last start.':h.on&&h.copilot?'. It was not pressed since the last start.':''); $('aiNpuRow').style.display=h.npu==null?'none':'';
-  $('aiNpuSub').textContent=h.npuRestarted?'Switched off, because the PC restarted by itself while the NPU was working. The processor does it now.':'Writes with the AI chip, so the processor stays free. Long texts always use the processor.'; $('aiNpuSub').style.color=h.npuRestarted?'var(--danger)':'';
+  sw('aiOn',h.on,'on'); seg($('aiCopilot'), [['ask','Local AI'],['write','Writing helper'],['off','Windows']], h.copilot, v=>say('copilot',v)); sw('aiNpu',h.npu===true,'npu');
+  const ck=h.copilot!=='off'; $('aiCopilotSub').textContent=!h.on?'What it opens while the writing helper is on':ck&&h.running&&!h.copilotOk?'Windows refused to let the helper listen for the key':!ck?'Windows decides what it opens':(h.copilot==='ask'?'Opens a small window to ask the local AI, with the model you chose last':'Opens the writing helper')+(h.copilotSeen?'. The key arrived since the last start.':'. It was not pressed since the last start.'); $('aiNpuRow').style.display=h.npu==null?'none':'';
+  $('aiNpuSub').textContent=h.npuRestarted?'Switched off, because the PC restarted by itself while the NPU was working. The processor does it now.':'The writing helper and the local AI run on the AI chip, so the processor stays free. Large shares the work between the AI chip and the processor. Long texts in the helper use the processor.'; $('aiNpuSub').style.color=h.npuRestarted?'var(--danger)':'';
   seg($('aiKey'), h.hotkeys.map(k=>[k,k.replaceAll('+',' + ')]), h.hotkey, v=>say('hotkey',v));
   const bad=h.on&&h.running&&!h.hotkeyOk; $('aiKeySub').textContent=bad?'Another program already uses this hotkey. Pick another one.':'Select a text first and it is taken along'; $('aiKeySub').style.color=bad?'var(--danger)':'';
   const gb=h.small?'2.6 GB':'4.2 GB';
   $('aiModel').textContent=(h.small?'Gemma 4 E2B by Google · ':'Gemma 4 E4B by Google · ')+(!h.on?'the helper is off':h.small?gb+' on this PC. A better one (E4B, 4.2 GB) is offered after you delete this one.':h.model?gb+' on this PC':h.loading?'downloading':'not downloaded yet ('+gb+'): open the helper to start');
-  const f=$('aiForget'); f.style.display=h.model&&h.on?'':'none'; f.className='danger'+(sureModel?' sure':''); f.textContent=sureModel?'Delete '+gb+'?':'Delete';
+  const f=$('aiForget'); f.style.display=h.model&&h.on?'':'none'; f.className='danger'+(sureModel?' sure':''); f.textContent=sureModel?'Delete all models?':'Delete';
   f.onclick=()=>{ if(sureModel){ sureModel=false; say('forget'); } else { sureModel=true; renderHelper(); } };
   $('aiOpen').disabled=!h.on;
 }

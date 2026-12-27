@@ -606,7 +606,8 @@ impl App {
         let id = self.next_id;
         self.next_id += 1;
         web::on_notification_closed(&n, id);
-        let shown = notify::show_message(&self.session, id, &title, &body, silent)
+        let toast = if notify::is_call_tag(&tag) { notify::show_call(&self.session, id, &title, &body) } else { notify::show_message(&self.session, id, &title, &body, silent) };
+        let shown = toast
             || self.tray.balloon(self.hwnd, &title, &body); // toasts unavailable: at least a tray balloon
         if shown {
             unsafe { let _ = n.ReportShown(); }
@@ -643,14 +644,27 @@ impl App {
                 acted = true;
                 continue;
             }
+            if a == notify::TEST_CALL_FLAG {
+                notify::show_call(&self.session, 0, "Test call", "Nobody is calling");
+                acted = true;
+                continue;
+            }
             let Some((verb, id)) = notify::parse_action(a, &self.session) else {
                 if a.starts_with(notify::PROTOCOL) { self.show_window(); acted = true; } // an old toast: just open
                 continue;
             };
             acted = true;
             match verb.as_str() {
-                "notif" => {
+                // reported as closed, the page stops ringing; the call itself goes on (and stays in its window)
+                "silence" => {
+                    if let Some(i) = self.notifs.iter().position(|x| x.id == id)
+                        && let Some(x) = self.notifs.remove(i) { unsafe { let _ = x.n.ReportClosed(); } }
+                    notify::remove_message(id);
+                }
+                "notif" | "call" => {
                     self.show_window();
+                    // the taskbar's call card leaves the toast to us
+                    if verb == "call" { notify::remove_message(id); }
                     if let Some(x) = self.notifs.iter().find(|x| x.id == id) { unsafe { let _ = x.n.ReportClicked(); } }
                 }
                 "open" => {

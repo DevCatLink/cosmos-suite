@@ -199,11 +199,12 @@ pub fn rename(hwnd: HWND, it: &Item, new_name: &str) -> bool {
     }
 }
 
-/// Delete to the Recycle Bin (Windows asks for confirmation if the user wants it to).
+/// Delete to the Recycle Bin. Windows asks if the user wants that, and always when the bin can't take it
+/// (too big, a network folder), because then it is for good.
 pub fn recycle(hwnd: HWND, items: &[&Item]) {
     let (Some(op), Some(arr)) = (file_op(hwnd), item_array(items)) else { return };
     unsafe {
-        let _ = op.SetOperationFlags(FILEOPERATION_FLAGS(FOF_ALLOWUNDO.0 | FOFX_RECYCLEONDELETE.0));
+        let _ = op.SetOperationFlags(FILEOPERATION_FLAGS(FOF_ALLOWUNDO.0 | FOFX_RECYCLEONDELETE.0 | FOF_WANTNUKEWARNING.0));
         if op.DeleteItems(&arr).is_ok() { let _ = op.PerformOperations(); }
     }
 }

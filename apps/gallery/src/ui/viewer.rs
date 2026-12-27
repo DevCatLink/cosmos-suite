@@ -117,6 +117,7 @@ fn top_bar(ui: &mut Ui, app: &mut App, id: u32) {
             if !video && icon_button(ui, ic::ROTATE, "Rotate right (Ctrl+R)").clicked() { app.rotate(1); }
             let can_edit = if video { app.sib.video } else { app.sib.photo };
             if can_edit && accent_pill(ui, &format!("{}  Edit", ic::EDIT)).on_hover_text(if video { "Edit in Cosmos Studio (E)" } else { "Edit in Cosmos Photo (E)" }).clicked() { app.edit(&[id]); }
+            if e.kind == Kind::Raw && app.sib.develop && icon_button(ui, ic::CAMERA, "Develop RAW with a look (D)").clicked() { app.develop(&[id]); }
         });
     });
 }

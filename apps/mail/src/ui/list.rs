@@ -57,8 +57,8 @@ fn header(ui: &mut Ui, app: &mut App) {
             }
             if icon_button(ui, ic::SYNC, "Sync now (F5)").clicked() { app.sync_now(); }
             if let Some(f) = app.scope_folder().filter(|f| f.role == "trash" || f.role == "junk") {
-                let id = f.id;
-                if !app.rows.is_empty() && chip(ui, "Empty", false).on_hover_text("Delete everything in this folder forever").clicked() { app.confirm = Some(crate::app::Confirm::EmptyFolder(id)); }
+                let (id, name) = (f.id, crate::app::folder_label(f));
+                if !app.rows.is_empty() && chip(ui, "Empty", false).on_hover_text("Delete everything in this folder forever").clicked() { app.confirm = Some(crate::app::Confirm::EmptyFolder(name, app.db.list(Scope::Folder(id), false, false, 100_000))); }
             }
             if app.metered {
                 status_chip(ui, ic::PHONE, "Using phone data", pal().accent_bg, accent_text())

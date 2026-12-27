@@ -115,6 +115,12 @@ pub fn pick_files() -> Vec<PathBuf> {
     ])
 }
 
+/// Where is this file now?
+pub fn find_file(name: &str) -> Option<PathBuf> {
+    let name = windows::core::HSTRING::from(name);
+    pick(false, &[(PCWSTR(name.as_ptr()), PCWSTR(name.as_ptr())), (w!("All files"), w!("*.*"))]).into_iter().next()
+}
+
 fn pick(multi: bool, filters: &[(PCWSTR, PCWSTR)]) -> Vec<PathBuf> {
     let mut out = Vec::new();
     unsafe {

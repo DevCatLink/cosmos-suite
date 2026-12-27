@@ -53,6 +53,8 @@ pub struct State {
     /// The search button/box and whether it was drawn as the wide box (the panel opens above it
     /// and types into it).
     pub search_rect: Option<Rect>,
+    /// Where each app's button is (bar points), as last drawn.
+    pub places: Vec<(String, Rect)>,
     pub search_boxed: bool,
     /// The Start button (the Start menu opens above it).
     pub start_rect: Option<Rect>,
@@ -118,6 +120,7 @@ pub fn draw(ui: &mut egui::Ui, v: &View, st: &mut State, out: &mut Vec<Action>) 
     let painter = ui.painter().clone();
     let pill = v.pill;
     st.hover = None;
+    st.places.clear();
     // the dragged app closed meanwhile: its button never reports the end of the drag
     if st.drag.is_some() && !ui.input(|i| i.pointer.any_down() || i.pointer.any_released()) { st.drag = None; }
 
@@ -342,6 +345,7 @@ pub fn draw(ui: &mut egui::Ui, v: &View, st: &mut State, out: &mut Vec<Action>) 
         }
         let rects: Vec<Rect> = zone_items.iter().enumerate()
             .map(|(n, _)| Rect::from_center_size(pos2(x + n as f32 * (cell + GAP) + cell / 2.0, cy), vec2(cell, cell))).collect();
+        st.places.extend(zone_items.iter().zip(&rects).map(|(&gi, r)| (v.groups[gi].key.clone(), *r)));
         for (n, &gi) in zone_items.iter().enumerate() {
             let g = &v.groups[gi];
             let rect = rects[n];
@@ -440,7 +444,7 @@ fn now_pill(ui: &mut egui::Ui, v: &View, st: &mut State, pr: Rect, a: &crate::no
     if r.hovered() { st.hover = Some((Hit::Now, pr)); }
     if r.clicked() { out.push(Action::NowOpen); }
     if !v.now_hidden && let Some(rec) = &a.rec {
-        for (i, b) in super::nowbar::rec_buttons(pr, rec, v.now_count).into_iter().zip(rec.buttons.iter().filter(|b| b.on_pill())) {
+        for (i, b) in super::nowbar::rec_buttons(pr, rec, v.now_count).into_iter().zip(rec.buttons.iter().filter(|b| b.pill)) {
             let br = ui.interact(i, Id::unique(("now-rec", b.id.as_str())), Sense::click());
             super::nowbar::rec_button(&bp, i, b, br.hovered(), br.is_pointer_button_down_on());
             if br.hovered() { st.hover = Some((Hit::NowButton(b.label.clone()), pr)); }
@@ -448,6 +452,12 @@ fn now_pill(ui: &mut egui::Ui, v: &View, st: &mut State, pr: Rect, a: &crate::no
         }
         // the clock: one frame a second, none while the bar is hidden or the recording is paused
         if v.pulse && !rec.paused { ui.ctx().request_repaint_after(std::time::Duration::from_millis(rec.next_ms(crate::nowbar::unix_ms()) as u64 + 5)); }
+    }
+    if !v.now_hidden && let Some(b) = super::nowbar::stop_button(pr, a, v.now_count) {
+        let br = ui.interact(b, Id::unique("now-stop"), Sense::click());
+        super::nowbar::draw_stop(&bp, b, br.hovered(), br.is_pointer_button_down_on());
+        if br.hovered() { st.hover = Some((Hit::NowButton("Stop".into()), pr)); }
+        if br.clicked() { out.push(Action::NowButton("stop".into())); }
     }
     if !v.now_hidden {
         for b in super::nowbar::music_buttons(pr, a, v.now_count) {

@@ -179,6 +179,10 @@ based on rquickshare by Martichou and NearDrop by grishka; see `THIRD-PARTY-NOTI
   behind them shows through.
 - **Relay server**: a waiting file you change before it is sent goes out with its new content.
 
+## What's new in 0.2.11
+
+- Clipboard sync leaves out what password managers mark as secret.
+
 ## What's new in 0.2.10
 
 - The window comes back by itself after a graphics driver update. Before, it could stay blank until something moved.

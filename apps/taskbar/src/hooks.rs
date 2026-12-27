@@ -3,12 +3,12 @@
 //! Events are coalesced: each one ORs a flag and the first posts a single refresh message.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use crate::ffi::*;
-use windows::Win32::UI::WindowsAndMessaging::{DeregisterShellHookWindow, GA_PARENT, GW_OWNER, GWL_EXSTYLE, GetAncestor, GetDesktopWindow, GetWindow, GetWindowLongPtrW, PostMessageW, RegisterShellHookWindow, RegisterWindowMessageW, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW};
+use windows::Win32::UI::WindowsAndMessaging::{DeregisterShellHookWindow, GA_PARENT, GW_OWNER, GWL_EXSTYLE, GetAncestor, GetDesktopWindow, GetWindow, GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindow, PostMessageW, RegisterShellHookWindow, RegisterWindowMessageW, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW};
 
 /// Window list changed (rebuild groups).
 pub const LIST: u32 = 1;
@@ -24,6 +24,7 @@ pub const MOVED: u32 = 16;
 pub const CENTER: u32 = 32;
 /// The window in front went full screen or came back from it.
 pub const FULL: u32 = 64;
+/// Windows were minimized or came back (`flights`).
 
 /// The window in front, whose size we follow, and whether it was full-screen last time.
 static FRONT: AtomicIsize = AtomicIsize::new(0);
@@ -36,6 +37,20 @@ static MSG: AtomicU32 = AtomicU32::new(0);
 thread_local! {
     /// Windows currently on the bar (title changes of other windows are ignored).
     static TRACKED: RefCell<HashSet<isize>> = RefCell::new(HashSet::new());
+    /// Where windows were when they were last in front, for those that get minimized.
+    static PLACES: RefCell<HashMap<isize, RECT>> = RefCell::new(HashMap::new());
+}
+
+pub fn last_place(h: isize) -> Option<RECT> { PLACES.with(|p| p.borrow().get(&h).copied()) }
+
+fn note_place(h: HWND) {
+    let mut r = RECT::default();
+    if unsafe { IsIconic(h).as_bool() || GetWindowRect(h, &mut r).is_err() } || r.right <= r.left { return; }
+    PLACES.with(|p| {
+        let mut p = p.borrow_mut();
+        if p.len() > 100 { p.retain(|h, _| unsafe { IsWindow(Some(HWND(*h as _))) }.as_bool()); }
+        p.insert(h.0 as isize, r);
+    });
 }
 
 pub fn set_tracked(it: impl Iterator<Item = isize>) { TRACKED.with(|t| { let mut t = t.borrow_mut(); t.clear(); t.extend(it); }); }
@@ -62,7 +77,8 @@ unsafe extern "system" fn on_event(_: HWINEVENTHOOK, event: u32, hwnd: HWND, id_
         }
     }
     match event {
-        EVENT_SYSTEM_FOREGROUND | EVENT_SYSTEM_MINIMIZESTART | EVENT_SYSTEM_MINIMIZEEND => post(ACTIVE),
+        EVENT_SYSTEM_FOREGROUND => post(ACTIVE),
+        EVENT_SYSTEM_MINIMIZESTART | EVENT_SYSTEM_MINIMIZEEND => post(ACTIVE),
         EVENT_OBJECT_NAMECHANGE => if tracked(hwnd) { post(TITLES) },
         EVENT_OBJECT_DESTROY => if tracked(hwnd) { post(LIST) },
         // Explorer showed its taskbar again: hide it (only those exact windows, never ours)
@@ -72,6 +88,7 @@ unsafe extern "system" fn on_event(_: HWINEVENTHOOK, event: u32, hwnd: HWND, id_
         EVENT_OBJECT_LOCATIONCHANGE | EVENT_SYSTEM_MOVESIZEEND => {
             // F11 and the like: the same window grows over the bar (dragging a window posts nothing)
             if hwnd.0 as isize == FRONT.load(Ordering::Relaxed) {
+                note_place(hwnd);
                 let full = crate::fullscreen::window_is_full(hwnd);
                 if FRONT_FULL.swap(full, Ordering::Relaxed) != full { post(FULL); }
             }
@@ -126,6 +143,7 @@ impl Hooks {
     pub fn follow(&mut self, h: HWND) {
         use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
         if FRONT.swap(h.0 as isize, Ordering::Relaxed) == h.0 as isize { return; }
+        note_place(h);
         FRONT_FULL.store(crate::fullscreen::window_is_full(h), Ordering::Relaxed);
         if let Some(old) = self.front.take() { unsafe { let _ = UnhookWinEvent(old); } }
         // with several bars every window is followed already

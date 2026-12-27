@@ -26,6 +26,8 @@ pub struct SecBar {
     pub surf: Surface,
     appbar: AppBar,
     pub items: Vec<Item>,
+    /// Where each of them is (bar points), as last drawn.
+    pub places: Vec<Rect>,
     /// The clock text the last frame showed (a new minute redraws it).
     pub shown_clock: String,
     /// Whether the window accent (glass) is on for this window, and with which tint.
@@ -41,7 +43,7 @@ impl SecBar {
         // like the full bar: edge to edge, the transparent strip is all bar, never cut to a card
         surf.clip_to_card = false;
         crate::modules::log(&format!("other screens: simple bar created for monitor {mon:#x}"));
-        Some(SecBar { mon, mon_rect: RECT::default(), win: RECT::default(), surf, appbar: AppBar::new_secondary(h, callback), items: Vec::new(), shown_clock: String::new(), accent: None, fullscreen: false })
+        Some(SecBar { mon, mon_rect: RECT::default(), win: RECT::default(), surf, appbar: AppBar::new_secondary(h, callback), items: Vec::new(), places: Vec::new(), shown_clock: String::new(), accent: None, fullscreen: false })
     }
 
     pub fn hwnd(&self) -> HWND { self.surf.hwnd }
@@ -133,7 +135,8 @@ pub struct View<'a> {
     pub centered: bool,
 }
 
-pub fn draw(ui: &mut egui::Ui, v: &View, out: &mut Vec<Act>) {
+pub fn draw(ui: &mut egui::Ui, v: &View, places: &mut Vec<Rect>, out: &mut Vec<Act>) {
+    places.clear();
     let p = pal();
     let painter = ui.painter().clone();
     let pill = ui.max_rect();
@@ -181,6 +184,7 @@ pub fn draw(ui: &mut egui::Ui, v: &View, out: &mut Vec<Act>) {
     for (i, it) in v.items.iter().enumerate() {
         let rect = Rect::from_center_size(pos2(x + cell / 2.0, cy), vec2(cell, cell));
         x += cell + GAP;
+        places.push(rect);
         let r = ui.interact(rect, Id::unique(("sec-app", &it.key)), Sense::click());
         let active = it.hwnds.contains(&v.active);
         if r.is_pointer_button_down_on() { cp.rect_filled(rect, 12.0, p.line); }

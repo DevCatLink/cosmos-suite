@@ -15,18 +15,34 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 pub struct AppEntry { pub name: String, pub id: String }
 
 pub use galaxy_index_client::{Hit, Kind};
+pub use galaxy_find_client::{Answer as Files, Error as FindError};
+
+/// Offer to switch the file search on (Cosmos Find's service, an administrator's question).
+pub const OFFER_FIND: bool = true;
+/// Files asked for: more than fit the list, since the ones Cosmos Index shows too are left out there.
+const FILES: usize = 8;
 
 enum Job { Apps, Warm, Search(u64, String) }
+
+/// For the file search's own thread: it answers in milliseconds, Cosmos Index can take seconds.
+enum FindJob { Warm, Search(u64, String) }
 
 #[derive(Default)]
 pub struct Shared {
     pub apps: Option<Vec<AppEntry>>,
     /// (query generation, results or error text)
     pub results: Option<(u64, Result<Vec<Hit>, String>)>,
+    /// Files by their name, with a query generation of their own.
+    pub files: Option<(u64, Result<Files, FindError>)>,
+    /// The file search was switched on, or not.
+    pub find_on: Option<Result<(), FindError>>,
 }
 
 pub struct Launcher {
     tx: Sender<Job>,
+    find: Sender<FindJob>,
+    find_generation: u64,
+    notify: (isize, u32),
     pub shared: Arc<Mutex<Shared>>,
     pub index_exe: Option<std::path::PathBuf>,
     generation: u64,
@@ -97,7 +113,19 @@ impl Launcher {
                 if warm { let _ = galaxy_index_client::ensure_server(); }
             }
         }).ok();
-        Launcher { tx, shared, index_exe, generation: 0, refreshed: None }
+        let (find, rx) = channel::<FindJob>();
+        let sh = shared.clone();
+        std::thread::Builder::new().name("file-search".into()).stack_size(256 << 10).spawn(move || {
+            while let Ok(job) = rx.recv() {
+                // only the newest search matters while typing
+                let job = rx.try_iter().fold(job, |old, new| if matches!(new, FindJob::Search(..)) { new } else { old });
+                let FindJob::Search(g, q) = job else { let _ = galaxy_find_client::warm(); continue };
+                let r = galaxy_find_client::search(&galaxy_find_client::Query { text: &q, root: None, hidden: false, limit: FILES });
+                sh.lock().unwrap().files = Some((g, r));
+                unsafe { let _ = PostMessageW(Some(HWND(target as _)), msg, WPARAM(0), LPARAM(0)); }
+            }
+        }).ok();
+        Launcher { tx, find, find_generation: 0, notify: (target, msg), shared, index_exe, generation: 0, refreshed: None }
     }
 
     /// Refresh the app list in the background when it's missing or older than a minute.
@@ -111,6 +139,7 @@ impl Launcher {
     pub fn load_apps(&mut self) {
         self.refresh_apps();
         if self.index_exe.is_some() && !crate::modules::safe() { let _ = self.tx.send(Job::Warm); }
+        if !crate::modules::safe() { let _ = self.find.send(FindJob::Warm); }
     }
 
     /// A Start menu folder changed (an app was installed or removed): read the list again now.
@@ -121,6 +150,23 @@ impl Launcher {
 
     /// Load the app list only (start-up, off the UI thread), without waking Cosmos Index.
     pub fn load_apps_only(&mut self) { self.refresh_apps(); }
+
+    /// Look for files by name; returns the search's generation (older results are ignored).
+    pub fn search_files(&mut self, q: &str) -> u64 {
+        self.find_generation += 1;
+        if !crate::modules::safe() && !q.trim().is_empty() { let _ = self.find.send(FindJob::Search(self.find_generation, q.trim().to_string())); }
+        self.find_generation
+    }
+
+    /// Switch the file search on: Windows asks for an administrator. The answer comes in `find_on`.
+    pub fn turn_on_find(&self) {
+        let (sh, (target, msg)) = (self.shared.clone(), self.notify);
+        let _ = std::thread::Builder::new().name("file-search-on".into()).spawn(move || {
+            let r = galaxy_find_client::turn_on();
+            sh.lock().unwrap().find_on = Some(r);
+            unsafe { let _ = PostMessageW(Some(HWND(target as _)), msg, WPARAM(0), LPARAM(0)); }
+        });
+    }
 
     /// Start an index search; returns its generation (older results are ignored).
     pub fn search(&mut self, q: &str) -> u64 {

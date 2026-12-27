@@ -23,9 +23,13 @@ pub struct Settings {
     pub zoom_pct: u32,
     /// The one-time "still running in the tray" hint was shown.
     pub tray_hint_shown: bool,
+    /// Discord has sent a notification since signing in: its own switch, off at first in every web window, is on.
+    pub discord_notified: bool,
+    /// How often we said that the switch still looks off.
+    pub notif_hints: u32,
 }
 impl Default for Settings {
-    fn default() -> Self { Settings { close_to_tray: true, notifications: true, galaxy_look: true, zoom_pct: 100, tray_hint_shown: false } }
+    fn default() -> Self { Settings { close_to_tray: true, notifications: true, galaxy_look: true, zoom_pct: 100, tray_hint_shown: false, discord_notified: false, notif_hints: 0 } }
 }
 
 fn path() -> std::path::PathBuf { data_dir().join("settings.json") }

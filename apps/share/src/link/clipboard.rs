@@ -43,10 +43,23 @@ unsafe fn global_bytes(h: HANDLE) -> Option<Vec<u8>> { unsafe {
     Some(v)
 } }
 
-/// What's on the clipboard now, unless we put it there ourselves.
+/// Password managers and Windows itself mark what no other program should keep or pass on.
+/// (The clipboard is open.)
+fn is_secret() -> bool {
+    unsafe {
+        let has = |f| { let f = RegisterClipboardFormatW(f); (f != 0 && IsClipboardFormatAvailable(f).is_ok()).then_some(f) };
+        if has(w!("ExcludeClipboardContentFromMonitorProcessing")).is_some() || has(w!("Clipboard Viewer Ignore")).is_some() { return true; }
+        // these two hold a number, 0 = no
+        [w!("CanUploadToCloudClipboard"), w!("CanIncludeInClipboardHistory")].into_iter().filter_map(has)
+            .any(|f| GetClipboardData(f).ok().and_then(|h| global_bytes(h)).is_some_and(|b| b.iter().take(4).all(|x| *x == 0)))
+    }
+}
+
+/// What's on the clipboard now, unless we put it there ourselves or it's a password.
 pub fn read_changed() -> Option<Clip> {
     if unsafe { GetClipboardSequenceNumber() } == OURS.load(Ordering::Relaxed) { return None; }
     let _o = Open::new()?;
+    if is_secret() { return None; }
     unsafe {
         if IsClipboardFormatAvailable(CF_UNICODETEXT).is_ok() {
             let b = global_bytes(GetClipboardData(CF_UNICODETEXT).ok()?)?;
@@ -163,4 +176,30 @@ fn png_to_dib(data: &[u8]) -> Option<Vec<u8>> {
         }
     }
     Some(dib)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a password manager would do. (Uses the real clipboard, so it's run by hand.)
+    #[test]
+    #[ignore = "overwrites the clipboard"]
+    fn passwords_stay_here() {
+        let copy = |mark: Option<(windows::core::PCWSTR, &[u8])>| {
+            let _o = Open::new().unwrap();
+            unsafe { EmptyClipboard().unwrap(); }
+            assert!(set(CF_UNICODETEXT, &"secret\0".encode_utf16().flat_map(|c| c.to_le_bytes()).collect::<Vec<_>>()));
+            if let Some((f, v)) = mark { assert!(set(unsafe { RegisterClipboardFormatW(f) }, v)); }
+        };
+        let read = || matches!(read_changed(), Some(Clip::Text(s)) if s == "secret");
+        copy(None);
+        assert!(read());
+        for f in [w!("ExcludeClipboardContentFromMonitorProcessing"), w!("Clipboard Viewer Ignore"), w!("CanUploadToCloudClipboard"), w!("CanIncludeInClipboardHistory")] {
+            copy(Some((f, &[0; 4])));
+            assert!(!read(), "{}", unsafe { f.display() });
+        }
+        copy(Some((w!("CanUploadToCloudClipboard"), &[1, 0, 0, 0])));
+        assert!(read());
+    }
 }

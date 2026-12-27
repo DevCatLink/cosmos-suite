@@ -368,7 +368,7 @@ impl App {
         let lt = self.time - l.start;
         match &l.kind {
             LayerKind::Solid { w, h, .. } | LayerKind::Adjustment { w, h } => Some([0.0, 0.0, *w as f32, *h as f32]),
-            LayerKind::Footage { id } => self.media.get(*id).filter(|f| f.ready).map(|f| [0.0, 0.0, f.w as f32, f.h as f32]),
+            LayerKind::Footage { id } => self.media.get(*id).filter(|f| f.ready && f.kind != crate::media::Kind::Sound).map(|f| [0.0, 0.0, f.w as f32, f.h as f32]),
             LayerKind::Precomp { comp } => self.proj.comp(*comp).map(|c| [0.0, 0.0, c.w as f32, c.h as f32]),
             LayerKind::Shape(s) => { let sz = s.size.at2(lt); Some([-sz[0].abs() * 0.5, -sz[1].abs() * 0.5, sz[0].abs() * 0.5, sz[1].abs() * 0.5]) }
             LayerKind::Text(t) => Some(self.text_bounds.get(&l.id).copied().unwrap_or_else(|| {
@@ -546,7 +546,45 @@ impl App {
                 n += 1;
             }
         }
-        self.status = if n == 0 { "Nothing to import: pick images or videos.".into() } else { format!("Importing {n} file{}…", if n == 1 { "" } else { "s" }) };
+        self.status = if n == 0 { "Nothing to import: pick images, videos or sound files.".into() } else { format!("Importing {n} file{}…", if n == 1 { "" } else { "s" }) };
+    }
+
+    /// The user showed where a file is that couldn't be opened. Others with their name in the same
+    /// folder come back with it: usually the whole folder was moved.
+    pub fn found_footage(&mut self, id: u64, path: PathBuf) {
+        let dir = path.parent().map(Path::to_path_buf);
+        let mut found = vec![(id, path)];
+        for f in self.media.items.iter().filter(|f| f.id != id && f.error.is_some() && !f.path.exists()) {
+            if let (Some(d), Some(name)) = (&dir, f.path.file_name()) && d.join(name).is_file() { found.push((f.id, d.join(name))); }
+        }
+        found.retain(|(id, p)| self.media.found_at(*id, p.clone()));
+        // also in the steps to undo: Ctrl+Z must not lose the file again
+        self.hist.amend(&mut self.proj, |p| for f in &mut p.footage {
+            if let Some((_, path)) = found.iter().find(|x| x.0 == f.id) { f.path = path.to_string_lossy().into_owned(); }
+        });
+        self.frame_dirty = true;
+        self.status = match found.len() { 0 => "Cosmos Motion can't use that file.".into(), 1 => "Found. Save the project to keep the new place.".into(), n => format!("Found {n} files there. Save the project to keep the new places.") };
+    }
+
+    /// Files a render of this composition needs and that can't be opened (by name).
+    pub fn missing_in(&self, comp: u64) -> Vec<String> {
+        let (mut todo, mut seen, mut out) = (vec![comp], HashSet::new(), Vec::new());
+        while let Some(c) = todo.pop() {
+            if !seen.insert(c) { continue; }
+            let Some(c) = self.proj.comp(c) else { continue };
+            for l in &c.layers {
+                match l.kind {
+                    LayerKind::Precomp { comp } => todo.push(comp),
+                    LayerKind::Footage { id } => {
+                        use crate::media::Kind;
+                        let needed = |k| match k { Kind::Image => l.visible, Kind::Video => l.visible || l.audio, Kind::Sound => l.audio };
+                        if let Some(f) = self.media.get(id).filter(|f| f.error.is_some() && needed(f.kind)) && !out.contains(&f.name) { out.push(f.name.clone()); }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        out
     }
 
     pub fn duplicate(&mut self) {
@@ -1032,6 +1070,7 @@ impl App {
         let Ok(bytes) = std::fs::read(&path) else { self.status = format!("Couldn't read {}", path.display()); return None };
         let Ok(mut p) = serde_json::from_slice::<Project>(&bytes) else { self.status = "That file isn't a Cosmos Motion project.".into(); return None };
         p.sanitize();
+        for f in &mut p.footage { f.path = beside_project(PathBuf::from(&f.path), &path).to_string_lossy().into_owned(); }
         self.leave_queue();
         self.clipboard = Clipboard::Empty;
         self.media.clear();
@@ -1057,6 +1096,13 @@ impl App {
     }
 }
 
+/// Where a project's file is: if it is gone, a file of that name next to the project (the folder was
+/// moved or copied to another PC).
+fn beside_project(file: PathBuf, project: &Path) -> PathBuf {
+    if file.exists() { return file; }
+    match (project.parent(), file.file_name()) { (Some(d), Some(n)) if d.join(n).is_file() => d.join(n), _ => file }
+}
+
 /// Centre the anchor, fit oversized footage into the composition (width, height, duration), trim to the clip length.
 fn fit_footage(l: &mut Layer, (cw, ch, cd): (u32, u32, f64), fw: u32, fh: u32, dur: f64, still: bool) {
     l.tf.anchor.v = [fw as f32 * 0.5, fh as f32 * 0.5, 0.0, 0.0];
@@ -1076,6 +1122,18 @@ pub fn timecode(t: f64, fps: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_moved_project_finds_the_files_beside_it() {
+        let dir = std::env::temp_dir().join(format!("motion-beside-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (project, here) = (dir.join("p.galaxymotion"), dir.join("a.mp4"));
+        std::fs::write(&here, b"x").unwrap();
+        assert_eq!(beside_project(PathBuf::from("Q:\\old\\a.mp4"), &project), here);
+        assert_eq!(beside_project(PathBuf::from("Q:\\old\\b.mp4"), &project), PathBuf::from("Q:\\old\\b.mp4"));
+        assert_eq!(beside_project(here.clone(), &dir.join("sub").join("p.galaxymotion")), here);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn renders_never_replace_a_file() {

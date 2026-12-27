@@ -1,4 +1,4 @@
-//! COPY of Cosmos Settings' src/pure/search.rs (0.4.12): every setting it can open, and the German words
+//! COPY of Cosmos Settings' src/pure/search.rs (0.4.18): every setting it can open, and the German words
 //! for them. Don't change it here; take the new file when Settings changes its own.
 #![allow(dead_code)]
 //! One search over every setting, Cosmos and Windows alike. Each entry names the page (its
@@ -207,6 +207,7 @@ pub const INDEX: &[Entry] = &[
     e("bluetooth", "", "Bluetooth", "Add a device", "pair add device headphones earbuds buds"),
     e("bluetooth", "", "Paired devices", "", "paired devices remove unpair headphones buds mouse keyboard"),
     e("bluetooth", "", "Mouse", "Pointer speed", "mouse pointer speed cursor sensitivity"),
+    e("bluetooth", "", "Mouse", "Cosmos pointers", "mouse pointer cursor look style theme scheme arrow mauszeiger zeiger cursor"),
     e("bluetooth", "", "Mouse", "Primary mouse button", "left right handed swap buttons"),
     e("bluetooth", "", "Mouse", "Lines to scroll at a time", "scroll wheel lines"),
     e("bluetooth", "", "Mouse", "Touchpad", "touchpad gestures tap"),

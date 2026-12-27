@@ -103,10 +103,27 @@ impl Drop for AudioOut {
 struct Event(HANDLE);
 impl Drop for Event { fn drop(&mut self) { unsafe { let _ = CloseHandle(self.0); } } }
 
-struct Device { client: IAudioClient, render: IAudioRenderClient, frames: u32, event: Event }
+struct Device { client: IAudioClient, render: IAudioRenderClient, frames: u32, event: Event, id: String }
 
 impl Drop for Device {
     fn drop(&mut self) { unsafe { let _ = self.client.Stop(); } }
+}
+
+/// The endpoint id of Windows' current output device.
+fn default_id() -> Option<String> {
+    unsafe {
+        let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        device_id(&en.GetDefaultAudioEndpoint(eRender, eConsole).ok()?)
+    }
+}
+
+unsafe fn device_id(dev: &IMMDevice) -> Option<String> {
+    unsafe {
+        let p = dev.GetId().ok()?;
+        let s = p.to_string().ok();
+        CoTaskMemFree(Some(p.0 as _));
+        s
+    }
 }
 
 fn open(channels: usize) -> Result<Device, String> {
@@ -149,7 +166,7 @@ fn open(channels: usize) -> Result<Device, String> {
         client.SetEventHandle(event.0).map_err(e)?;
         let frames = client.GetBufferSize().map_err(e)?;
         let render: IAudioRenderClient = client.GetService().map_err(e)?;
-        Ok(Device { client, render, frames, event })
+        Ok(Device { client, render, frames, event, id: device_id(&dev).unwrap_or_default() })
     }
 }
 
@@ -161,6 +178,7 @@ fn render_thread(ring: Arc<Mutex<Ring>>, stop: Arc<AtomicBool>, stats: Arc<Audio
     let mut dev: Option<Device> = None;
     let mut started = false;
     let mut retry = std::time::Instant::now();
+    let mut looked = std::time::Instant::now();
     while !stop.load(Ordering::Acquire) {
         if dev.is_none() {
             if retry > std::time::Instant::now() { std::thread::sleep(std::time::Duration::from_millis(50)); continue; }
@@ -169,8 +187,19 @@ fn render_thread(ring: Arc<Mutex<Ring>>, stop: Arc<AtomicBool>, stats: Arc<Audio
                 Err(e) => { log(&format!("audio: {e}")); retry = std::time::Instant::now() + std::time::Duration::from_secs(2); continue; }
             }
         }
+        // another output became Windows' default (earbuds connected, a monitor plugged in): go there
+        if looked.elapsed() > std::time::Duration::from_secs(1) {
+            looked = std::time::Instant::now();
+            if default_id().is_some_and(|id| dev.as_ref().is_some_and(|d| id != d.id)) {
+                log("audio: the output device changed");
+                dev = None;
+                retry = std::time::Instant::now();
+                continue;
+            }
+        }
         let d = dev.as_ref().unwrap();
-        if started && unsafe { WaitForSingleObject(d.event.0, 100) } != WAIT_OBJECT_0 { continue; }
+        // no signal for 100 ms: the device may be gone, which only the padding call below tells
+        if started && unsafe { WaitForSingleObject(d.event.0, 100) } != WAIT_OBJECT_0 && unsafe { d.client.GetCurrentPadding() }.is_ok() { continue; }
         let padding = match unsafe { d.client.GetCurrentPadding() } {
             Ok(p) => p,
             Err(_) => { dev = None; retry = std::time::Instant::now() + std::time::Duration::from_secs(1); continue; } // device gone

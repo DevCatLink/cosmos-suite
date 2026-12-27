@@ -9,6 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
 use windows::core::{Interface, w};
 use windows_numerics::Vector2;
 
+use crate::app::Page;
 use crate::draw::{col, wtext};
 use crate::events::TabId;
 use crate::theme::Palette;
@@ -19,6 +20,8 @@ const PILL_Y: f32 = 8.0;
 const PILL_H: f32 = 40.0;
 const GAP: f32 = 8.0;
 const PICK_W: f32 = 28.0;
+/// The local AI's button with its name (only the icon in narrow windows).
+const AGENT_W: f32 = 112.0;
 pub const DIVIDER_W: f32 = 8.0;
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -30,12 +33,13 @@ impl R {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub enum Hit { #[default] None, Tab(TabId), TabClose(TabId), Plus, Pick, Split, Gear, Divider, EmptyAccount(u64), Toast, Strip }
+pub enum Hit { #[default] None, Tab(TabId), TabClose(TabId), Plus, Pick, Agent, Split, Gear, Divider, EmptyAccount(u64), Toast, Strip }
 
 pub struct StripLayout {
     pub tabs: Vec<(TabId, R)>,
     pub plus: R,
     pub pick: R,
+    pub agent: R,
     pub split: R,
     pub gear: R,
     pub tabs_right: f32,
@@ -64,9 +68,11 @@ pub fn close_rect(r: &R) -> R {
 pub fn layout(width: f32, tabs: &[TabId], scroll: f32) -> StripLayout {
     let gear = R { x: width - GAP - PILL_H, y: PILL_Y, w: PILL_H, h: PILL_H };
     let split = R { x: gear.x - GAP - PILL_H, ..gear };
+    let aw = if width >= 720.0 { AGENT_W } else { PILL_H };
+    let agent = R { x: split.x - GAP - aw, w: aw, ..gear };
     // "+" and the account chevron are one split pill right after the tabs
     let buttons_w = PILL_H + PICK_W + GAP;
-    let avail = (split.x - GAP * 2.0 - GAP - buttons_w).max(0.0);
+    let avail = (agent.x - GAP * 2.0 - GAP - buttons_w).max(0.0);
     let n = tabs.len().max(1) as f32;
     let tw = (avail / n - GAP).clamp(48.0, 240.0);
     let end = GAP + tabs.len() as f32 * (tw + GAP);
@@ -81,7 +87,7 @@ pub fn layout(width: f32, tabs: &[TabId], scroll: f32) -> StripLayout {
     }
     let plus = R { x: bx, y: PILL_Y, w: PILL_H, h: PILL_H };
     let pick = R { x: plus.x + PILL_H, y: PILL_Y, w: PICK_W, h: PILL_H };
-    StripLayout { tabs: out, plus, pick, split, gear, tabs_right: bx - GAP, max_scroll }
+    StripLayout { tabs: out, plus, pick, agent, split, gear, tabs_right: bx - GAP, max_scroll }
 }
 
 /// Buttons in the empty state ("no tabs"): one per account, centred.
@@ -103,7 +109,7 @@ pub struct View<'a> {
     pub hover: Hit,
     pub dragging: Option<TabId>,
     pub split_on: bool,
-    pub settings_on: bool,
+    pub page: Page,
     pub empty: Option<Vec<(u64, String, u32, R)>>,
     pub panes: Vec<(R, String)>,
     pub divider: Option<R>,
@@ -226,8 +232,8 @@ impl Renderer {
                 let hovered = matches!(v.hover, Hit::Tab(id) | Hit::TabClose(id) if id == tv.id);
                 let bgc = if tv.focused || v.dragging == Some(tv.id) { p.item } else if hovered { p.hover } else { p.card };
                 fill(r, bgc, 1.0, PILL_H / 2.0);
-                if tv.focused && !v.settings_on { stroke(r, tv.color, 0.95, PILL_H / 2.0, 1.5); }
-                else if tv.visible && !v.settings_on { stroke(r, tv.color, 0.45, PILL_H / 2.0, 1.0); }
+                if tv.focused && v.page == Page::None { stroke(r, tv.color, 0.95, PILL_H / 2.0, 1.5); }
+                else if tv.visible && v.page == Page::None { stroke(r, tv.color, 0.45, PILL_H / 2.0, 1.0); }
                 let show_close = tv.focused || hovered;
                 let (cx, cy) = (if compact(r) && !show_close { r.x + r.w / 2.0 } else { r.x + 20.0 }, r.y + r.h / 2.0);
                 // Dot: filled = live, dimmed = sleeping, dim ring = discarded (reloads when opened), ring = loading.
@@ -278,6 +284,17 @@ impl Renderer {
             icon(&l.plus, "\u{E710}", p.text);
             icon(&R { x: l.pick.x - 2.0, y: l.pick.y + 1.0, ..l.pick }, "\u{E70D}", p.muted);
 
+            // The local AI.
+            let on = v.page == Page::Agent;
+            fill(&l.agent, if on { p.accent_bg } else if v.hover == Hit::Agent { p.hover } else { p.card }, 1.0, PILL_H / 2.0);
+            let fg = if on { p.accent_text } else { p.text };
+            icon(&R { w: PILL_H, x: l.agent.x + if l.agent.w > PILL_H { 6.0 } else { 0.0 }, ..l.agent }, "\u{E99A}", fg);
+            if l.agent.w > PILL_H {
+                b.SetColor(&col(fg, 1.0));
+                let tr = R { x: l.agent.x + 42.0, w: l.agent.w - 50.0, ..l.agent };
+                rt.DrawText(&wtext("Local AI"), &self.fmt_tab, &tr.d2d(), &b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+            }
+
             // Split view toggle (drawn: a rounded frame with a divider) and Settings.
             let sbg = if v.split_on { p.accent_bg } else if v.hover == Hit::Split { p.hover } else { p.card };
             fill(&l.split, sbg, 1.0, PILL_H / 2.0);
@@ -287,9 +304,9 @@ impl Renderer {
             stroke(&frame, fg, 1.0, 2.5, 1.3);
             b.SetColor(&col(fg, 1.0));
             rt.DrawLine(Vector2 { X: sx, Y: sy - 6.0 }, Vector2 { X: sx, Y: sy + 6.0 }, &b, 1.3, None);
-            let gbg = if v.settings_on { p.accent_bg } else if v.hover == Hit::Gear { p.hover } else { p.card };
+            let gbg = if v.page == Page::Settings { p.accent_bg } else if v.hover == Hit::Gear { p.hover } else { p.card };
             fill(&l.gear, gbg, 1.0, PILL_H / 2.0);
-            icon(&l.gear, "\u{E713}", if v.settings_on { p.accent_text } else { p.text });
+            icon(&l.gear, "\u{E713}", if v.page == Page::Settings { p.accent_text } else { p.text });
 
             // Toast: a measured accent pill over the right end of the strip (never under the buttons).
             self.toast_rect = None;
@@ -300,9 +317,9 @@ impl Renderer {
                     let mut m = DWRITE_TEXT_METRICS::default();
                     if lay.GetMetrics(&mut m).is_ok() { tw = m.widthIncludingTrailingWhitespace; }
                 }
-                let maxw = (l.split.x - GAP * 2.0 - GAP).max(80.0);
+                let maxw = (l.agent.x - GAP * 2.0 - GAP).max(80.0);
                 let w = (tw + 32.0).min(maxw);
-                let r = R { x: (l.split.x - GAP - w).max(GAP), y: PILL_Y + 4.0, w, h: PILL_H - 8.0 };
+                let r = R { x: (l.agent.x - GAP - w).max(GAP), y: PILL_Y + 4.0, w, h: PILL_H - 8.0 };
                 fill(&r, if v.hover == Hit::Toast && v.toast_action { p.accent } else { p.accent_bg }, 1.0, r.h / 2.0);
                 b.SetColor(&col(if v.hover == Hit::Toast && v.toast_action { p.on_accent } else { p.accent_text }, 1.0));
                 let tr = R { x: r.x + 16.0, w: r.w - 32.0, ..r };
@@ -328,7 +345,7 @@ impl Renderer {
                 rt.DrawText(&wtext("No tabs open"), &self.fmt_big, &D2D_RECT_F { left: 0.0, top: mid - 64.0, right: size.width, bottom: mid - 24.0 }, &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
                 b.SetColor(&col(p.muted, 1.0));
                 let _ = self.fmt_tab.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-                rt.DrawText(&wtext("Open claude.ai with one of your accounts  ·  Ctrl+T"), &self.fmt_tab, &D2D_RECT_F { left: 0.0, top: mid - 20.0, right: size.width, bottom: mid + 8.0 }, &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+                rt.DrawText(&wtext("Open claude.ai with one of your accounts  ·  Ctrl+T, or ask the local AI  ·  Ctrl+Shift+A"), &self.fmt_tab, &D2D_RECT_F { left: 0.0, top: mid - 20.0, right: size.width, bottom: mid + 8.0 }, &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
                 let _ = self.fmt_tab.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
                 for (id, name, color, r) in btns {
                     let hot = v.hover == Hit::EmptyAccount(*id);
@@ -369,7 +386,7 @@ mod tests {
                     let l = layout(width, &ids, scroll);
                     let r = l.tabs[id as usize - 1].1;
                     assert!(r.x >= GAP - 0.01 && r.x + r.w <= l.tabs_right + 0.01, "width {width}, {n} tabs, tab {id}");
-                    assert!(l.pick.x + l.pick.w <= l.split.x, "buttons overlap at width {width}, {n} tabs");
+                    assert!(l.pick.x + l.pick.w <= l.agent.x, "buttons overlap at width {width}, {n} tabs");
                 }
             }
         }

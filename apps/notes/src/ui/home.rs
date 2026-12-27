@@ -45,7 +45,7 @@ fn sidebar(ui: &mut Ui, app: &mut App) {
             let n = count(app, &v);
             if n > 0 { ui.painter().text(r.right_center() - vec2(16.0, 0.0), Align2::RIGHT_CENTER, n.to_string(), FontId::proportional(12.5), MUTED); }
             if let Some(p) = resp.dnd_release_payload::<PathBuf>() { match &v { View::Folder(f) => app.move_to(&p, f), View::All => app.move_to(&p, ""), View::Favourites => app.lib.set_favourite(&p, true), View::Recent => {} } }
-            if let View::Folder(f) = &v { resp.context_menu(|ui| { let p = app.lib.root.join(f); if menu_item(ui, ic::FOLDER, "Show in Explorer", "").clicked() { crate::system::reveal_in_explorer(&p); } if menu_item(ui, ic::TRASH, "Delete folder…", "").clicked() { app.ask = Some(Ask::Delete(p)); } }); }
+            if let View::Folder(f) = &v { resp.context_menu(|ui| { let p = app.lib.root.join(f); if menu_item(ui, ic::FOLDER, "Show in Explorer", "").clicked() { crate::system::reveal_in_explorer(&p); } if menu_item(ui, ic::PEN, "Rename folder…", "").clicked() { app.ask = Some(Ask::Rename(p.clone(), f.rsplit('/').next().unwrap_or(f).to_string())); } if menu_item(ui, ic::TRASH, "Delete folder…", "").clicked() { app.ask = Some(Ask::Delete(p)); } }); }
             if resp.clicked() { app.lib.view = v; app.lib.scan(); }
         };
         row(ui, app, View::All, ic::ALL, "All notes", 0.0);
@@ -80,6 +80,10 @@ fn notes(ui: &mut Ui, app: &mut App) {
             if icon_pill(ui, ic::PEN, "New note", accent(), pal().on_accent).on_hover_text("A page to write on by hand (Ctrl+N)").clicked() { app.new_note(true); }
             if icon_pill(ui, ic::NOTE, "New document", bg(3), TEXT).on_hover_text("Text, as in Word (Ctrl+Shift+N)").clicked() { app.new_note(false); }
             if icon_pill(ui, ic::FOLDER, "Open", bg(3), TEXT).on_hover_text("Word, PDF, Markdown, text and pictures (Ctrl+O)").clicked() { app.open_dialog(); }
+            if app.lib.view != View::Recent {
+                let by = app.lib.marks.by_name;
+                if icon_sized(ui, ic::LINES, if by { "Sorted by name. Click for the newest first" } else { "Newest first. Click to sort by name" }, by, 38.0, 19.0).clicked() { app.lib.marks.by_name = !by; app.lib.save_marks(); app.lib.scan(); }
+            }
             let w = (ui.available_width() - 12.0).clamp(80.0, 300.0);
             let (r, _) = ui.allocate_exact_size(vec2(w, 38.0), Sense::hover());
             ui.painter().rect_filled(r, 255.0, bg(3));
@@ -155,7 +159,8 @@ fn card_of(ui: &mut Ui, app: &mut App, e: &Entry, r: Rect, resp: egui::Response)
     p.text(pos2(r.left() + 14.0, r.bottom() - 28.0), Align2::LEFT_TOP, sub, FontId::proportional(12.0), MUTED);
     let s = Rect::from_center_size(pic.right_top() + vec2(-18.0, 18.0), vec2(30.0, 30.0));
     let in_lib = e.path.starts_with(&app.lib.root);
-    if in_lib && (star || resp.hovered()) {
+    // not `hovered`: over the star the card itself isn't, and the star would go away under the pointer
+    if in_lib && (star || resp.contains_pointer()) {
         let b = ui.interact(s, resp.id.with("star"), Sense::click()).on_hover_text(if star { "Remove from favourites" } else { "Add to favourites" });
         ui.painter().circle_filled(s.center(), 15.0, Color32::from_black_alpha(150));
         ic::paint(ui.painter(), s.shrink(6.0), ic::STAR, if star { Color32::from_rgb(0xFF, 0xC8, 0x3D) } else { Color32::WHITE });
@@ -167,6 +172,7 @@ fn card_of(ui: &mut Ui, app: &mut App, e: &Entry, r: Rect, resp: egui::Response)
         ui.set_min_width(210.0);
         if menu_item(ui, ic::NOTE, "Open", "").clicked() { app.open(&e.path); }
         if menu_item(ui, ic::PEN, "Rename…", "").clicked() { app.ask = Some(Ask::Rename(e.path.clone(), e.name.clone())); }
+        if in_lib && menu_item(ui, ic::COPY, "Duplicate", "").clicked() { app.duplicate(&e.path); }
         if in_lib && menu_item(ui, ic::STAR, if star { "Remove from favourites" } else { "Add to favourites" }, "").clicked() { app.lib.set_favourite(&e.path, !star); }
         if in_lib && !app.lib.folders.is_empty() { ui.menu_button("Move to", |ui| { let mut to = None; if menu_item(ui, "", "All notes", "").clicked() { to = Some(String::new()); } for f in &app.lib.folders { if menu_item(ui, ic::FOLDER, f, "").clicked() { to = Some(f.clone()); } } if let Some(t) = to { app.move_to(&e.path, &t); } }); }
         if menu_item(ui, ic::FOLDER, "Show in Explorer", "").clicked() { crate::system::reveal_in_explorer(&e.path); }

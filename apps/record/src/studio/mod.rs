@@ -6,6 +6,13 @@ pub mod check;
 mod engine;
 mod find;
 mod model;
+/// Where the tracks of a film begin.
+#[path = "../../../common/media/mp4.rs"]
+#[allow(dead_code)]
+mod mp4;
+mod pictures;
+mod player;
+mod programs;
 mod render;
 pub mod rtmp;
 mod secret;

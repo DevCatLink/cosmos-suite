@@ -157,3 +157,29 @@ impl ShareInterop {
         unsafe { (self.vtbl().show_share_ui_for_window)(self.0.as_raw(), hwnd).ok() }
     }
 }
+
+/// Bring one of our windows to the front with the keyboard, also when it was opened by a keyboard
+/// hook while another app is in use: Windows then refuses a plain SetForegroundWindow.
+pub fn take_front(h: HWND) -> bool {
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY};
+    use windows::Win32::UI::WindowsAndMessaging::{BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsHungAppWindow, SetForegroundWindow};
+    unsafe {
+        if SetForegroundWindow(h).as_bool() && GetForegroundWindow() == h { return true; }
+        let fg = GetForegroundWindow();
+        let (theirs, ours) = (GetWindowThreadProcessId(fg, None), GetCurrentThreadId());
+        // (never tied to a frozen program: we would freeze with it)
+        if theirs != 0 && theirs != ours && !IsHungAppWindow(fg).as_bool() {
+            let _ = AttachThreadInput(theirs, ours, true);
+            let _ = SetForegroundWindow(h);
+            let _ = BringWindowToTop(h);
+            let _ = AttachThreadInput(theirs, ours, false);
+        }
+        if GetForegroundWindow() == h { return true; }
+        // a key that means nothing (0xE8), so that the last input is ours
+        let k = |up: bool| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0xE8), dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } } };
+        SendInput(&[k(false), k(true)], std::mem::size_of::<INPUT>() as i32);
+        let _ = SetForegroundWindow(h);
+        GetForegroundWindow() == h
+    }
+}

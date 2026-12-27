@@ -40,6 +40,7 @@ pub const APPS: &[AppInfo] = &[
     AppInfo { id: "Music", optional: true },
     AppInfo { id: "Lounge", optional: true },
     AppInfo { id: "Notes", optional: true },
+    AppInfo { id: "Trade", optional: true },
 ];
 
 /// The taskbar replaces the Windows one, so it is closed with `--quit` and given back with
@@ -68,7 +69,14 @@ pub fn old_names(app: &str) -> Vec<String> {
 /// Programs of an app that keep running when its window is closed, in the app's folder. The first one
 /// is started with `--background` and ended with `--quit`; the others are its own child processes.
 pub fn helpers(app: &str) -> &'static [&'static str] {
-    if app == "Chat" { &["GalaxyAI.exe", "GalaxyAIEngine.exe", "GalaxyAIEngineNPU.exe"] } else { &[] }
+    if app != "Chat" { return &[]; }
+    &["GalaxyAI.exe", "GalaxyAIEngine.exe", "GalaxyAIEngineNPU.exe", "GalaxyAIEngineGPU.exe", "GalaxyAIEngineDraw.exe", "GalaxyAIEngineDrawGPU.exe"]
+}
+
+/// Programs that only lie in an app's folder until the app needs them: Cosmos Find, which Windows runs
+/// from its own copy in Program Files.
+pub fn extras(app: &str) -> &'static [&'static str] {
+    if app == "Index" { &["GalaxyFind.exe"] } else { &[] }
 }
 
 /// Programs of an app that Windows itself starts, in the app's folder. While Cosmos Shell is on,

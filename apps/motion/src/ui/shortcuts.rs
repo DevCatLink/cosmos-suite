@@ -128,6 +128,37 @@ pub fn open_dialog() -> Option<PathBuf> {
     }
 }
 
+/// Music and other files with only sound (the media window shows photos and videos).
+pub fn import_sound(app: &mut App) {
+    let files = pick_sounds().unwrap_or_default();
+    if !files.is_empty() { app.import(files, false); app.focus_tab(crate::ui::Tab::Project); }
+}
+
+fn pick_sounds() -> Option<Vec<PathBuf>> {
+    let all: Vec<String> = crate::media::SOUND_EXT.iter().map(|e| format!("*.{e}")).collect();
+    let all = HSTRING::from(all.join(";"));
+    unsafe {
+        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        let _ = d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("Sound"), pszSpec: windows::core::PCWSTR(all.as_ptr()) }]);
+        d.SetOptions(d.GetOptions().ok()? | FOS_ALLOWMULTISELECT).ok()?;
+        d.Show(None).ok()?;
+        let r = d.GetResults().ok()?;
+        Some((0..r.GetCount().ok()?).filter_map(|i| result_path(&r.GetItemAt(i).ok()?)).collect())
+    }
+}
+
+/// Where is this file now?
+pub fn find_file(name: &str) -> Option<PathBuf> {
+    let name = HSTRING::from(name);
+    let name = windows::core::PCWSTR(name.as_ptr());
+    unsafe {
+        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        let _ = d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: name, pszSpec: name }, COMDLG_FILTERSPEC { pszName: w!("All files"), pszSpec: w!("*.*") }]);
+        d.Show(None).ok()?;
+        result_path(&d.GetResult().ok()?)
+    }
+}
+
 unsafe fn result_path(it: &IShellItem) -> Option<PathBuf> {
     unsafe {
         let p = it.GetDisplayName(SIGDN_FILESYSPATH).ok()?;

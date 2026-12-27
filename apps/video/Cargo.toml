@@ -1,12 +1,13 @@
 [package]
 name = "splice-rs"
-version = "1.6.2"
+version = "1.7.0"
 edition = "2024"
 license = "GPL-3.0-only"
 
 [dependencies]
 galaxy-window-state = { path = "../common/window_state" }
 galaxy-gfx = { path = "../common/gfx" }
+galaxy-signout = { path = "../common/signout" }
 galaxy-transitions = { path = "../common/gl-transitions" }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 tar = { version = "0.4", default-features = false }

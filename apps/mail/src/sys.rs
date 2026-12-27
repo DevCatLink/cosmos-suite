@@ -120,6 +120,14 @@ pub fn unique_path(dir: &Path, name: &str) -> PathBuf {
     (2..1000).map(|i| dir.join(format!("{stem} ({i}){ext}"))).find(|p| !p.exists()).unwrap_or(p)
 }
 
+/// Windows' mark for files from the internet: Windows warns before it starts such a program, and Office opens such a
+/// document protected. (Only NTFS can hold it; elsewhere this does nothing.)
+pub fn mark_from_internet(p: &Path) {
+    let mut s = p.as_os_str().to_os_string();
+    s.push(":Zone.Identifier");
+    let _ = std::fs::write(s, "[ZoneTransfer]\r\nZoneId=3\r\n");
+}
+
 /// Standard "Open" dialog for attachments (any file type, several files).
 pub fn pick_files() -> Vec<PathBuf> {
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree};

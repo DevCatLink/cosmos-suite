@@ -16,6 +16,7 @@ mod media;
 mod model;
 mod perf;
 mod prepare;
+mod sound;
 mod render;
 mod ui;
 
@@ -73,6 +74,11 @@ struct Runtime {
     title: (String, bool),
     title_stamp: (u64, u64),
     autosave: autosave::Autosave,
+    sound: sound::Player,
+    /// What `sound` was put together from: project state, composition, sounds that are read.
+    sound_of: (u64, u64, usize),
+    /// `play_origin` the sound was started for.
+    heard: Option<(f64, Instant)>,
     /// The graphics device is gone (driver updated or restarted); counts the new ones.
     lost: bool,
     devices: u32,
@@ -108,6 +114,7 @@ impl Runtime {
         };
         perf::mark("window");
         if ws.place(hwnd, true) { window.set_maximized(true); }
+        galaxy_signout::watch(hwnd);
         window.set_visible(true);
         let size = window.inner_size();
         perf::mark("window shown");
@@ -151,7 +158,7 @@ impl Runtime {
             ws,
             window, hwnd, applied_look: None, gfx, painter, egui, state, comp, dec, app, cache, last_proj, rev: 0, shown: None, job: None,
             next_repaint: None, last_frame: Instant::now(), fps_avg: 0.0, perf: if perf::enabled() { perf::Perf::new() } else { None },
-            ram_cursor: 0, partial: None, last_power: (false, false), last_gc: Instant::now(), title: (String::new(), false), title_stamp: (u64::MAX, 0), autosave: Default::default(), lost: false, devices: 1,
+            ram_cursor: 0, partial: None, last_power: (false, false), last_gc: Instant::now(), title: (String::new(), false), title_stamp: (u64::MAX, 0), autosave: Default::default(), sound: Default::default(), sound_of: (u64::MAX, 0, 0), heard: None, lost: false, devices: 1,
         })
     }
 
@@ -298,6 +305,8 @@ impl Runtime {
         self.cache.validate(key);
         let (fps, w0, w1, dur) = { let c = self.app.comp(); (c.fps, c.work[0], c.work[1], c.duration) };
         let (f0, f1) = ((w0 * fps).round() as i64, ((w1.min(dur)) * fps).round() as i64 - 1);
+        let of = (self.rev, key.comp, self.app.media.sounds());
+        if self.sound_of != of { self.sound_of = of; self.sound.set(sound::pieces(&self.app.proj, &self.app.media, self.app.comp())); }
         let mut render_ms = None;
         let mut preview_frame = false;
         match self.app.ram {
@@ -327,12 +336,21 @@ impl Runtime {
             Ram::Playing | Ram::Off if self.app.playing || self.app.ram == Ram::Playing => {
                 let span = ((f1 - f0 + 1).max(1)) as f64 / fps;
                 let mut t = self.app.play_origin.0 + self.app.play_origin.1.elapsed().as_secs_f64();
+                // the picture follows what is heard, should the two drift apart
+                if self.heard == Some(self.app.play_origin) && let Some(c) = self.sound.clock() && (c - t).abs() > 0.03 {
+                    t = c;
+                    self.app.play_origin = (t, Instant::now());
+                    self.heard = Some(self.app.play_origin);
+                }
                 if t >= w0 + span || t < w0 - 1e-6 {
                     // loop the work area
                     let off = (t - w0).rem_euclid(span);
                     t = w0 + off;
                     self.app.play_origin = (t, Instant::now());
                 }
+                // begun, jumped or looped
+                if !self.sound.any() { if self.heard.take().is_some() { self.sound.stop(); } }
+                else if self.heard != Some(self.app.play_origin) { self.heard = Some(self.app.play_origin); self.sound.start(t); }
                 let f = ((t * fps).floor() as i64).clamp(f0, f1.max(f0));
                 self.app.time = f as f64 / fps;
                 preview_frame = self.cache.contains(f);
@@ -340,6 +358,7 @@ impl Runtime {
             }
             _ => {}
         }
+        if !self.app.playing && self.app.ram != Ram::Playing && self.heard.take().is_some() { self.sound.stop(); }
 
         // ---- viewer frame
         if self.app.frame_dirty && !self.app.ram_caching() {
@@ -424,6 +443,17 @@ impl Runtime {
             else { [lib, gc, perf_tick, self.autosave.due().map(|d| d.max(Instant::now() + Duration::from_millis(200))), (delay < Duration::from_secs(3600)).then(|| Instant::now() + delay)].into_iter().flatten().min() };
     }
 
+    /// Windows is about to end the session. The copy written here is offered at the next start.
+    fn session_ends(&mut self, a: galaxy_signout::Ask) {
+        self.save_placement();
+        if self.app.is_dirty() { self.autosave.tick(&self.app.proj, self.app.project_path.as_deref(), true); }
+        self.autosave.wait();
+        match a {
+            galaxy_signout::Ask::MayEnd => if self.app.rq_active { galaxy_signout::hold("The render queue isn't finished."); }
+            galaxy_signout::Ask::Ends => if let Some((job, _)) = self.job.take() { discard(job); }
+        }
+    }
+
     /// Render queue: one item at a time, inside the frame loop with a time budget.
     fn render_queue(&mut self) {
         let app = &mut self.app;
@@ -438,12 +468,19 @@ impl Runtime {
             app.rq_progress = None;
             return;
         }
-        if !app.rq_active { return; }
+        if !app.rq_active { galaxy_signout::done(); return; }
         if self.job.is_none() {
             if app.media.busy() { return; } // files still being read would be missing in the render
             let Some(i) = app.rq.iter().position(|it| it.status == RqStatus::Queued) else { app.rq_active = false; app.rq_progress = None; return };
             let it = app.rq[i].clone();
             let Some(c) = app.proj.comp(it.comp) else { app.rq[i].status = RqStatus::Failed("composition was deleted".into()); return };
+            let missing = app.missing_in(it.comp);
+            if !missing.is_empty() {
+                let one = missing.len() == 1;
+                app.rq[i].status = RqStatus::Failed(format!("Can't open {}. Click {} in the Project panel to say where {} now, or switch the layer off (picture and sound).",
+                    missing.join(", "), if one { "it" } else { "them" }, if one { "it is" } else { "they are" }));
+                return;
+            }
             let name: String = it.name.chars().filter(|ch| !"\\/:*?\"<>|".contains(*ch)).collect();
             let name = if name.trim().is_empty() { "Render".to_string() } else { name };
             let _ = std::fs::create_dir_all(&it.folder);
@@ -451,7 +488,7 @@ impl Runtime {
             let (t0, t1) = if it.work_area { (c.work[0], c.work[1].min(c.duration)) } else { (0.0, c.duration) };
             let s = export::Settings {
                 path: path.clone(), prefix: name, format: it.format, w: (c.w as f32 * it.scale).round() as u32, h: (c.h as f32 * it.scale).round() as u32,
-                fps: c.fps, bitrate_kbps: (it.mbps * 1000.0) as u32, hardware: true, t0, t1,
+                fps: c.fps, bitrate_kbps: (it.mbps * 1000.0) as u32, hardware: true, t0, t1, sound: sound::pieces(&app.proj, &app.media, c),
             };
             match export::Job::begin(&self.gfx.device, self.dec.manager(), s) {
                 Ok(j) => { app.rq[i].status = RqStatus::Rendering; self.job = Some((j, app.proj.clone())); app.stop(); }
@@ -483,13 +520,13 @@ impl Runtime {
         }
         app.rq_progress = Some((job.progress(), job.eta_secs(), job.fps()));
         if let Some(r) = result {
-            let path = job.settings.path.clone();
+            let (path, silent) = (job.settings.path.clone(), job.silent);
             if let Some((job, _)) = self.job.take() { if r.is_err() { discard(job); } }
             self.dec.clear();
             app.rq_progress = None;
             match r {
                 Ok(()) => {
-                    app.status = format!("Rendered {}", path.display());
+                    app.status = format!("Rendered {}{}", path.display(), if silent { " without its sound: this PC has no AAC encoder" } else { "" });
                     if app.rq[i].send_to_video && path.is_file() {
                         if let Err(e) = assoc::open_video(&path) { app.status = e; }
                     }
@@ -539,6 +576,7 @@ impl ApplicationHandler for Handler {
         rt.state.set_clipboard_shortcuts(rt.egui.egui_wants_keyboard_input());
         let resp = rt.state.on_window_event(&rt.window, &event);
         match event {
+            WindowEvent::CloseRequested if let Some(a) = galaxy_signout::asked() => rt.session_ends(a),
             // ask to save unsaved changes first (the dialog sets app.quit)
             WindowEvent::CloseRequested => { rt.save_placement(); rt.app.request(app::AfterSave::Quit); rt.window.request_redraw(); }
             WindowEvent::Moved(_) => rt.note_placement(),

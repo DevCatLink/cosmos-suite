@@ -7,7 +7,7 @@ use crate::app::{App, RqStatus};
 use crate::export::Format;
 
 pub fn ui(ui: &mut Ui, app: &mut App) {
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         if cmd(ui, format!("{}  Add current composition", ic::ADD)).on_hover_text("Ctrl+M").clicked() { app.add_to_queue(false); }
         let queued = app.rq.iter().any(|i| i.status == RqStatus::Queued);
         if app.rq_active {
@@ -38,7 +38,8 @@ pub fn ui(ui: &mut Ui, app: &mut App) {
         let item = &mut it;
         let editable = item.status == RqStatus::Queued;
         egui::Frame::new().fill(bg(3)).corner_radius(GROUP_R).inner_margin(egui::Margin::same(16)).show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            let width = ui.available_width();
+            ui.set_width(width);
             ui.horizontal_wrapped(|ui| {
                 ui.add_enabled_ui(editable, |ui| {
                     let cname = comps.iter().find(|c| c.0 == item.comp).map(|c| c.1.clone()).unwrap_or_default();
@@ -58,11 +59,11 @@ pub fn ui(ui: &mut Ui, app: &mut App) {
                     });
                     if item.format.is_video() {
                         ui.add(egui::Slider::new(&mut item.mbps, 2.0..=80.0).clamping(egui::SliderClamping::Edits).suffix(" Mbit/s").integer());
-                        ui.checkbox(&mut item.send_to_video, "Open in Cosmos Studio when done");
+                        ui.checkbox(&mut item.send_to_video, "Open in Studio when done");
                     }
                 });
             });
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new("Output").color(SUBTLE).size(13.0));
                 ui.add_enabled(editable, egui::TextEdit::singleline(&mut item.name).desired_width(160.0));
                 ui.label(RichText::new(format!("in {}", item.folder.display())).color(MUTED).size(12.0));
@@ -89,7 +90,10 @@ pub fn ui(ui: &mut Ui, app: &mut App) {
                         if let Some(Err(e)) = r { app.status = e; }
                     });
                 }
-                RqStatus::Failed(e) => { ui.label(RichText::new(format!("Failed: {e}")).color(DANGER).size(12.5)); }
+                RqStatus::Failed(e) => {
+                    // the controls above can be wider than a narrow panel, the reason has to be readable
+                    ui.scope(|ui| { ui.set_max_width(width); ui.label(RichText::new(format!("Failed: {e}")).color(DANGER).size(12.5)); });
+                }
             }
             if !matches!(item.status, RqStatus::Rendering) && ui.add(egui::Button::new(RichText::new(format!("{}  Remove", ic::DELETE)).size(12.5).color(DANGER)).fill(egui::Color32::TRANSPARENT).corner_radius(255)).clicked() {
                 remove = Some(i);

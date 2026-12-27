@@ -146,6 +146,10 @@ pub struct DeliverState {
     pub message: String,
     /// An older video had the wanted name, so this one got a number.
     pub kept_older: bool,
+    /// Files on the timeline that can't be opened: asked about before rendering.
+    pub missing: Vec<String>,
+    /// The answer to "Render" is below the button: scroll it into view once.
+    pub reveal: bool,
 }
 
 pub struct Preset { pub name: &'static str, pub detail: &'static str, pub codec: Codec, pub size: Option<(u32, u32)>, pub mbps: f32 }
@@ -183,6 +187,8 @@ pub struct App {
     saved: Option<Vec<u8>>,
     /// The "Save changes?" question is on screen.
     pub leaving: Option<Leave>,
+    /// Everything is saved and the question is only about the export that is running.
+    pub leaving_export: bool,
     /// It just appeared: put the keyboard focus on Save.
     pub leaving_new: bool,
     pub hist: History,
@@ -309,14 +315,14 @@ impl App {
         let us = UserSettings::load();
         let videos = std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("Videos")).unwrap_or_else(|| PathBuf::from("."));
         App {
-            proj: Project::default(), saved: None, leaving: None, leaving_new: false, hist: History::new(), lib: Library::new(), sel: Vec::new(),
+            proj: Project::default(), saved: None, leaving: None, leaving_export: false, leaving_new: false, hist: History::new(), lib: Library::new(), sel: Vec::new(),
             playhead: 0.0, playing: false, speed: 1.0, play_origin: (0.0, Instant::now()),
             tool: Tool::Select, snapping: true, linked: true, px_per_sec: 60.0, scroll: 0.0, vscroll: 0.0,
             dock: default_dock(), lib_tab: LibTab::Media, fx_category: "All", search: String::new(),
             quality: match us.default_quality { 1 => Quality::Full, 2 => Quality::Half, 3 => Quality::Quarter, _ => Quality::Auto }, program_tex: None, viewer_px: (960, 540), frame_dirty: true,
             deliver: DeliverState {
                 preset: 0, codec: Codec::H264, width: 1920, height: 1080, fps: None, bitrate_mbps: 16.0, hardware: true,
-                name: "Untitled Project".into(), folder: videos, last_output: None, message: String::new(), kept_older: false,
+                name: "Untitled Project".into(), folder: videos, last_output: None, message: String::new(), kept_older: false, missing: Vec::new(), reveal: false,
             },
             export_request: None, export_progress: None, cancel_export: false, status: String::new(),
             project_path: None, mark: (None, None), pending_undo: None, gpu_name, hw_decode, fit_request: false, scrubbing: false, perf_hud: false, backdrop: us.backdrop, translucent_ok: true, palette: us.palette, viewer_snap: us.viewer_snap,
@@ -780,13 +786,21 @@ impl App {
         }
     }
 
-    pub fn request_export(&mut self) {
+    /// `anyway`: also when files on the timeline can't be opened (their clips are black or silent then).
+    pub fn request_export(&mut self, anyway: bool) {
+        self.deliver.reveal = true;
+        self.deliver.missing.clear();
+        self.deliver.message.clear();
         if self.proj.clips.is_empty() { self.deliver.message = "The timeline is empty: add some clips first.".into(); return; }
         let n = self.still_importing();
         if n > 0 {
             self.deliver.message = if n == 1 { "One file on the timeline is still being imported. Try again in a moment.".into() }
                 else { format!("{n} files on the timeline are still being imported. Try again in a moment.") };
             return;
+        }
+        if !anyway {
+            self.deliver.missing = self.used_media().filter(|m| m.error.is_some()).map(|m| m.name.clone()).collect();
+            if !self.deliver.missing.is_empty() { return; }
         }
         let ext = "mp4";
         let mut name: String = self.deliver.name.chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect();
@@ -805,12 +819,34 @@ impl App {
         self.stop();
     }
 
-    /// How many files on the timeline are still being read. Exporting now would leave them black or silent.
-    fn still_importing(&self) -> usize {
+    /// The files on the timeline, each once.
+    fn used_media(&self) -> impl Iterator<Item = &crate::media::Media> {
         let mut m: Vec<usize> = self.proj.clips.iter().filter(|c| c.enabled).filter_map(|c| c.media).collect();
         m.sort_unstable();
         m.dedup();
-        m.into_iter().filter_map(|i| self.lib.items.get(i)).filter(|m| m.importing()).count()
+        m.into_iter().filter_map(|i| self.lib.items.get(i))
+    }
+
+    /// The user showed where a file is that couldn't be opened. Others with their name in the same
+    /// folder come back with it: usually the whole folder was moved.
+    pub fn found_media(&mut self, idx: usize, path: PathBuf) {
+        let dir = path.parent().map(Path::to_path_buf);
+        self.lib.found_at(idx, path);
+        let mut n = 1;
+        for i in 0..self.lib.items.len() {
+            let m = &self.lib.items[i];
+            if m.error.is_none() || m.path.exists() { continue; }
+            if let (Some(d), Some(name)) = (&dir, m.path.file_name()) && d.join(name).is_file() { let p = d.join(name); self.lib.found_at(i, p); n += 1; }
+        }
+        self.dec_reset = true;
+        self.frame_dirty = true;
+        self.deliver.missing.clear();
+        self.status = if n == 1 { "Found. Save the project to keep the new place.".into() } else { format!("Found {n} files there. Save the project to keep the new places.") };
+    }
+
+    /// How many files on the timeline are still being read. Exporting now would leave them black or silent.
+    fn still_importing(&self) -> usize {
+        self.used_media().filter(|m| m.importing()).count()
     }
 
     // ------------------------------------------------------------------ project files
@@ -825,7 +861,9 @@ impl App {
     pub fn leave(&mut self, to: Leave) {
         // the running export reads this project's media
         if matches!(to, Leave::Open { .. }) && self.export_progress.is_some() { self.status = "Wait for the export to finish, then open the project.".into(); return; }
-        if self.unsaved() { self.leaving = Some(to); self.leaving_new = true; } else { self.leave_now(to); }
+        let unsaved = self.unsaved();
+        self.leaving_export = !unsaved && self.export_progress.is_some();
+        if unsaved || self.leaving_export { self.leaving = Some(to); self.leaving_new = true; } else { self.leave_now(to); }
     }
 
     /// Carry it out without asking (nothing to lose, or already answered).
@@ -900,7 +938,7 @@ impl App {
         let copy = crate::autosave::is_copy(&path);
         self.lib = Library::new();
         // a file listed twice is imported once: point its clips at that one
-        let at: Vec<usize> = p.media_paths.iter().map(|mp| self.lib.import(PathBuf::from(mp))).collect();
+        let at: Vec<usize> = p.media_paths.iter().map(|mp| self.lib.import(beside_project(PathBuf::from(mp), &path))).collect();
         for c in &mut p.clips { c.media = c.media.and_then(|m| at.get(m).copied()); }
         p.sanitize(self.lib.items.len());
         self.proj = p;
@@ -944,6 +982,13 @@ fn is_unsaved(proj: &Project, media: Vec<String>, saved: Option<&[u8]>) -> bool 
 
 /// Same file as far as Windows is concerned (names ignore upper/lower case).
 fn same_path(a: &Path, b: &Path) -> bool { a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase() }
+
+/// Where a project's file is: if it is gone, a file of that name next to the project (the folder was
+/// moved or copied to another PC).
+fn beside_project(media: PathBuf, project: &Path) -> PathBuf {
+    if media.exists() { return media; }
+    match (project.parent(), media.file_name()) { (Some(d), Some(n)) if d.join(n).is_file() => d.join(n), _ => media }
+}
 
 /// `folder\name.ext`, or "name (2).ext", "name (3).ext"… while `taken`.
 fn free_path(folder: &Path, name: &str, ext: &str, taken: impl Fn(&Path) -> bool) -> PathBuf {
@@ -995,6 +1040,18 @@ pub fn chan_name(c: &Clip, ch: Chan) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_moved_project_finds_its_files() {
+        let d = std::env::temp_dir().join(format!("studio-moved-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("old")).unwrap();
+        for f in ["here.mp4", "old/there.mp4", "there.mp4"] { std::fs::write(d.join(f), b"x").unwrap(); }
+        let p = d.join("a.galaxyvideo");
+        assert_eq!(beside_project(d.join("gone/here.mp4"), &p), d.join("here.mp4"));
+        assert_eq!(beside_project(d.join("old/there.mp4"), &p), d.join("old/there.mp4"));
+        assert_eq!(beside_project(d.join("gone/lost.mp4"), &p), d.join("gone/lost.mp4"));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 
     #[test]
     fn export_name_steps_aside_for_existing_files() {

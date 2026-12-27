@@ -792,13 +792,14 @@ dependencies = [
 
 [[package]]
 name = "galaxy-music"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "egui",
  "egui-winit",
  "galaxy-gfx",
  "galaxy-picker",
  "galaxy-power",
+ "galaxy-signout",
  "galaxy-window-state",
  "galaxy_update",
  "getrandom 0.3.4",
@@ -831,6 +832,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "galaxy-signout"
+version = "1.0.0"
+dependencies = [
+ "windows 0.101.0",
+]
+
+[[package]]
 name = "galaxy-window-state"
 version = "1.0.1"
 dependencies = [
@@ -841,7 +849,7 @@ dependencies = [
 
 [[package]]
 name = "galaxy_update"
-version = "1.4.2"
+version = "1.4.3"
 dependencies = [
  "ed25519-dalek",
  "egui",

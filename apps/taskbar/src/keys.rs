@@ -48,7 +48,8 @@ struct State {
     rctrl: bool,
     /// Print on its own starts Cosmos Select; we kept its press from Windows.
     print: bool,
-    print_taken: bool,
+    print_was: crate::keys_logic::PrintState,
+    print_at: Option<Instant>,
     /// Shell mode (no Explorer): a lone Win opens our Start menu, nothing to keep from Windows.
     win: bool,
     /// Cosmos Start menu with Explorer running: a lone Win is kept from Windows completely, so its
@@ -86,7 +87,7 @@ struct State {
 
 /// Shared by the hook's thread and the UI thread; held only for moments, never across a call that
 /// can run the hook again.
-static ST: Mutex<State> = Mutex::new(State { rctrl: false, print: false, print_taken: false, win: false, win_start: false, win_held: false, win_armed: false, win_kept: false, win_right: false, win_seen: None, logging: false, alt_space: false, lalt: false, space_taken: false, win_n: false, n_taken: false, arrows: 0, alt_tab: false, switching: false, switch_taken: [0; 4], armed: None, log: VecDeque::new() });
+static ST: Mutex<State> = Mutex::new(State { rctrl: false, print: false, print_was: crate::keys_logic::PrintState { taken: false, seen: false }, print_at: None, win: false, win_start: false, win_held: false, win_armed: false, win_kept: false, win_right: false, win_seen: None, logging: false, alt_space: false, lalt: false, space_taken: false, win_n: false, n_taken: false, arrows: 0, alt_tab: false, switching: false, switch_taken: [0; 4], armed: None, log: VecDeque::new() });
 
 /// The state, also after a panic in the hook (which is caught there).
 fn state() -> MutexGuard<'static, State> { ST.lock().unwrap_or_else(|e| e.into_inner()) }
@@ -105,14 +106,39 @@ pub fn win_report() -> String {
         if WIN_LEAKED.swap(false, Ordering::Relaxed) { "yes" } else { "no" })
 }
 
+/// A key as the keyboard sends it: virtual key and scan code (many Fn keys share 0xFF), extended or not.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Key { pub vk: u32, pub scan: u32, #[serde(default)] pub ext: bool }
+
+impl Key {
+    pub fn name(self) -> String { if self.vk == 0xFF { format!("Fn key 0x{:02X}", self.scan) } else { vk_name(self.vk) } }
+}
+
+/// The extra key for Cosmos Select; and the choice of one: wanted, then the key pressed.
+static EXTRA: Mutex<Option<Key>> = Mutex::new(None);
+static PICKING: AtomicBool = AtomicBool::new(false);
+static PICKED: Mutex<Option<Key>> = Mutex::new(None);
+/// Posted to the bar: a key was picked (`picked`), or Esc ended it.
+pub const WM_PICKED: u32 = WM_APP + 46;
+
+pub fn set_extra(k: Option<Key>) { *EXTRA.lock().unwrap_or_else(|e| e.into_inner()) = k; }
+fn extra() -> Option<Key> { *EXTRA.lock().unwrap_or_else(|e| e.into_inner()) }
+/// A key that was pressed while choosing and can't be used (0: none), shown in the settings only.
+static REFUSED: AtomicU32 = AtomicU32::new(0);
+pub fn pick(on: bool) { REFUSED.store(0, Ordering::Relaxed); PICKING.store(on, Ordering::Relaxed); }
+pub fn refused() -> Option<String> { Some(REFUSED.load(Ordering::Relaxed)).filter(|v| *v != 0).map(vk_name) }
+pub fn picking() -> bool { PICKING.load(Ordering::Relaxed) }
+pub fn picked() -> Option<Key> { PICKED.lock().unwrap_or_else(|e| e.into_inner()).take() }
+
 pub fn vk_name(vk: u32) -> String {
     let n = match vk {
         0xAD => "Volume mute", 0xAE => "Volume down", 0xAF => "Volume up",
         0xB0 => "Media next", 0xB1 => "Media previous", 0xB2 => "Media stop", 0xB3 => "Media play/pause",
         0xB4 => "Launch mail", 0xB5 => "Launch media", 0xB6 => "Launch app 1", 0xB7 => "Launch app 2",
-        0xA6..=0xAC => "Browser key", 0x2C => "Print Screen", 0x5B => "Left Win", 0x5C => "Right Win",
+        0xA6..=0xAC => "Browser key", 0x2C => "Print Screen", 0x2D => "Insert", 0x13 => "Pause", 0x91 => "Scroll Lock", 0x21 => "Page Up", 0x22 => "Page Down", 0x23 => "End", 0x24 => "Home", 0x2E => "Delete", 0x5D => "Menu", 0x5B => "Left Win", 0x5C => "Right Win",
         0xA2 => "Left Ctrl", 0xA3 => "Right Ctrl", 0xA4 => "Left Alt", 0xA5 => "Right Alt", 0xFF => "OEM/Fn (0xFF)",
         0x70..=0x87 => return format!("F{}", vk - 0x6F),
+        0x30..=0x39 | 0x41..=0x5A => return format!("{}", vk as u8 as char),
         _ => return format!("VK 0x{vk:02X}"),
     };
     n.into()
@@ -156,6 +182,8 @@ fn send_spare() -> bool {
 
 /// Silence from a held Win key (it auto-repeats) after which its release must have been missed.
 const WIN_STALE_MS: u128 = 2500;
+/// A held key repeats faster than this (Windows' longest first delay is one second).
+const PRINT_REPEAT_MS: u128 = 1200;
 
 /// Press Esc (closes Windows' Start when it is the window in front).
 pub fn send_escape() {
@@ -168,7 +196,7 @@ fn post(msg: u32) { unsafe { let _ = PostMessageW(Some(HWND(TARGET.load(Ordering
 /// What one hook call decided (acted on only after the state's borrow has ended: SendInput runs
 /// this same hook again, synchronously, for the injected keys; 0.3.4 crashed exactly there).
 #[derive(Default)]
-struct Decision { tap: bool, print: bool, win_tap: bool, replay: Option<bool>, lock: bool, alt_space: bool, win_n: bool, snap: Option<(crate::snap_logic::Key, bool)>, switch: Option<(crate::keys_logic::SwitchAct, bool)>, swallow: bool, entry: Option<String> }
+struct Decision { tap: bool, print: bool, win_tap: bool, replay: Option<bool>, lock: bool, alt_space: bool, win_n: bool, snap: Option<(crate::snap_logic::Key, bool)>, switch: Option<(crate::keys_logic::SwitchAct, bool)>, swallow: bool, entry: Option<String>, note: Option<String> }
 
 thread_local! {
     /// The hook body is running (a panic in it is caught there, see `catching`).
@@ -207,6 +235,23 @@ unsafe fn hook_body(w: WPARAM, l: LPARAM) -> bool {
     let mut d = Decision::default();
     // re-entered while the block below still holds the state (shouldn't happen): pass it on
     if DECIDING.with(|c| c.get()) { return false; }
+    let key = Key { vk: k.vkCode, scan: k.scanCode, ext: k.flags.0 & LLKHF_EXTENDED.0 != 0 };
+    // Settings asked for the next key that isn't one for typing (Esc: none)
+    if down && picking() && (key.vk == VK_ESCAPE.0 as u32 || key.vk == VK_SNAPSHOT.0 as u32 || crate::keys_logic::may_open_select(key.vk)) {
+        pick(false);
+        if key.vk != VK_ESCAPE.0 as u32 {
+            // (its release belongs to this press: it mustn't open Select already)
+            let mut s = state();
+            s.print_was = crate::keys_logic::PrintState { taken: true, seen: true };
+            s.print_at = Some(Instant::now());
+            drop(s);
+            *PICKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(key);
+        }
+        post(WM_PICKED);
+        return true;
+    }
+    if down && picking() { REFUSED.store(key.vk, Ordering::Relaxed); post(WM_KEYLOG); }
+    let own = extra() == Some(key);
     {
         /// Also cleared when the block panics.
         struct Done;
@@ -235,6 +280,10 @@ unsafe fn hook_body(w: WPARAM, l: LPARAM) -> bool {
                 d.swallow |= keep;
                 d.switch = act.map(|a| (a, open && !was));
             }
+        }
+        if down && OFFERING.load(Ordering::Relaxed) && !d.swallow && !(0xA0..=0xA5).contains(&k.vkCode) {
+            d.switch = Some((crate::keys_logic::SwitchAct::Cancel, false));
+            d.swallow = k.vkCode == VK_ESCAPE.0 as u32;
         }
         if s.alt_space && !d.swallow && k.vkCode == VK_SPACE.0 as u32 {
             use crate::keys_logic::{SpaceAct, SpaceDown, space_event};
@@ -277,15 +326,23 @@ unsafe fn hook_body(w: WPARAM, l: LPARAM) -> bool {
             d.swallow |= swallow;
             if act { d.snap = Some((key, shift)); }
         }
-        if s.print && k.vkCode == VK_SNAPSHOT.0 as u32 {
+        if s.print && k.vkCode == VK_SNAPSHOT.0 as u32 || own {
             // (a Win press we kept from Windows counts too)
             let other = held(VK_CONTROL) || held(VK_MENU) || held(VK_SHIFT) || held(VK_LWIN) || held(VK_RWIN)
                 || (s.win_kept && s.win_seen.is_some_and(|t| t.elapsed().as_millis() <= WIN_STALE_MS));
-            let remote = down && !other && remote_in_front();
-            let (swallow, open, taken) = crate::keys_logic::print_key(down, other, injected, remote, s.print_taken);
-            s.print_taken = taken;
+            let late = s.print_at.is_none_or(|t| t.elapsed().as_millis() > PRINT_REPEAT_MS);
+            if down { s.print_at = Some(Instant::now()); }
+            let remote = !other && remote_in_front();
+            // (an injected one counts too: drivers and keyboard tools send Fn keys that way)
+            let (swallow, open, st) = crate::keys_logic::print_key(crate::keys_logic::Print { down, other, remote, late }, s.print_was);
+            s.print_was = st;
             d.swallow |= swallow;
             d.print = open;
+            d.note = Some(format!("keys: {} {}{}{}{}{}", if own { "the chosen key" } else { "Print" }, if down { "down" } else { "up" }, if injected { ", injected" } else { "" }, if other { ", with another key" } else { "" },
+                if remote { ", for another PC" } else { "" }, if open { ": Cosmos Select" } else { "" }));
+        } else if down && matches!(k.vkCode, 0x13 | 0x2D | 0x91 | 0x7C..=0x87 | 0xB4..=0xB7 | 0xE9..=0xFF) {
+            // keys that never type anything: what a laptop's Fn keys send
+            d.note = Some(format!("keys: special key 0x{:02X}, scan 0x{:02X}{}", k.vkCode, k.scanCode, if injected { ", injected" } else { "" }));
         }
         if s.rctrl && !injected {
             if k.vkCode == VK_RCONTROL.0 as u32 {
@@ -343,6 +400,9 @@ unsafe fn hook_body(w: WPARAM, l: LPARAM) -> bool {
     }
     if d.lock { unsafe { let _ = crate::ffi::LockWorkStation(); } }
     if let Some(e) = d.entry { log("key", e); }
+    // (for taskbar.log: only the first ones of a run)
+    static NOTES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if let Some(n) = d.note && NOTES.fetch_add(1, Ordering::Relaxed) < 40 { write_down(n); }
     if d.win_tap { post(WM_WIN_TAP); }
     if d.tap || d.print { post(WM_RCTRL_TAP); }
     if d.win_n {
@@ -370,6 +430,26 @@ unsafe fn hook_body(w: WPARAM, l: LPARAM) -> bool {
     d.swallow
 }
 
+/// Into taskbar.log from a thread of its own: the disk can take longer than Windows waits for a hook.
+fn write_down(line: String) {
+    static TX: std::sync::OnceLock<Option<std::sync::mpsc::Sender<String>>> = std::sync::OnceLock::new();
+    let tx = TX.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        std::thread::Builder::new().name("key-notes".into()).stack_size(128 << 10).spawn(move || for l in rx { crate::modules::log(&l); }).ok().map(|_| tx)
+    });
+    if let Some(tx) = tx { let _ = tx.send(line); }
+}
+
+/// Windows for the other half are on offer (switcher.rs): Esc only closes them, any other key too
+/// but goes on to the app in front.
+pub static OFFERING: AtomicBool = AtomicBool::new(false);
+
+/// Is a Win key down, also one that Windows doesn't know about?
+pub fn win_held() -> bool { state().win_held || held(VK_LWIN) || held(VK_RWIN) }
+
+/// Send the bar a message without content, from any thread.
+pub fn tell(msg: u32) { post(msg); }
+
 /// The switcher closed by itself (a click, Alt's release was missed): the keys are free again.
 pub fn switch_closed() { state().switching = false; }
 
@@ -391,7 +471,7 @@ fn held(vk: VIRTUAL_KEY) -> bool {
 
 /// Another PC's desktop has the keyboard, so Win and Win+N belong to that PC: a stream (Galaxy
 /// Play, Moonlight), or a remote desktop in full screen (in a window its Win key stays here).
-fn remote_in_front() -> bool { front(false) }
+pub fn remote_in_front() -> bool { front(false) }
 
 /// A full-screen game or video, a stream or a remote desktop has the keyboard: their own Alt+Space
 /// must reach them. Only evaluated when Left Alt+Space is pressed.
@@ -409,6 +489,11 @@ fn front(games: bool) -> bool {
 
 /// Posted to the hook's thread: look at `WANT` again; WPARAM 1 = replace the hook with a new one.
 const WM_HOOK: u32 = WM_APP;
+
+/// How often the hook is put in place anew. Windows drops a hook that answered late a few times (a
+/// busy sign-in, standby, little battery) and tells nobody: Print, Alt+Tab and the Win key would
+/// be dead until the next sign-in.
+const RENEW_MS: u32 = 10_000;
 
 /// Is the hook wanted? The thread's id, once it runs.
 static WANT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -429,10 +514,16 @@ pub fn start_thread() {
             THREAD.store(GetCurrentThreadId(), Ordering::SeqCst);
             let mut h = HHOOK::default();
             let mut fresh = false;
+            let mut dropped = 0u32;
+            SetTimer(None, 0, RENEW_MS, None);
             loop {
-                if fresh && !h.is_invalid() {
-                    let _ = UnhookWindowsHookEx(h);
-                    h = HHOOK::default();
+                // the new one first, so that no key falls in between
+                if fresh && !h.is_invalid() && let Ok(new) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0) {
+                    if let Err(e) = UnhookWindowsHookEx(h) {
+                        dropped += 1;
+                        if dropped <= 20 { write_down(format!("keys: Windows had dropped our keyboard hook ({e}); it is back, time {dropped}")); }
+                    }
+                    h = new;
                 }
                 let want = WANT.load(Ordering::SeqCst);
                 if want && h.is_invalid() {
@@ -448,6 +539,7 @@ pub fn start_thread() {
                 loop {
                     if GetMessageW(&mut m, None, 0, 0).0 <= 0 { return; }
                     if m.message == WM_HOOK && m.hwnd.is_invalid() { fresh = m.wParam.0 == 1; break; }
+                    if m.message == WM_TIMER && m.hwnd.is_invalid() { fresh = true; break; }
                 }
             }
         });
@@ -462,7 +554,7 @@ pub fn configure(target: HWND, rctrl: bool, print: bool, logging: bool, alt_spac
         let mut s = state();
         s.rctrl = rctrl;
         s.print = print;
-        if !print { s.print_taken = false; }
+        if !print && extra().is_none() { s.print_was = Default::default(); }
         s.alt_space = alt_space;
         if !alt_space { s.space_taken = false; }
         s.win_n = win_n;
@@ -475,7 +567,7 @@ pub fn configure(target: HWND, rctrl: bool, print: bool, logging: bool, alt_spac
         if !s.win_start && !s.win { s.win_armed = false; s.win_held = false; s.win_kept = false; }
         if logging && !s.logging { s.log.clear(); }
         s.logging = logging;
-        rctrl || print || logging || s.win || alt_space || s.win_start || win_n || alt_tab
+        rctrl || print || extra().is_some() || picking() || logging || s.win || alt_space || s.win_start || win_n || alt_tab
     };
     WANT.store(want, Ordering::SeqCst);
     start_thread();

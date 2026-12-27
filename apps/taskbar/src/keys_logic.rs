@@ -123,17 +123,32 @@ pub fn win_event(st: WinState, k: WinKey) -> (WinState, WinAct) {
     }
 }
 
-/// Print on its own: kept from Windows (it would open the Snipping Tool) and turned into Galaxy
-/// Select. `other`: Ctrl, Alt, Shift or Win is down too; `remote`: another PC's desktop has the
-/// keyboard; `taken`: we kept the last press and its release hasn't come yet.
-/// Returns (swallow, open, new `taken`).
-pub fn print_key(down: bool, other: bool, injected: bool, remote: bool, taken: bool) -> (bool, bool, bool) {
-    if injected { return (false, false, taken); }
-    if !down { return (taken, false, false); }
+/// One event of the Print key. `other`: Ctrl, Alt, Shift or Win is down too; `remote`: another PC's
+/// desktop has the keyboard; `late`: too long after the last press to be a repeat of a held key.
+#[derive(Clone, Copy, Default)]
+pub struct Print { pub down: bool, pub other: bool, pub remote: bool, pub late: bool }
+
+/// The press before: `taken`: we kept it, `seen`: there was one at all; both until its release.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct PrintState { pub taken: bool, pub seen: bool }
+
+/// Print on its own: kept from Windows (it would open the Snipping Tool) and turned into Cosmos
+/// Select. Some keyboards and drivers never send the release, or only that: a late press counts as
+/// a new one, and a release without a press as the press. Returns (swallow, open, new state).
+pub fn print_key(k: Print, st: PrintState) -> (bool, bool, PrintState) {
+    let alone = !k.other && !k.remote;
+    if !k.down { return (st.taken, !st.seen && alone, PrintState::default()); }
     // (a repeat of a press we took stays ours, whatever is pressed meanwhile: Windows must not see half a key)
-    if taken { return (true, false, true); }
-    if other || remote { return (false, false, false); }
-    (true, true, true)
+    if st.taken && !k.late { return (true, false, st); }
+    // (a repeat of Alt+Print, with Alt already up)
+    if st.seen && !k.late { return (false, false, st); }
+    (alone, alone, PrintState { taken: alone, seen: true })
+}
+
+/// May this key be given to Cosmos Select? Not the ones that type, move, delete or hold: the key
+/// loses what it did before.
+pub fn may_open_select(vk: u32) -> bool {
+    matches!(vk, 0x03 | 0x0C | 0x13 | 0x21..=0x24 | 0x29..=0x2B | 0x2D | 0x2F | 0x5D | 0x5F | 0x70..=0x87 | 0x91..=0x96 | 0xA6..=0xAC | 0xB4..=0xB7 | 0xE9..=0xFE | 0xFF)
 }
 
 /// What a key does to the Alt+Tab switcher.
@@ -176,15 +191,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn typing_keys_stay_what_they_are() {
+        // Backspace, Tab, Enter, Shift, Ctrl, Alt, Caps Lock, Esc, Space, arrows, Delete, digits, letters, Win,
+        // number pad, right Ctrl, volume, media, punctuation, Alt Gr's packet key
+        for vk in [0x08, 0x09, 0x0D, 0x10, 0x11, 0x12, 0x14, 0x1B, 0x20, 0x25, 0x28, 0x2E, 0x30, 0x41, 0x5A, 0x5B, 0x60, 0x69, 0x6F, 0xA3, 0xAD, 0xB3, 0xBA, 0xC0, 0xDC, 0xE2, 0xE5, 0xE7, 0xE8] { assert!(!may_open_select(vk), "{vk:#x}"); }
+        for vk in [0x2D, 0x13, 0x91, 0x7B, 0x86, 0xB6, 0xFF] { assert!(may_open_select(vk), "{vk:#x}"); }
+    }
+
+    #[test]
     fn print_opens_once_and_combinations_pass() {
-        assert_eq!(print_key(true, false, false, false, false), (true, true, true));
-        assert_eq!(print_key(true, false, false, false, true), (true, false, true)); // repeat
-        assert_eq!(print_key(true, true, false, false, true), (true, false, true)); // … with Ctrl pressed since
-        assert_eq!(print_key(false, true, false, false, true), (true, false, false)); // our release
-        assert_eq!(print_key(true, true, false, false, false), (false, false, false)); // Alt+Print …
-        assert_eq!(print_key(true, false, true, false, false), (false, false, false)); // injected
-        assert_eq!(print_key(true, false, false, true, false), (false, false, false)); // remote desktop
-        assert_eq!(print_key(false, false, false, false, false), (false, false, false));
+        let (up, down) = (Print::default(), Print { down: true, ..Default::default() });
+        let (none, ours, passed) = (PrintState::default(), PrintState { taken: true, seen: true }, PrintState { taken: false, seen: true });
+        assert_eq!(print_key(down, none), (true, true, ours));
+        assert_eq!(print_key(down, ours), (true, false, ours)); // repeat
+        assert_eq!(print_key(Print { other: true, ..down }, ours), (true, false, ours)); // … with Ctrl pressed since
+        assert_eq!(print_key(Print { other: true, ..up }, ours), (true, false, none)); // our release
+        assert_eq!(print_key(Print { other: true, ..down }, none), (false, false, passed)); // Alt+Print …
+        assert_eq!(print_key(down, passed), (false, false, passed)); // … Alt released first
+        assert_eq!(print_key(up, passed), (false, false, none));
+        assert_eq!(print_key(Print { remote: true, ..down }, none), (false, false, passed)); // remote desktop
+    }
+
+    #[test]
+    fn print_works_with_half_a_key() {
+        let (up, down) = (Print::default(), Print { down: true, ..Default::default() });
+        let ours = PrintState { taken: true, seen: true };
+        // the release never comes: the next press opens again
+        assert_eq!(print_key(Print { late: true, ..down }, ours), (true, true, ours));
+        // only the release comes
+        assert_eq!(print_key(up, PrintState::default()), (false, true, PrintState::default()));
+        assert_eq!(print_key(Print { other: true, ..up }, PrintState::default()), (false, false, PrintState::default()));
     }
 
     fn win(down: bool) -> WinKey { WinKey { is_win: true, down, ..Default::default() } }

@@ -71,8 +71,10 @@ pub struct View { pub hwnd: isize, pub title: String, pub icon: Option<TextureId
 
 pub enum Act { Pick(usize), Close(usize) }
 
-pub fn draw(ui: &mut egui::Ui, l: &Layout, views: &[View], sel: usize, out: &mut Vec<Act>) {
+/// `sel` None: the one under the pointer is marked.
+pub fn draw(ui: &mut egui::Ui, l: &Layout, views: &[View], sel: Option<usize>, out: &mut Vec<Act>) {
     let p = pal();
+    let sel = sel.or_else(|| l.items.iter().position(|i| ui.rect_contains_pointer(i.rect))).unwrap_or(usize::MAX);
     // (a window without a preview shows its icon there, so its place is painted)
     let holes: Vec<Rect> = l.items.iter().zip(views).filter(|(_, v)| v.live).map(|(i, _)| i.hole).collect();
     let around = bands(ui.max_rect(), &holes);

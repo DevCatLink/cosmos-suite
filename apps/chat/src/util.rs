@@ -1,8 +1,8 @@
 //! Small Win32 helpers: wide strings, paths, clipboard, opening links outside the app, power state.
 use std::path::PathBuf;
-use windows::Win32::Foundation::{HANDLE, HWND};
-use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
-use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+use windows::Win32::Foundation::{HANDLE, HGLOBAL, HWND};
+use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData};
+use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::Ole::CF_UNICODETEXT;
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::UI::Shell::ShellExecuteW;
@@ -90,6 +90,26 @@ pub fn copy_text(hwnd: HWND, text: &str) -> bool {
         }
         let _ = CloseClipboard();
         ok
+    }
+}
+
+/// The text on the clipboard, or nothing.
+#[allow(dead_code)] // the helper's boxes paste by themselves
+pub fn paste_text(hwnd: HWND) -> String {
+    unsafe {
+        if OpenClipboard(Some(hwnd)).is_err() { return String::new(); }
+        let mut out = String::new();
+        if let Ok(h) = GetClipboardData(CF_UNICODETEXT.0 as u32) {
+            let g = HGLOBAL(h.0);
+            let p = GlobalLock(g) as *const u16;
+            if !p.is_null() {
+                let all = std::slice::from_raw_parts(p, GlobalSize(g) / 2);
+                out = String::from_utf16_lossy(&all[..all.iter().position(|u| *u == 0).unwrap_or(all.len())]);
+                let _ = GlobalUnlock(g);
+            }
+        }
+        let _ = CloseClipboard();
+        out
     }
 }
 

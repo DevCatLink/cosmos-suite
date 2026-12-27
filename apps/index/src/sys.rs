@@ -66,6 +66,43 @@ pub fn idle_time() -> Duration {
     }
 }
 
+/// A full-screen game, film or presentation is on, or Cosmos Play streams a game.
+pub fn full_screen() -> bool {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
+    use windows::Win32::UI::Shell::*;
+    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow, GetWindowRect};
+    if streaming() { return true; }
+    unsafe {
+        if SHQueryUserNotificationState().is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE) { return true; }
+        // a window over the whole screen, taskbar included; not the desktop itself (Explorer's or Cosmos Shell's)
+        let h = GetForegroundWindow();
+        if h.is_invalid() { return false; }
+        let mut c = [0u16; 64];
+        let n = GetClassNameW(h, &mut c).max(0) as usize;
+        let class = String::from_utf16_lossy(&c[..n]);
+        if ["Progman", "WorkerW", "Windows.UI.Core.CoreWindow"].contains(&class.as_str()) || class.starts_with("GalaxyStudio.") { return false; }
+        let mut r = RECT::default();
+        let mut m = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        GetWindowRect(h, &mut r).is_ok() && GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut m).as_bool() && r == m.rcMonitor
+    }
+}
+
+/// Cosmos Play's note that a stream runs; one left behind by a crash doesn't count.
+fn streaming() -> bool {
+    use windows::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    let Ok(b) = std::fs::read(crate::paths::suite_dir().join("gaming.flag")) else { return false };
+    let pid = serde_json::from_slice::<serde_json::Value>(&b).ok().and_then(|v| v["pid"].as_u64()).unwrap_or(0) as u32;
+    if pid == 0 { return false; }
+    unsafe {
+        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+        let mut code = 0u32;
+        let alive = GetExitCodeProcess(h, &mut code).is_ok() && code == 259;
+        let _ = windows::Win32::Foundation::CloseHandle(h);
+        alive
+    }
+}
+
 /// Whole process in "efficiency mode": EcoQoS (Windows prefers slow cores and low clocks) and
 /// below-normal priority, so indexing never competes with what the user is doing.
 pub fn eco_process() {

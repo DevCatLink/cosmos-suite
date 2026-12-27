@@ -7,13 +7,26 @@
 use crate::util::{url_host, url_path, url_scheme};
 
 /// Where the app starts and returns to. Discord sends signed-out users on to its sign-in page.
-pub const HOME: &str = "https://discord.com/app";
+const HOME: &str = "https://discord.com/app";
 /// Its origin, for the browser's site settings.
-pub const ORIGIN: &str = "https://discord.com";
+const ORIGIN: &str = "https://discord.com";
 const HOST: &str = "discord.com";
+/// Discord's own address for its notification settings, which hold the switch "Desktop Notifications".
+pub const NOTIF_SETTINGS: &str = "https://discord.com/settings/notifications";
+/// Our own small page that `--check-notification` loads instead of Discord. The name can't exist on the
+/// internet (RFC 6761), and it only counts during that check.
+pub const CHECK_HOST: &str = "cosmos-lounge-check.invalid";
+const CHECK_HOME: &str = "https://cosmos-lounge-check.invalid/app/check.html";
+const CHECK_ORIGIN: &str = "https://cosmos-lounge-check.invalid";
+static OWN_PAGE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn use_own_page() { OWN_PAGE.store(true, std::sync::atomic::Ordering::Relaxed); }
+pub fn own_page() -> bool { OWN_PAGE.load(std::sync::atomic::Ordering::Relaxed) }
+pub fn home() -> &'static str { if own_page() { CHECK_HOME } else { HOME } }
+pub fn origin() -> &'static str { if own_page() { CHECK_ORIGIN } else { ORIGIN } }
 
 /// First path segments that are the app. "" is discord.com itself, handled by `home_instead`.
-const APP: [&str; 22] = ["app", "login", "register", "channels", "invite", "gift", "template", "verify", "reset", "authorize-ip",
+const APP: [&str; 23] = ["app", "settings", "login", "register", "channels", "invite", "gift", "template", "verify", "reset", "authorize-ip",
     "reject-ip", "reject-mfa", "handoff", "oauth2", "connections", "store", "shop", "quests", "activities", "library", "popout", "disable-email-notifications"];
 
 fn first_segment(url: &str) -> String { url_path(url).trim_start_matches('/').split('/').next().unwrap_or("").to_ascii_lowercase() }
@@ -41,7 +54,7 @@ pub fn is_popout(url: &str) -> bool { is_discord(url) && first_segment(url) == "
 
 /// Is `url` (or an origin like "https://discord.com") Discord? Used for notifications, microphone, camera
 /// and screen sharing too.
-pub fn is_discord(url: &str) -> bool { url_scheme(url) == "https" && url_host(url).as_deref() == Some(HOST) }
+pub fn is_discord(url: &str) -> bool { url_scheme(url) == "https" && url_host(url).as_deref() == Some(if own_page() { CHECK_HOST } else { HOST }) }
 
 /// Discord's page tries to hand over to the official desktop app through this scheme.
 pub fn is_desktop_handover(uri: &str) -> bool { url_scheme(uri) == "discord" }
@@ -52,10 +65,10 @@ mod tests {
     #[test]
     fn policy() {
         for u in ["https://discord.com/app", "https://discord.com/login?redirect_to=%2Fapp", "https://discord.com/channels/@me", "https://discord.com/channels/1/2",
-            "https://discord.com/invite/abc", "https://discord.com/verify#token=x", "about:blank"] { assert!(allowed_in_window(u), "{u}"); }
+            "https://discord.com/invite/abc", "https://discord.com/verify#token=x", NOTIF_SETTINGS, "about:blank"] { assert!(allowed_in_window(u), "{u}"); }
         for u in ["https://discord.com/", "https://discord.com/terms", "https://discord.com/blog/x", "https://support.discord.com/hc", "https://cdn.discordapp.com/attachments/1/2/a.png",
             "http://discord.com/app", "https://discord.com.evil.com/app", "https://evildiscord.com/app", "https://discord.com@evil.com/app", "https://www.google.com/", "mailto:a@b.de", "discord://-/channels/@me",
-            "https://discord.com/application-directory"] { assert!(!allowed_in_window(u), "{u}"); }
+            "https://discord.com/application-directory", "https://cosmos-lounge-check.invalid/app"] { assert!(!allowed_in_window(u), "{u}"); }
         assert!(home_instead("https://discord.com") && home_instead("https://discord.com/?x=1"));
         assert!(!home_instead("https://discord.com/app") && !home_instead("https://evil.com/"));
         assert!(new_window_in_app("https://discord.com/channels/1/2"));

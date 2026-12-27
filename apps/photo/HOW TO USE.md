@@ -145,6 +145,7 @@ Tap **Export** (Ctrl+Shift+E):
 - **Batch** (when several photos are open): tick the round boxes on filmstrip thumbnails, then *Export N ticked*.
   Each photo uses its own edits, or tick "Give the ticked photos this photo's edits".
 - Progress shows in the window and the status bar; *Cancel* stops it.
+- Closing the window during an export asks: *Close when finished*, *Close now* or *Stay*.
 - Exports keep the original's date, camera, lens and exposure. Location, serial numbers and names are left out.
 
 ## Sharing with the other Cosmos Suite apps
@@ -202,6 +203,22 @@ reopens the same photo. It never restarts during an export. Keep `..\GalaxyUpdat
 - HEIC photos need Microsoft's free "HEIF Image Extensions".
 - Performance log for testing: start `GalaxyPhoto.exe --perf`; one line per second is written to
   `%LOCALAPPDATA%\GalaxyStudio\Photo\perf.jsonl`.
+
+## What's new in 0.4.3
+- Closing the window while photos are exported asks first. *Close when finished* lets the export end and then closes; if something went wrong, the window stays so you can read it.
+- If your edits couldn't be written, for example because the card is full or was taken out, closing says so instead of losing them.
+
+## What's new in 0.4.2
+- Windows now offers Cosmos Photo under "Open with" and in Default apps after its first start, without pressing a button in the app first. What opens your files changes only when you choose it.
+
+## What's new in 0.4.1
+
+- Signing out or shutting down with unsaved changes, or while a photo is being exported: Windows shows that and waits for you.
+
+## What's new in 0.4.0
+- Cosmos Gallery can develop RAW photos with your presets, using Cosmos Photo in the background. Looks saved there are in the *Presets* menu here.
+- Presets can be warmer or cooler than the photo's own white balance (set it in Cosmos Gallery).
+- A damaged RAW file is now called that instead of showing a technical message.
 
 ## What's new in 0.2.1 (new icon)
 - New One UI 9-style app icon: a coral-orange squircle with a white photo with a pencil, in the colour of Samsung's Photo Editor app. It shows in the taskbar, the title bar, Start, Explorer and Default apps.

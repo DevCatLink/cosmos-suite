@@ -56,6 +56,13 @@ pub mod tok {
     pub const ACCENT_GLASS: Color32 = Color32::from_rgba_premultiplied(11, 26, 46, 46);
     /// Cosmos Record's accent (the recording dot in the status area)
     pub const RECORD: Color32 = Color32::from_rgb(0xff, 0x4d, 0x4d);
+    /// A running call: its sign, and the tile and the buttons in the card.
+    pub const CALL: Color32 = Color32::from_rgb(0x5f, 0xd0, 0x8a);
+    pub const CALL_BG: Color32 = Color32::from_rgb(0x1d, 0x35, 0x27);
+    pub const CALL_BTN: Color32 = Color32::from_rgb(0x2b, 0x2b, 0x31);
+    pub const MUTED_BG: Color32 = Color32::from_rgb(0x6b, 0x24, 0x29);
+    pub const HANG_UP: Color32 = Color32::from_rgb(0xd9, 0x2f, 0x36);
+    pub const HANG_UP_GLYPH: Color32 = Color32::from_rgb(0xff, 0x6b, 0x6b);
 }
 
 pub const PALETTES: [Palette; 3] = [
@@ -283,6 +290,14 @@ pub fn apply_theme(ctx: &egui::Context) {
         bold.push("icons".into());
     }
     fonts.families.insert(egui::FontFamily::Name("bold".into()), bold);
+    // columns of codes (without a font of its own this family shows only squares)
+    let mut mono = Vec::new();
+    if let Some(b) = read("consola.ttf") {
+        fonts.font_data.insert("consolas".into(), egui::FontData::from_owned(b).into());
+        mono.push("consolas".to_string());
+    }
+    mono.extend(fonts.families[&egui::FontFamily::Proportional].clone());
+    fonts.families.insert(egui::FontFamily::Monospace, mono);
     ctx.set_fonts(fonts);
     apply_visuals(ctx);
 }

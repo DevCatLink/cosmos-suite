@@ -45,10 +45,11 @@ pub struct Stream {
 
 pub struct Preset { pub name: &'static str, pub hint: &'static str, pub width: u32, pub height: u32, pub fps: u32, pub kbps: u32 }
 
-pub const PRESETS: [Preset; 3] = [
+pub const PRESETS: [Preset; 4] = [
     Preset { name: "Battery", hint: "720p · 60 fps · 10 Mbit/s", width: 1280, height: 720, fps: 60, kbps: 10_000 },
     Preset { name: "Balanced", hint: "1080p · 60 fps · 20 Mbit/s", width: 1920, height: 1080, fps: 60, kbps: 20_000 },
     Preset { name: "Best", hint: "1080p · 60 fps · 40 Mbit/s", width: 1920, height: 1080, fps: 60, kbps: 40_000 },
+    Preset { name: "Sharp", hint: "1440p · 60 fps · 60 Mbit/s", width: 2560, height: 1440, fps: 60, kbps: 60_000 },
 ];
 
 impl Default for Stream {
@@ -148,6 +149,16 @@ pub fn resolutions(screen: (u32, u32), current: (u32, u32)) -> Vec<(u32, u32, St
     v
 }
 
+/// Frame rates to choose from: the usual ones, the screen's own above 60 when it isn't one of them,
+/// and the current one (chosen on another screen).
+pub fn frame_rates(refresh_x100: i32, current: u32) -> Vec<u32> {
+    let mut v = vec![30, 60, 90, 120];
+    let own = ((refresh_x100.max(0) + 50) / 100) as u32;
+    for f in [own, current] { if f > 60 && f <= 480 && !v.contains(&f) { v.push(f); } }
+    v.sort_unstable();
+    v
+}
+
 impl Settings {
     pub fn load() -> Self {
         let mut s: Self = load(&data_dir().join("settings.json"));
@@ -177,6 +188,15 @@ mod tests {
         // chosen on the laptop's own screen, now on another monitor
         assert_eq!(names((1920, 1080), (2880, 1800))[4], "2880 × 1800");
         assert_eq!(names((3840, 2160), (2880, 1800))[4..], ["This screen", "2880 × 1800"]);
+    }
+
+    #[test]
+    fn own_frame_rate() {
+        assert_eq!(frame_rates(6000, 60), [30, 60, 90, 120]);
+        assert_eq!(frame_rates(14400, 60), [30, 60, 90, 120, 144]);
+        assert_eq!(frame_rates(16498, 144), [30, 60, 90, 120, 144, 165]);
+        assert_eq!(frame_rates(11988, 120), [30, 60, 90, 120]);
+        assert_eq!(frame_rates(0, 60), [30, 60, 90, 120]);
     }
 
     #[test]

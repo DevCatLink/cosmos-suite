@@ -121,6 +121,10 @@ shortcut to the overlay, capture time, text-recognition time, QR time and what t
 ## What's new in 0.2.5
 - Cosmos Chat is now called Cosmos AI, so the button says "Ask in Cosmos AI". It works as before.
 
+## What's new in 0.2.8
+
+- Opens reliably when started with a key while another app is in use, and stays open when the key is pressed twice quickly.
+
 ## What's new in 0.2.7
 
 - Shift, Ctrl and Alt work inside its window, also when they are pressed on their own.

@@ -43,7 +43,7 @@ struct Stored<'a> { #[serde(flatten)] project: &'a Project, autosave_of: Option<
 #[derive(serde::Deserialize)]
 struct Origin { #[serde(default)] autosave_of: Option<PathBuf> }
 
-enum Msg { Copy(Box<Project>, Option<PathBuf>), Settled }
+enum Msg { Copy(Box<Project>, Option<PathBuf>), Settled, /** Everything before this is written. */ Reached(Sender<()>) }
 
 /// Decides when a copy is due and has a thread of its own write it.
 #[derive(Default)]
@@ -73,6 +73,14 @@ impl Autosave {
         self.since = None;
         self.ahead = true;
         self.send(Msg::Copy(Box::new(proj.clone()), path.map(Path::to_path_buf)));
+    }
+
+    /// Wait until the copies are on the disk (a few seconds at most).
+    pub fn wait(&mut self) {
+        if self.writer.is_none() { return; }
+        let (tx, rx) = channel();
+        self.send(Msg::Reached(tx));
+        let _ = rx.recv_timeout(Duration::from_secs(4));
     }
 
     /// Why the last copy couldn't be written (once).
@@ -116,6 +124,7 @@ fn write_copies(dir: &Path, rx: Receiver<Msg>, problem: &Mutex<Option<String>>) 
                 tidy(dir, file);
                 Ok(())
             })(),
+            Msg::Reached(tx) => { let _ = tx.send(()); Ok(()) }
             Msg::Settled => {
                 current = None;
                 note.as_mut().map_or(Ok(()), |(f, _)| set(f, ""))

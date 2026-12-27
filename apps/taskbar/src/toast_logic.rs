@@ -74,8 +74,11 @@ pub fn unescape(s: &str) -> String {
 /// The link a click on this toast opens: only when the toast asks for protocol activation, and
 /// only a real URI (never a file, a drive path or a script, which Windows wouldn't open either).
 pub fn launch_link(xml: &str) -> Option<String> {
-    let start = xml.find("<toast")?;
-    let rest = &xml[start..];
+    link_of(tag_from(&xml[xml.find("<toast")?..])?, "launch")
+}
+
+/// The start tag that `rest` begins with, without its brackets' end.
+fn tag_from(rest: &str) -> Option<&str> {
     // the end of the start tag, not a '>' inside a quoted value
     let mut quote = None;
     let end = rest.char_indices().find(|&(_, c)| match quote {
@@ -83,15 +86,41 @@ pub fn launch_link(xml: &str) -> Option<String> {
         None if c == '"' || c == '\'' => { quote = Some(c); false }
         None => c == '>',
     })?.0;
-    let tag = rest[..end].trim_end_matches('/');
+    Some(rest[..end].trim_end_matches('/'))
+}
+
+/// The link in a tag's attribute `name`, under the rules of `launch_link`.
+fn link_of(tag: &str, name: &str) -> Option<String> {
     if !attr(tag, "activationType")?.eq_ignore_ascii_case("protocol") { return None; }
-    let link = attr(tag, "launch")?;
+    let link = attr(tag, name)?;
     let (scheme, tail) = link.split_once(':')?;
     let ok = scheme.len() > 1 && scheme.starts_with(|c: char| c.is_ascii_alphabetic())
         && scheme.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c)) && !tail.is_empty()
         && !["file", "javascript", "vbscript", "data", "shell"].contains(&scheme.to_ascii_lowercase().as_str())
         && !link.chars().any(char::is_control);
     ok.then_some(link)
+}
+
+/// A call that rings in Cosmos Messenger: the names and links of its two buttons.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Call { pub open: (String, String), pub silence: Option<(String, String)> }
+
+pub const MESSENGER: &str = "GalaxyStudio.Messenger";
+
+/// Messenger's toast for a ringing call (its launch link says so); None for its messages.
+pub fn call(xml: &str) -> Option<Call> {
+    let launch = launch_link(xml).filter(|l| is_link(l, "call"))?;
+    let (mut open, mut silence) = (None, None);
+    for (i, _) in xml.match_indices("<action ") {
+        let Some(tag) = tag_from(&xml[i..]) else { continue };
+        let (Some(name), Some(link)) = (attr(tag, "content"), link_of(tag, "arguments")) else { continue };
+        if is_link(&link, "call") { open = Some((name, link)); } else if is_link(&link, "silence") { silence = Some((name, link)); }
+    }
+    Some(Call { open: open.unwrap_or(("Open".into(), launch)), silence })
+}
+
+fn is_link(link: &str, what: &str) -> bool {
+    link.strip_prefix("galaxymessenger:").and_then(|l| l.strip_prefix(what)).is_some_and(|r| r.is_empty() || r.starts_with(['?', '/']))
 }
 
 /// Does this toast's XML carry the shown title and text? (Finds the clicked one among an app's.)
@@ -140,6 +169,20 @@ mod tests {
         assert_eq!(launch_link("nothing"), None);
         // an action's own link is not the toast's
         assert_eq!(launch_link(r#"<toast><actions><action activationType="protocol" arguments="a:b"/></actions></toast>"#), None);
+    }
+
+    #[test]
+    fn calls_and_messages() {
+        let x = r#"<toast launch="galaxymessenger:call?s=1&amp;id=2" activationType="protocol"><visual><binding template="ToastGeneric"><text>Ann &lt;3</text><text>Incoming call</text></binding></visual><actions><action content="Open" activationType="protocol" arguments="galaxymessenger:call?s=1&amp;id=2"/><action content="Silence" activationType="protocol" arguments="galaxymessenger:silence?id=2"/></actions></toast>"#;
+        let c = call(x).unwrap();
+        assert_eq!(c.open, ("Open".into(), "galaxymessenger:call?s=1&id=2".into()));
+        assert_eq!(c.silence, Some(("Silence".into(), "galaxymessenger:silence?id=2".into())));
+        assert!(is_toast(x, "Ann <3", "Incoming call"));
+        assert_eq!(call(r#"<toast launch="galaxymessenger:notif?s=1" activationType="protocol">"#), None);
+        assert_eq!(call(r#"<toast launch="galaxymessenger:caller" activationType="protocol">"#), None);
+        // without buttons a click still opens it; another program's link never becomes a button
+        let c = call(r#"<toast launch="galaxymessenger:call?s=1" activationType="protocol"><actions><action content="Silence" activationType="protocol" arguments="https://a.b/"/></actions></toast>"#).unwrap();
+        assert!(c.open.1 == "galaxymessenger:call?s=1" && c.silence.is_none());
     }
 
     #[test]

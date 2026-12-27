@@ -122,7 +122,11 @@ fn decode_raw_any(path: &Path) -> Result<Decoded, String> {
 }
 
 fn decode_rawloader(bytes: &[u8]) -> Result<Decoded, String> {
-    let img = rawloader::decode(&mut &bytes[..]).map_err(|e| e.to_string())?;
+    let img = rawloader::decode(&mut &bytes[..]).map_err(|e| {
+        let e = e.to_string();
+        // its own text for this asks people to report a bug
+        if e.contains("panic") { "the file is damaged or incomplete".into() } else { e }
+    })?;
     if img.cpp != 1 { return Err("not a Bayer sensor".into()); }
     let neutral_wb = img.neutralwb();
     let data = match img.data {

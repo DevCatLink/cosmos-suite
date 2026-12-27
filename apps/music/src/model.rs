@@ -173,6 +173,8 @@ pub struct Playback {
     pub device: Option<Device>,
     /// Actions Spotify doesn't allow right now ("skipping_prev", "seeking", …).
     pub blocked: Vec<String>,
+    /// What comes after this song, as far as the player on this PC knows.
+    pub next: Vec<Track>,
 }
 
 impl Playback {
@@ -189,6 +191,7 @@ impl Playback {
             context: v["context"]["uri"].as_str().map(str::to_string),
             device: Device::parse(&v["device"]),
             blocked: blocked(&v["actions"]["disallows"]),
+            next: Vec::new(),
         }
     }
 
@@ -208,6 +211,7 @@ impl Playback {
             context: v["context"]["uri"].as_str().map(str::to_string),
             device: None,
             blocked: blocked(&v["disallows"]),
+            next: v["track_window"]["next_tracks"].as_array().into_iter().flatten().filter_map(|t| Track::parse(t, None)).collect(),
         })
     }
 }

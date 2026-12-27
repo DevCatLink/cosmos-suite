@@ -1,7 +1,8 @@
 //! `GalaxyRecord.exe --studio-check <folder> [rtmp address]`: tests this PC's encoders without a
 //! window and without showing or recording anything of the user's: a drawn test picture, no sound.
 //! Writes one short video per codec and a report. With an address of a server in the own network it
-//! also streams to it for a few seconds.
+//! also streams to it for a few seconds. With `media` instead of the address it only tests films and pictures
+//! as sources.
 
 use std::fmt::Write;
 use std::path::Path;
@@ -13,7 +14,7 @@ use super::rtmp::Phase;
 use crate::config::Codec;
 use crate::rec::device::RecDevice;
 use crate::rec::file_sink::{Encoding, FileSink, Rate};
-use crate::rec::gpu;
+use crate::rec::{audio, gpu};
 use windows::Win32::Graphics::Direct3D11::{D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_DEFAULT};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 
@@ -32,7 +33,7 @@ fn scene(tier: Tier) -> Studio {
         let id = s.add_source(format!("c{i}"), Kind::Color { color: [40 * i as u8, 220 - 30 * i as u8, 60 + 30 * i as u8] });
         s.source_mut(id).unwrap().rect = [0.02 + 0.16 * i as f32, 0.2, 0.14, 0.5];
     }
-    let id = s.add_source("t".into(), Kind::Text { text: "Cosmos Record\nTest picture".into(), size: 0.09, color: [255; 3], bold: true, plate: true });
+    let id = s.add_source("t".into(), Kind::Text { text: "Cosmos Record\nTest picture".into(), size: 0.09, color: [255; 3], bold: true, plate: true, tick: Tick::Running });
     let t = s.source_mut(id).unwrap();
     t.rect = [0.2, 0.35, 0.6, 0.25];
     t.placed = true;
@@ -60,15 +61,15 @@ const PICTURES: u32 = 240;
 
 /// A file whose pictures carry their number (above: 16 fields, white = 1, highest first) and eight
 /// plain colours (below), without the pace of a recording. Shows whether the order and colours
-/// stay right when the encoder is behind.
-fn numbered(dev: &RecDevice, path: &Path, w: u32, h: u32, enc: &Encoding, way: &str) -> Result<String, String> {
+/// stay right when the encoder is behind. `sound`: with a tone from picture 64 on.
+fn numbered(dev: &RecDevice, path: &Path, w: u32, h: u32, enc: &Encoding, way: &str, sound: bool) -> Result<String, String> {
     const COLOURS: [u32; 8] = [0xffff_0000, 0xff00_ff00, 0xff00_00ff, 0xffff_ff00, 0xffff_00ff, 0xff00_ffff, 0xff80_8080, 0xffff_ffff];
     let (tw, th) = (320u32, 180u32);
     let e = |r: windows::core::Error| r.message().to_string();
     let tex = gpu::tex2d(&dev.device, tw, th, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE.0 as u32, 0, 0).map_err(e)?;
     let view = gpu::srv(&dev.device, &tex).map_err(e)?;
     let mut comp = gpu::Compositor::new(&dev.device, &dev.ctx, w, h, way != "memory")?;
-    let mut sink = FileSink::by_way(dev, path, w, h, 60, enc, way)?;
+    let mut sink = if sound { FileSink::open(dev, path, w, h, 60, enc, 1, false)?.0 } else { FileSink::by_way(dev, path, w, h, 60, enc, way)? };
     let mut px = vec![0u32; (tw * th) as usize];
     let mut bgra = Vec::new();
     let since = Instant::now();
@@ -86,10 +87,92 @@ fn numbered(dev: &RecDevice, path: &Path, w: u32, h: u32, enc: &Encoding, way: &
             if !comp.convert_rgb(&view, &mut bgra) { return Err("the picture can't be read back".into()); }
             sink.video_cpu(&bgra, t, 166_667).map_err(e)?;
         }
+        if sound {
+            let tone: Vec<i16> = (n * 800..(n + 1) * 800).flat_map(|i| [if n < 64 { 0 } else { ((i as f32 * 0.0576).sin() * 9_000.0) as i16 }; 2]).collect();
+            sink.audio(0, &tone, t).map_err(e)?;
+        }
     }
     let name = sink.encoder.clone();
     sink.finish().map_err(e)?;
     Ok(format!("{PICTURES} pictures in {} ms, {} surfaces, {name}", since.elapsed().as_millis(), comp.slots()))
+}
+
+/// Films and pictures as sources: made here, then played and recorded.
+fn media(e: &Engine, base: &Studio, tier: Tier, dir: &Path, r: &mut String) {
+    let _ = writeln!(r, "\nFilms as a source. Colours: red, green, blue, yellow, magenta, cyan, grey, white");
+    let mut film = None;
+    if let Ok(dev) = RecDevice::new() {
+        for (c, _, _) in &e.status().caps.codecs {
+            for (w, h) in [(1920, 1080), (3840, 2160)] {
+                if w > 1920 && *c != Codec::Hevc { continue; }
+                let mut s = base.clone();
+                (s.advanced, s.rec_adv) = (true, Adv { codec: *c, ..Adv::recording(tier) });
+                let path = dir.join(format!("film-{}-{h}.mp4", c.name().replace('.', "-")));
+                match numbered(&dev, &path, w, h, &s.recording(tier), "own", true) {
+                    Ok(_) => {
+                        let mut u = crate::perf::Usage::new();
+                        u.sample();
+                        let t = super::player::try_out(path.clone(), Duration::from_secs(9));
+                        let _ = writeln!(r, "  {} {w} x {h}: {t:?}, processor {:.0} %", c.name(), u.sample().0);
+                        film = Some(path);
+                    }
+                    Err(e) => { let _ = writeln!(r, "  {} {w} x {h}: no film, {e}", c.name()); }
+                }
+            }
+        }
+    }
+    // listening to a single program: tried with this one, which makes no sound
+    let mixer = std::sync::Arc::new(audio::Mixer::new({ let c = audio::Clock::new(); c.start(crate::sys::qpc_100ns()); std::sync::Arc::new(c) }, 1));
+    let s = audio::spawn(audio::Endpoint::Process(std::process::id()), mixer, 0, audio::Voice::default());
+    std::thread::sleep(Duration::from_secs(1));
+    let _ = writeln!(r, "\nSound of a single program: {}", s.error.lock().unwrap().clone().map_or("works".into(), |e| format!("fails, {e}")));
+    drop(s);
+    // noise is the hardest thing for an encoder: how big do the files get at worst?
+    let pictures = dir.join("pictures");
+    let _ = std::fs::create_dir_all(&pictures);
+    let _ = std::fs::write(dir.join("held.jpg"), include_bytes!("held.jpg"));
+    let mut x = 0x9E37_79B9u32;
+    for i in 0..3 {
+        let px = (0..1920 * 1080).flat_map(|_| { x ^= x << 13; x ^= x >> 17; x ^= x << 5; [x as u8, (x >> 8) as u8, (x >> 16) as u8, 255] }).collect();
+        let _ = crate::imaging::save_png(&crate::imaging::Bgra { w: 1920, h: 1080, px }, &pictures.join(format!("{i}.png")));
+    }
+    let mut s = Studio::new(tier, None, false);
+    (s.sound.muted, s.mic.muted, s.fps) = (true, true, 60);
+    s.add_source("slides".into(), Kind::Slides { folder: pictures.clone(), secs: 1, shuffle: false });
+    if let Some(path) = film { let id = s.add_source("film".into(), Kind::Video { path, looped: true, volume: 1.0 }); let f = s.source_mut(id).unwrap(); (f.rect, f.placed) = ([0.1, 0.1, 0.4, 0.4], true); }
+    let held = s.add_source("held".into(), Kind::Image { path: dir.join("held.jpg") });
+    s.source_mut(held).unwrap().placed = true;
+    s.source_mut(held).unwrap().rect = [0.6, 0.5, 0.3, 0.4];
+    for (name, codec, rate) in [("H.264 Variable", Codec::H264, Rate::Variable), ("HEVC Variable", Codec::Hevc, Rate::Variable), ("HEVC Quality", Codec::Hevc, Rate::Quality)] {
+        let _ = write!(r, "\nFilm, slideshow and noise, {name}: ");
+        let mut n = s.clone();
+        (n.advanced, n.rec_adv) = (true, Adv { codec, rate, ..Adv::recording(tier) });
+        e.send(Cmd::Setup(Box::new(n.clone())));
+        std::thread::sleep(Duration::from_secs(2));
+        e.status.lock().unwrap().news.clear();
+        e.send(Cmd::Record(true));
+        if !wait(8, || e.status().rec == RecPhase::On) { let _ = writeln!(r, "did not start. {:?}", e.status().news); continue; }
+        std::thread::sleep(Duration::from_secs(7));
+        let st = e.status();
+        e.send(Cmd::Record(false));
+        let mut news = Vec::new();
+        wait(10, || { news.append(&mut e.status.lock().unwrap().news); news.iter().any(|n| matches!(n, News::Saved { .. })) });
+        for n in news {
+            match n {
+                News::Saved { path, secs, bytes, .. } => {
+                    let to = dir.join(format!("media {name}.mp4").replace(['.', ' '], "-").replace("-mp4", ".mp4"));
+                    if std::fs::rename(&path, &to).is_err() && std::fs::copy(&path, &to).is_ok() { let _ = std::fs::remove_file(&path); }
+                    let _ = writeln!(r, "ok\n  {secs:.2} s, {:.1} Mbit/s, {:.0} fps, late {}, graphics {:.2} ms, processor {:.0} %", bytes as f64 * 8.0 / secs.max(0.1) / 1e6, st.fps, st.late, st.gpu_ms, st.cpu);
+                }
+                other => { let _ = writeln!(r, "  {other:?}"); }
+            }
+        }
+        let _ = writeln!(r, "  photo held upright (16 x 32): {:?}, problems {:?}", st.sizes.get(&held), st.errors);
+    }
+    // a file must not stay open or in the way
+    e.send(Cmd::Setup(Box::new(base.clone())));
+    std::thread::sleep(Duration::from_millis(800));
+    let _ = std::fs::remove_dir_all(&pictures);
 }
 
 pub fn main(dir: &Path, server: Option<&str>) {
@@ -105,6 +188,12 @@ pub fn main(dir: &Path, server: Option<&str>) {
     if caps.codecs.is_empty() { let _ = writeln!(r, "  none"); }
     save(&r);
     let mut base = scene(caps.tier);
+    if known { media(&e, &base, caps.tier, dir, &mut r); save(&r); }
+    if server == Some("media") {
+        e.quit();
+        let _ = writeln!(r, "\nDone.");
+        return save(&r);
+    }
     if known {
         let mut tests: Vec<(String, Studio)> = vec![("default".into(), base.clone())];
         for (c, _, b) in &caps.codecs {
@@ -149,7 +238,7 @@ pub fn main(dir: &Path, server: Option<&str>) {
             let mut saved = None;
             let mut other = Vec::new();
             wait(10, || {
-                for n in std::mem::take(&mut e.status.lock().unwrap().news) { match n { News::Saved { path, secs, bytes, note } => saved = Some((path, secs, bytes, note)), News::Trouble(t) => other.push(t) } }
+                for n in std::mem::take(&mut e.status.lock().unwrap().news) { match n { News::Saved { path, secs, bytes, note } => saved = Some((path, secs, bytes, note)), News::Trouble(t) => other.push(t), News::Picture(_) => {} } }
                 saved.is_some()
             });
             match saved {
@@ -170,6 +259,37 @@ pub fn main(dir: &Path, server: Option<&str>) {
             for t in other { let _ = writeln!(r, "  note: {t}"); }
             save(&r);
         }
+    }
+    if known {
+        // instant replay, with everything a source can be changed by, and a scene change on the way
+        let mut s = base.clone();
+        (s.replay_secs, s.transition, s.transition_ms) = (10, Transition::Slide, 1_000);
+        for x in s.scene_mut().sources.iter_mut() { x.adjust = Adjust { crop: [0.1, 0.0, 0.0, 0.1], brightness: 0.1, contrast: 0.2, saturation: 0.3, sharpen: 0.5, flip_x: true, flip_y: false }; }
+        let _ = write!(r, "\nInstant replay, 10 s, {} fps: ", s.fps);
+        e.send(Cmd::Setup(Box::new(s.clone())));
+        e.status.lock().unwrap().news.clear();
+        e.send(Cmd::Keep(true));
+        let (gpu, cpu, _) = play(&e, &mut s, 7);
+        let mut two = s.scene().clone();
+        two.id = s.id();
+        two.sources.truncate(3);
+        s.scenes.push(two);
+        s.current = 1;
+        play(&e, &mut s, 7);
+        let kept = e.status().keep;
+        e.send(Cmd::SaveReplay);
+        let mut news = Vec::new();
+        wait(10, || { news.append(&mut e.status.lock().unwrap().news); !news.is_empty() });
+        match news.into_iter().next() {
+            Some(News::Saved { path, secs, bytes, .. }) => {
+                let to = dir.join("replay.mp4");
+                if std::fs::rename(&path, &to).is_err() && std::fs::copy(&path, &to).is_ok() { let _ = std::fs::remove_file(&path); }
+                let _ = writeln!(r, "ok\n  {secs:.2} s, {:.1} Mbit/s, graphics {gpu:.2} ms, processor {cpu:.0} %", bytes as f64 * 8.0 / secs.max(0.1) / 1e6);
+            }
+            other => { let _ = writeln!(r, "failed. In memory: {kept:?}, {other:?}"); }
+        }
+        e.send(Cmd::Keep(false));
+        save(&r);
     }
     let _ = writeln!(r, "\nNoise suppression: {:.2} ms for 10 ms of sound", crate::rec::denoise_ms());
     save(&r);
@@ -192,7 +312,7 @@ pub fn main(dir: &Path, server: Option<&str>) {
                 s.advanced = true;
                 s.rec_adv = Adv { codec: *codec, b_frames, ..Adv::recording(caps.tier) };
                 let name = format!("numbers-{}-{way}-{b_frames}-{h}", codec.name().replace('.', "-"));
-                let res = numbered(&dev, &dir.join(format!("{name}.mp4")), w, h, &s.recording(caps.tier), way);
+                let res = numbered(&dev, &dir.join(format!("{name}.mp4")), w, h, &s.recording(caps.tier), way, false);
                 let _ = writeln!(r, "  {name}: {}", res.unwrap_or_else(|e| format!("fails, {e}")));
                 save(&r);
             }

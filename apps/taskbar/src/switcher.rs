@@ -4,6 +4,9 @@
 //!
 //! A quick Alt+Tab switches to the last window without showing anything. A program running as
 //! administrator doesn't let our keyboard hook see its keys: Windows' own switcher opens there.
+//!
+//! The same card offers the other windows after one was snapped to half of the screen (snap.rs), in
+//! the middle of the free half. A click there puts one into it; anything else closes the card.
 
 use super::*;
 use crate::keys_logic::SwitchAct;
@@ -27,15 +30,19 @@ pub struct Switcher {
     sizes: Vec<(f32, f32)>,
     layout: Option<Layout>,
     sel: usize,
+    /// Open to fill this half of the screen, not for Alt+Tab.
+    offer: Option<crate::snap::Offer>,
     /// How visible it is: from, to, since.
     fade: (f32, f32, Instant),
 }
 
 impl Switcher {
-    pub fn new(surf: Surface) -> Switcher { Switcher { surf, open: None, shown: false, views: Vec::new(), thumbs: Vec::new(), sizes: Vec::new(), layout: None, sel: 0, fade: (0.0, 0.0, Instant::now()) } }
+    pub fn new(surf: Surface) -> Switcher { Switcher { surf, open: None, shown: false, views: Vec::new(), thumbs: Vec::new(), sizes: Vec::new(), layout: None, sel: 0, offer: None, fade: (0.0, 0.0, Instant::now()) } }
     pub fn hwnd(&self) -> HWND { self.surf.hwnd }
     pub fn surface(&mut self) -> &mut Surface { &mut self.surf }
     pub fn repaint_at(&self) -> Option<Instant> { self.surf.repaint_at.filter(|_| self.shown) }
+
+    pub fn offering(&self) -> bool { self.offer.is_some() }
 
     fn alpha(&self) -> f32 {
         let (a, b, t0) = self.fade;
@@ -50,6 +57,7 @@ impl Switcher {
 impl App {
     /// A key of the switcher (from the keyboard hook).
     pub(super) fn switch_key(&mut self, a: SwitchAct) {
+        self.offer_end();
         if self.switcher.open.is_none() {
             if !matches!(a, SwitchAct::Next | SwitchAct::Previous) { return; }
             return self.switch_open(a == SwitchAct::Previous);
@@ -80,6 +88,27 @@ impl App {
         set_timer(self.bar.hwnd, T_SWITCH, POLL_MS);
     }
 
+    /// A window went into one half of the screen: offer the others for the free half.
+    pub(super) fn offer_open(&mut self) {
+        let Some(o) = crate::snap::offered() else { return };
+        if self.switcher.open.is_some() || self.locked { return; }
+        self.switch_hidden();
+        self.switch_read();
+        let own = self.settings.as_ref().map(|s| s.hwnd.0 as isize);
+        // (a minimized one counts by its style, too)
+        self.switcher.views.retain(|v| v.hwnd != o.beside && Some(v.hwnd) != own && crate::snap::fits(HWND(v.hwnd as _)));
+        if self.switcher.views.is_empty() { return; }
+        crate::modules::log(&format!("snap: {} windows for the other half", self.switcher.views.len()));
+        self.switcher.offer = Some(o);
+        self.switcher.open = Some(Instant::now());
+        crate::keys::OFFERING.store(true, std::sync::atomic::Ordering::Relaxed);
+        set_timer(self.bar.hwnd, T_SWITCH, POLL_MS);
+        self.switch_show();
+        self.watch_outside();
+    }
+
+    pub(super) fn offer_end(&mut self) { if self.switcher.offering() { self.switch_end(false); } }
+
     /// The open windows, the one used last first.
     fn switch_read(&mut self) {
         self.tasks.update_active();
@@ -96,6 +125,12 @@ impl App {
 
     pub(super) fn switch_timer(&mut self) {
         let Some(t0) = self.switcher.open else { return kill_timer(self.bar.hwnd, T_SWITCH) };
+        if let Some(o) = self.switcher.offer {
+            // it goes when the snapped window does, or another one comes to the front
+            let h = HWND(o.beside as _);
+            if unsafe { GetAncestor(GetForegroundWindow(), GA_ROOT) } != h || unsafe { IsIconic(h).as_bool() || IsZoomed(h).as_bool() } { self.switch_end(false); }
+            return;
+        }
         if !crate::keys::alt_held() { return self.switch_end(true); }
         if !self.switcher.shown && t0.elapsed().as_millis() >= SHOW_MS && !self.switcher.views.is_empty() { self.switch_show(); }
     }
@@ -129,7 +164,7 @@ impl App {
         let mut r = RECT::default();
         if !f.is_invalid() && !shell::is_desktop_window(f) && unsafe { GetWindowRect(f, &mut r) }.is_ok() && !unsafe { IsIconic(f) }.as_bool() { at = windows::Win32::Foundation::POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }; }
         else { unsafe { let _ = GetCursorPos(&mut at); } }
-        let mon = monitor_at(at);
+        let mon = match self.switcher.offer { Some(o) => RECT { left: o.area.l, top: o.area.t, right: o.area.r, bottom: o.area.b }, None => monitor_at(at) };
         let h = self.switcher.surf.hwnd;
         // on that screen first, so the scale is that screen's
         unsafe { let _ = SetWindowPos(h, Some(HWND_TOPMOST), mon.left, mon.top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE); }
@@ -164,7 +199,17 @@ impl App {
         kill_timer(self.bar.hwnd, T_SWITCH);
         crate::keys::switch_closed();
         let to = self.switcher.views.get(self.switcher.sel).map(|v| v.hwnd).filter(|_| go);
+        let offer = self.switcher.offer.take();
+        if offer.is_some() {
+            crate::keys::OFFERING.store(false, std::sync::atomic::Ordering::Relaxed);
+            self.watch_outside();
+        }
         if self.switcher.shown { self.switcher.fade_to(0.0); }
+        if let (Some(h), Some(o)) = (to, offer) {
+            // (no flight: it would go to the window's old place)
+            self.bring_back(HWND(h as _));
+            return crate::snap::take(h, o);
+        }
         if let Some(h) = to && unsafe { GetForegroundWindow() }.0 as isize != h { self.activate_window(HWND(h as _)); }
     }
 
@@ -203,7 +248,7 @@ impl App {
             unsafe { let _ = DwmUpdateThumbnailProperties(*t, &p); }
         }
         let Some(l) = &s.layout else { return };
-        let (views, sel) = (&s.views, s.sel);
+        let (views, sel) = (&s.views, s.offer.is_none().then_some(s.sel));
         s.surf.frame(&self.dev, &self.icons.textures, |ui| { ui.multiply_opacity(alpha.max(0.02)); ui::switcher::draw(ui, l, views, sel, &mut acts); });
         if moving { s.surf.request(); }
         else if s.open.is_none() { return self.switch_hidden(); }

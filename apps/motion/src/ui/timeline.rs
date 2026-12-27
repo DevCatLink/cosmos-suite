@@ -269,8 +269,9 @@ fn build_rows(app: &App) -> Vec<Row> {
             if app.expanded.contains(&(l.id, gid)) { for p in props { rows.push(Row::Prop { layer: l.id, prop: p, depth: depth + 1 }); } }
         };
         let content = l.content_props();
-        if !content.is_empty() {
-            let t = match l.kind { LayerKind::Text(_) => "Text", LayerKind::Shape(_) => "Contents", _ => "Source" };
+        let sound = matches!(l.kind, LayerKind::Footage { .. } | LayerKind::Precomp { .. });
+        if !content.is_empty() && (!sound || crate::sound::has_sound(&app.proj, &app.media, l)) {
+            let t = match l.kind { LayerKind::Text(_) => "Text", LayerKind::Shape(_) => "Contents", _ if sound => "Sound", _ => "Source" };
             group(&mut rows, G_CONTENT, t.into(), 1, content);
         }
         if !l.anim_props().is_empty() { group(&mut rows, G_ANIM, "Character animator".into(), 1, l.anim_props()); }
@@ -398,6 +399,10 @@ fn layer_left(ui: &mut Ui, app: &mut App, id: u64) {
     if twirl(ui, open) { toggle(app, id, G_LAYER); }
     let small = |ui: &mut Ui, s: &str, on: bool, tip: &str| ui.add(egui::Button::new(RichText::new(s).size(12.0).color(if on { TEXT } else { MUTED.gamma_multiply(0.6) })).frame(false).min_size(vec2(26.0, 28.0))).on_hover_text(tip).clicked();
     if small(ui, if visible { ic::EYE } else { ic::HIDDEN }, visible, "Show / hide") { if let Some(l) = app.layer_mut(id) { l.visible = !l.visible; } app.frame_dirty = true; }
+    if crate::sound::has_sound(&app.proj, &app.media, &app.comp().layers[idx]) {
+        let on = app.comp().layers[idx].audio;
+        if small(ui, if on { ic::SOUND } else { ic::MUTED }, on, "Sound on / off (it is also heard when the layer is hidden)") { if let Some(l) = app.layer_mut(id) { l.audio = !l.audio; } }
+    } else { ui.add_space(30.0); }
     if small(ui, "S", solo, "Solo: show only soloed layers") { if let Some(l) = app.layer_mut(id) { l.solo = !l.solo; } app.frame_dirty = true; }
     if small(ui, ic::LOCK, locked, "Lock (can't be changed in the viewer)") { if let Some(l) = app.layer_mut(id) { l.locked = !l.locked; } }
     if !matches!(app.comp().layers[idx].kind, LayerKind::Null | LayerKind::Adjustment { .. }) {

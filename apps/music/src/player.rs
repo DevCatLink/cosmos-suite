@@ -13,7 +13,7 @@ use webview2_com::*;
 use windows62::Win32::Foundation::E_POINTER;
 use windows62::Win32::UI::Shell::SHCreateMemStream;
 use windows62::Win32::UI::WindowsAndMessaging::HWND_MESSAGE;
-use windows62::core::{HSTRING, PCWSTR, PWSTR, w};
+use windows62::core::{HSTRING, Interface, PCWSTR, PWSTR, w};
 
 const ORIGIN: &str = "https://galaxymusic.example/";
 const PAGE: &str = include_str!("player.html");
@@ -23,6 +23,7 @@ pub enum Msg {
     Controller(u32, Result<ICoreWebView2Controller, String>),
     Page(u32, Value),
     Gone(u32),
+    Sound(u32, bool),
 }
 // COM pointers only travel from the UI thread's callbacks to the UI thread's own queue
 unsafe impl Send for Msg {}
@@ -38,10 +39,32 @@ pub enum Out {
     /// None = the music moved to another device.
     State(Option<crate::model::Playback>),
     /// The player can't go on; it has been closed.
-    Failed(String),
-    /// Something went wrong with one song or command.
+    Failed(Broken),
+    /// Something is heard now, or not any more.
+    Sound(bool),
+    /// It says it plays, but nothing is heard although the volume isn't zero.
+    Stalled,
+    /// A song couldn't be loaded or went wrong while playing.
+    SongFailed,
+    /// Something went wrong with one command.
     Problem(String),
 }
+
+/// Why the player had to be closed.
+#[derive(Debug, PartialEq)]
+pub enum Why {
+    /// Another try makes no sense.
+    Final,
+    /// Spotify refused the token it had.
+    Refused,
+    /// Spotify's player didn't connect.
+    Connect,
+    /// Its page or program broke, or the internet is gone.
+    Lost,
+}
+#[derive(Debug)]
+pub struct Broken { pub why: Why, pub text: String }
+fn broken(why: Why, text: impl Into<String>) -> Broken { Broken { why, text: text.into() } }
 
 #[derive(Default)]
 pub struct Player {
@@ -53,6 +76,15 @@ pub struct Player {
     pub device: Option<String>,
     volume: f32,
     started: Option<std::time::Instant>,
+}
+
+#[cfg(feature = "selftest")]
+static TEST_RUN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// Test build: what Spotify's player would say. {"t":"sound","on":true} stands for the browser's own event.
+#[cfg(feature = "selftest")]
+pub fn test_event(v: Value) {
+    let run = TEST_RUN.load(std::sync::atomic::Ordering::Relaxed);
+    push(match v["t"].as_str() { Some("sound") => Msg::Sound(run, v["on"] == true), Some("gone") => Msg::Gone(run), _ => Msg::Page(run, v) });
 }
 
 fn text(p: PWSTR) -> String { take_pwstr(p) }
@@ -68,6 +100,13 @@ impl Player {
         self.started = Some(std::time::Instant::now());
         self.on = true;
         let run = self.run;
+        // test build: no browser; `test_event` plays its part
+        #[cfg(feature = "selftest")]
+        if std::env::var_os("GALAXY_MUSIC_TEST").is_some() {
+            TEST_RUN.store(run, std::sync::atomic::Ordering::Relaxed);
+            crate::log::write("test player: started");
+            return push(Msg::Page(run, json!({"t": "token"})));
+        }
         let r = unsafe {
             let folder = crate::sys::data_dir().join("WebView2");
             let _ = std::fs::create_dir_all(&folder);
@@ -97,6 +136,13 @@ impl Player {
         }
     }
 
+    #[cfg(feature = "selftest")]
+    fn post(&self, v: Value) {
+        if !self.on { return; }
+        crate::log::write(&format!("test player: {v}"));
+        if v["c"] == "token" { push(Msg::Page(self.run, json!({"t": "ready", "id": format!("pc{}", self.run)}))); }
+    }
+    #[cfg(not(feature = "selftest"))]
     fn post(&self, v: Value) { if let Some(w) = &self.wv { unsafe { let _ = w.PostWebMessageAsJson(&HSTRING::from(v.to_string())); } } }
     pub fn command(&self, c: &str) { self.post(json!({ "c": c })); }
     pub fn seek(&self, ms: u32) { self.post(json!({"c": "seek", "v": ms})); }
@@ -109,15 +155,16 @@ impl Player {
         let mut out = Vec::new();
         for m in msgs {
             let r = match m {
-                Msg::Env(run, r) if run == self.run => r.and_then(|e| self.with_env(e)).map_err(|e| format!("Windows' browser component (WebView2) didn't start: {e}")),
-                Msg::Controller(run, r) if run == self.run => r.and_then(|c| self.with_controller(c, name).map_err(|e| e.message())).map_err(|e| format!("The player didn't start: {e}")),
+                Msg::Env(run, r) if run == self.run => r.and_then(|e| self.with_env(e)).map_err(|e| broken(Why::Lost, format!("Windows' browser component (WebView2) didn't start: {e}"))),
+                Msg::Controller(run, r) if run == self.run => r.and_then(|c| self.with_controller(c, name).map_err(|e| e.message())).map_err(|e| broken(Why::Lost, format!("The player didn't start: {e}"))),
                 Msg::Page(run, v) if run == self.run => { self.page(v, &mut out) }
-                Msg::Gone(run) if run == self.run => Err("The player stopped. Press play to start it again.".into()),
+                Msg::Gone(run) if run == self.run => Err(broken(Why::Lost, "The player stopped. Press play to start it again.")),
+                Msg::Sound(run, on) if run == self.run => { out.push(Out::Sound(on)); Ok(()) }
                 // came too late, the player was stopped: nobody else would close this one
                 Msg::Controller(_, Ok(c)) => { unsafe { let _ = c.Close(); } Ok(()) }
                 _ => Ok(()),
             };
-            if let Err(e) = r { crate::log::write(&format!("player: {e}")); self.stop(); out.push(Out::Failed(e)); }
+            if let Err(e) = r { crate::log::write(&format!("player: {}", e.text)); self.stop(); out.push(Out::Failed(e)); }
         }
         out
     }
@@ -184,6 +231,14 @@ impl Player {
                 if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED { push(Msg::Gone(run)); }
                 Ok(())
             })), &mut tok)?;
+            // tells when nothing is heard any more although the player says it plays (older WebView2s can't)
+            if let Ok(w) = wv.cast::<ICoreWebView2_8>() {
+                w.add_IsDocumentPlayingAudioChanged(&IsDocumentPlayingAudioChangedEventHandler::create(Box::new(move |w, _| {
+                    let mut on = windows62::core::BOOL::default();
+                    if let Some(w) = w { w.cast::<ICoreWebView2_8>()?.IsDocumentPlayingAudio(&mut on)?; push(Msg::Sound(run, on.as_bool())); }
+                    Ok(())
+                })), &mut tok)?;
+            }
             wv.Navigate(&HSTRING::from(ORIGIN))?;
             self.wv = Some(wv);
             self.ctl = Some(ctl);
@@ -191,7 +246,7 @@ impl Player {
         Ok(())
     }
 
-    fn page(&mut self, v: Value, out: &mut Vec<Out>) -> Result<(), String> {
+    fn page(&mut self, v: Value, out: &mut Vec<Out>) -> Result<(), Broken> {
         match v["t"].as_str().unwrap_or("") {
             "token" => out.push(Out::NeedToken),
             "ready" => {
@@ -200,20 +255,21 @@ impl Player {
                 self.device = Some(id.clone());
                 out.push(Out::Ready(id));
             }
-            "not_ready" => { self.device = None; out.push(Out::Problem("The connection to Spotify was lost. It comes back by itself.".into())); }
+            "not_ready" => { crate::log::write("player: the connection to Spotify was lost"); self.device = None; out.push(Out::Problem("The connection to Spotify was lost. It comes back by itself.".into())); }
             "check" => crate::log::write(&format!("player check: protected music {}", v["ok"])),
+            "stalled" => out.push(Out::Stalled),
             "state" => out.push(Out::State(crate::model::Playback::from_sdk(&v["state"]))),
             "error" => {
                 let (kind, detail) = (v["kind"].as_str().unwrap_or(""), v["text"].as_str().unwrap_or(""));
                 crate::log::write(&format!("player: {kind}: {detail}"));
                 match kind {
-                    "initialization_error" => return Err("This PC's browser component can't play protected music.".into()),
-                    "authentication_error" => return Err("Spotify didn't accept the sign-in for playing. Sign out in Settings and in again.".into()),
-                    "account_error" => return Err("Playing needs Spotify Premium.".into()),
-                    "connect" => return Err("Spotify's player couldn't connect. Try again; if that doesn't help, sign out in Settings and in again.".into()),
-                    "load" => return Err("Spotify's player couldn't be loaded. Check the internet connection.".into()),
+                    "initialization_error" => return Err(broken(Why::Final, "This PC's browser component can't play protected music.")),
+                    "authentication_error" => return Err(broken(Why::Refused, "Spotify didn't accept the sign-in for playing. Try again; if that doesn't help, sign out in Settings and in again.")),
+                    "account_error" => return Err(broken(Why::Final, "Playing needs Spotify Premium.")),
+                    "connect" => return Err(broken(Why::Connect, "Spotify's player couldn't connect. Try again; if that doesn't help, sign out in Settings and in again.")),
+                    "load" => return Err(broken(Why::Lost, "Spotify's player couldn't be loaded. Check the internet connection.")),
                     "autoplay_failed" => out.push(Out::Problem("Press play once more.".into())),
-                    "playback_error" => out.push(Out::Problem("This song couldn't be played.".into())),
+                    "playback_error" => out.push(Out::SongFailed),
                     _ => {}
                 }
             }
@@ -240,8 +296,8 @@ pub fn check() {
         for o in p.pump("Cosmos Music") {
             match o {
                 Out::NeedToken => { log("Spotify's player loaded"); p.command("check"); p.token("none"); end = start.elapsed() + std::time::Duration::from_secs(8); }
-                Out::Failed(e) => { log(&e); end = start.elapsed(); }
-                Out::Ready(_) | Out::State(_) | Out::Problem(_) => {}
+                Out::Failed(e) => { log(&e.text); end = start.elapsed(); }
+                _ => {}
             }
         }
         std::thread::sleep(std::time::Duration::from_millis(10));

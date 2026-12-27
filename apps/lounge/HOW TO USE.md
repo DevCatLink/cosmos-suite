@@ -25,7 +25,8 @@ Discord's own sign-in page appears. Sign in with your email and password, or sca
 - **Voice and video:** when you join a call for the first time, Windows' page engine asks if Discord may use the microphone or camera. Click **Allow**; it remembers the answer.
 - **Share your screen:** click Discord's share button, then pick a screen or a window. Switch on the sound option there if you want to share sound too.
 - **Streams in full screen:** use the full screen button on the stream. Esc leaves it. **F11** makes the whole app full screen.
-- **Notifications:** switch on *Desktop Notifications* once in Discord's own settings (Notifications). They then come as Windows notifications from *Cosmos Lounge*, and also appear in Cosmos Taskbar. Do Not Disturb and muted servers work as you set them in Discord.
+- **Notifications:** switch on *Desktop Notifications* once in Discord's own settings (⋯ → **No messages popping up?** opens the page). Discord keeps it off in every web window until you do. They then come as Windows notifications from *Cosmos Lounge*, and also appear in Cosmos Taskbar. Do Not Disturb and muted servers work as you set them in Discord.
+- **Calls in the Now Bar:** a few seconds after you join a call, Cosmos Taskbar's Now Bar shows it, with the channel and server name, how long it has been going on, and **Mute**, **Deafen**, **Hang up** and **Open**. A newer Cosmos Taskbar (after 0.3.43) also has the camera and screen sharing. These press Discord's own buttons, so the others see that you are muted, just as if you had clicked in Lounge. Lounge's window opens when Discord still needs you there: to pick what to share, to stop sharing, or to confirm the camera's preview.
 - **Mentions:** their number is shown next to the title, on the taskbar button and, as a dot, on the tray icon. Other unread messages don't count.
 - **Mute sound:** right-click the tray icon → **Mute sound**. It silences the app, not your microphone.
 - **Downloads** go to your **Downloads** folder. **Links** open in your default browser.
@@ -53,7 +54,7 @@ Discord's own shortcuts (Ctrl + K, Ctrl + Shift + M and so on) keep working whil
 
 ## The risk with the look
 
-Discord's terms don't allow changing its app. The Cosmos look only changes how the page is drawn on your PC, but a small risk for your account remains. Switch it off if you don't want that.
+Discord's terms don't allow changing its app. The Cosmos look only changes how the page is drawn on your PC, but a small risk for your account remains. Switch it off if you don't want that. The call buttons in the Now Bar press Discord's own buttons for you, which adds a little to that risk. They do so only when you click them.
 
 ## What doesn't work
 
@@ -65,13 +66,28 @@ These need Discord's own desktop app:
 
 ## What Cosmos Lounge does and doesn't do
 
-It **does**: show Discord's web app, turn its notifications into Windows notifications, read the number of mentions from the page title, save downloads, open links in your browser.
+It **does**: show Discord's web app, turn its notifications into Windows notifications, read the number of mentions from the page title, show a call in the Now Bar, save downloads, open links in your browser.
 
-It **doesn't**: use Discord's servers itself, see your password or sign-in token, run any script in the page, read, store or send messages, or automate anything. Your sign-in stays in the page engine's own storage on this PC (`%LOCALAPPDATA%\GalaxyStudio\Lounge\WebView2`), like in a browser.
+It **doesn't**: use Discord's servers itself, see your password or sign-in token, read, store or send messages, or automate anything. Your sign-in stays in the page engine's own storage on this PC (`%LOCALAPPDATA%\GalaxyStudio\Lounge\WebView2`), like in a browser.
+
+For calls it runs one small script of its own in the page. While Discord plays sound or a call is on, it looks at five buttons (mute, deafen, camera, screen share, disconnect) and at the line with the channel's name. It presses a button only when you click it in the Now Bar. It looks at nothing else, not at who is in the call. The channel's name goes to the Now Bar in a small file on this PC, which is removed when the call ends.
 
 ## If something is wrong
 
-Run `GalaxyLounge.exe --check`. It opens Discord's sign-in page in a hidden window with an empty profile and writes `check.json` and a picture to `%LOCALAPPDATA%\GalaxyStudio\Lounge\check`. Your real sign-in isn't touched. `--test-notification` shows a test notification.
+Run `GalaxyLounge.exe --check`. It opens Discord's sign-in page in a hidden window with an empty profile and writes `check.json` and a picture to `%LOCALAPPDATA%\GalaxyStudio\Lounge\check`. Your real sign-in isn't touched. `--test-notification` shows a test notification. `--check-notification` shows one that takes the same way as Discord's messages, from a small page of our own, and writes the result to `check.json`.
+
+## What's new in 0.1.6
+
+- The call in the Now Bar shows the channel and server name, and gets buttons for the camera and screen sharing (they need a newer Cosmos Taskbar).
+
+## What's new in 0.1.5
+
+- A Discord call appears in Cosmos Taskbar's Now Bar, with Discord's own mute, deafen and hang up, and a button for Lounge's window.
+
+## What's new in 0.1.4
+
+- Discord keeps its notifications switched off in web windows until you switch them on once. Lounge now tells you when a mention arrives and Discord sends no notification for it, at most three times. A click on that message opens the right setting.
+- The settings (⋯) have a new row, **No messages popping up?**, that opens it too. It goes away with the first notification from Discord. During a call it only says where the setting is, because loading the page would end the call.
 
 ## What's new in 0.1.3
 

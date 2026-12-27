@@ -1,0 +1,1290 @@
+--- a/ggml/CMakeLists.txt
++++ b/ggml/CMakeLists.txt
+@@ -335,6 +335,7 @@
+     include/ggml-cann.h
+     include/ggml-cpp.h
+     include/ggml-cuda.h
++    include/ggml-moe-ssd.h
+     include/ggml-opt.h
+     include/ggml-metal.h
+     include/ggml-rpc.h
+--- a/ggml/include/ggml-moe-ssd.h	1970-01-01 00:00:00.000000000 +0000
++++ b/ggml/include/ggml-moe-ssd.h
+@@ -0,0 +1,64 @@
++#pragma once
++
++// Expert cache for mixture-of-experts models that are larger than the free memory.
++//
++// The experts that are used most stay in a fixed amount of private memory, the others are read
++// from the model file when a layer selects them: several at a time and past the OS page cache.
++// It only reads the file. Off unless a budget is set (GGML_MOE_CACHE_MIB or ggml_moe_ssd_set_budget).
++
++#include "ggml.h"
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++// memory for the cache in bytes, 0 = off; call it before the first graph runs
++GGML_API void ggml_moe_ssd_set_budget(size_t bytes);
++// true while a budget is set: the mapped file must not be read ahead then, it does not fit
++GGML_API bool ggml_moe_ssd_enabled   (void);
++
++// bytes of the budget that hold experts by now
++GGML_API size_t ggml_moe_ssd_used(void);
++
++// the loader reports each memory-mapped model file; path is UTF-8
++GGML_API void ggml_moe_ssd_register_file  (const void * addr, size_t size, const char * path);
++GGML_API void ggml_moe_ssd_unregister_file(const void * addr);
++
++// called by one thread before a GGML_OP_MUL_MAT_ID is computed: starts reading the experts with
++// row_counts[i] > 0, for this tensor and the others of the layer that use the same ids.
++// order receives the used experts, those already in memory first; the return value is their number,
++// or -1 if the tensor has to be computed from the mapped file.
++GGML_API int ggml_moe_ssd_begin(const struct ggml_tensor * const * nodes, int n_nodes, const struct ggml_tensor * dst,
++        const int64_t * row_counts, int32_t * order);
++
++// data of one expert of a tensor passed to ggml_moe_ssd_begin; waits until it has been read
++// packed tells whether it is in the layout of the pack function
++GGML_API const void * ggml_moe_ssd_get(const struct ggml_tensor * as, int expert, bool * packed);
++
++// changes the layout of one expert (ne[0] x ne[1] of the tensor) for faster kernels, without changing its size;
++// with src == NULL it only tells whether the tensor is supported. Called by several threads.
++typedef bool (*ggml_moe_ssd_pack_t)(const struct ggml_tensor * as, const void * src, void * dst);
++
++// Optional second file with the experts of a model: everything one expert needs in one piece, already packed.
++// Written by ggml_moe_ssd_write_experts, used if it belongs to the model file and to this processor.
++// Also set by GGML_MOE_EXPERTS_FILE; path is UTF-8, NULL = none
++GGML_API void ggml_moe_ssd_set_experts_file(const char * path);
++
++struct ggml_moe_ssd_layer {
++    int                        n_tensors;
++    const struct ggml_tensor * tensors[4]; // experts of one layer, in the order in which the graph uses them
++    size_t                     offsets[4]; // of the tensors in the model file
++};
++
++GGML_API bool ggml_moe_ssd_write_experts(const char * model_path, const char * path,
++        const struct ggml_moe_ssd_layer * layers, int n_layers, ggml_moe_ssd_pack_t pack, void (*progress)(float));
++
++// whether the experts file at path is whole and belongs to this model file and this processor
++GGML_API bool ggml_moe_ssd_check_experts(const char * model_path, const char * path, ggml_moe_ssd_pack_t pack);
++
++// NULL = keep the layout of the file; call it before the first graph runs
++GGML_API void ggml_moe_ssd_set_pack(ggml_moe_ssd_pack_t pack);
++
++#ifdef __cplusplus
++}
++#endif
+--- a/ggml/src/CMakeLists.txt
++++ b/ggml/src/CMakeLists.txt
+@@ -188,6 +188,7 @@
+             ../include/ggml-alloc.h
+             ../include/ggml-backend.h
+             ../include/ggml-cpp.h
++            ../include/ggml-moe-ssd.h
+             ../include/ggml-opt.h
+             ../include/gguf.h
+             ggml.c
+@@ -195,6 +196,7 @@
+             ggml-alloc.c
+             ggml-backend.cpp
+             ggml-backend-meta.cpp
++            ggml-moe-ssd.cpp
+             ggml-opt.cpp
+             ggml-threading.cpp
+             ggml-threading.h
+--- a/ggml/src/ggml-cpu/CMakeLists.txt
++++ b/ggml/src/ggml-cpu/CMakeLists.txt
+@@ -31,6 +31,7 @@
+         ggml-cpu/ggml-cpu.cpp
+         ggml-cpu/repack.cpp
+         ggml-cpu/repack.h
++        ggml-cpu/repack-expert.h
+         ggml-cpu/hbm.cpp
+         ggml-cpu/hbm.h
+         ggml-cpu/quants.c
+--- a/ggml/src/ggml-cpu/ggml-cpu.c
++++ b/ggml/src/ggml-cpu/ggml-cpu.c
+@@ -6,6 +6,8 @@
+ #include "traits.h"
+ #include "ggml-cpu-impl.h"
+ #include "ggml-impl.h"
++#include "ggml-moe-ssd.h"
++#include "repack-expert.h"
+ #include "quants.h"
+ #include "ggml-threading.h"
+ #include "unary-ops.h"
+@@ -22,6 +24,11 @@
+ #include <alloca.h>
+ #endif
+ 
++#if !defined(_WIN32)
++#include <sys/mman.h>
++#include <unistd.h>
++#endif
++
+ #include <assert.h>
+ #include <errno.h>
+ #include <time.h>
+@@ -1589,6 +1596,78 @@
+     return ptr;
+ }
+ 
++// Experts of memory-mapped MoE models that do not fit in RAM: ask the OS to read all the experts
++// a layer selected at once, instead of one page fault after the other. The tensors of a layer
++// (up, gate, down) use the same ids, so the first one also requests the experts of the others.
++static bool ggml_moe_prefetch_enabled(void) {
++    static atomic_int state = -1;
++    int v = atomic_load_explicit(&state, memory_order_relaxed);
++    if (v < 0) {
++        const char * env = getenv("GGML_MOE_PREFETCH");
++        v = env && atoi(env) > 0;
++        atomic_store_explicit(&state, v, memory_order_relaxed);
++    }
++    return v != 0;
++}
++
++// experts in the expert cache are repacked for faster kernels, unless GGML_MOE_PACK=0
++static bool ggml_moe_pack_enabled(void) {
++    static atomic_int state = -1;
++    int v = atomic_load_explicit(&state, memory_order_relaxed);
++    if (v < 0) {
++        const char * env = getenv("GGML_MOE_PACK");
++        v = !env || atoi(env) > 0;
++        atomic_store_explicit(&state, v, memory_order_relaxed);
++    }
++    return v != 0;
++}
++
++static void ggml_moe_prefetch_range(const void * addr, size_t size) {
++#if defined(_WIN32)
++#if _WIN32_WINNT >= 0x602
++    WIN32_MEMORY_RANGE_ENTRY range = { (PVOID) addr, size };
++    PrefetchVirtualMemory(GetCurrentProcess(), 1, &range, 0);
++#endif
++#else
++    const uintptr_t page  = (uintptr_t) sysconf(_SC_PAGESIZE);
++    const uintptr_t first = (uintptr_t) addr & ~(page - 1);
++    const uintptr_t last  = ((uintptr_t) addr + size + page - 1) & ~(page - 1);
++    madvise((void *) first, last - first, MADV_WILLNEED);
++#endif
++}
++
++static void ggml_moe_prefetch(const struct ggml_cgraph * cgraph, const struct ggml_tensor * dst, const int64_t * row_counts) {
++    const struct ggml_tensor * ids  = dst->src[2];
++    const int64_t              n_as = dst->src[0]->ne[2];
++
++    int first = -1;
++    for (int i = 0; i < cgraph->n_nodes; ++i) {
++        const struct ggml_tensor * node = cgraph->nodes[i];
++        if (node->op != GGML_OP_MUL_MAT_ID || node->src[2] != ids) {
++            continue;
++        }
++        if (first < 0) {
++            first = i;
++            if (node != dst) {
++                return; // requested by the first tensor of this layer
++            }
++        }
++        const struct ggml_tensor * as = node->src[0];
++        for (int64_t a = 0; a < n_as; ) {
++            if (row_counts[a] == 0) {
++                ++a;
++                continue;
++            }
++            int64_t b = a + 1;
++            while (b < n_as && row_counts[b] != 0) {
++                ++b;
++            }
++            ggml_moe_prefetch_range((const char *) as->data + a*as->nb[2], (b - a)*as->nb[2]);
++            a = b;
++        }
++    }
++}
++
+ static void ggml_compute_forward_mul_mat_id(
+         const struct ggml_compute_params * params,
+               struct ggml_tensor * dst) {
+@@ -1641,6 +1720,15 @@
+     char (*atomic_current_chunk)[CACHE_LINE_SIZE] = // [n_as]
+         incr_ptr_aligned(&wdata_cur, CACHE_LINE_SIZE * n_as, CACHE_LINE_SIZE);
+ 
++    int32_t * expert_order = // [1 + n_as], the number of experts in the expert cache or -1, then their order
++        incr_ptr_aligned(&wdata_cur, (1 + n_as)*sizeof(int32_t), sizeof(int64_t));
++
++    char * packed_scratch = NULL;
++#ifdef GGML_USE_CPU_REPACK
++    const size_t packed_scratch_size = ggml_cpu_mul_mat_packed_expert_scratch(src0);
++    packed_scratch = (char *) incr_ptr_aligned(&wdata_cur, nth*packed_scratch_size, 64) + ith*packed_scratch_size;
++#endif
++
+     // Tiled matmul (see tiled.h); per-thread work buffers, 0 bytes when disabled. The
+     // reservation is unconditional, the per expert eligibility is decided at dispatch time
+     char * tiled_scratch = incr_ptr_aligned(&wdata_cur, ggml_tiled_wdata_size(nth, dst), 64);
+@@ -1704,6 +1792,16 @@
+                 matrix_row_counts[i02] += 1;
+             }
+         }
++
++#ifdef GGML_USE_CPU_REPACK
++        ggml_moe_ssd_set_pack(ggml_moe_pack_enabled() ? ggml_cpu_pack_expert : NULL);
++#endif
++        expert_order[0] = ggml_moe_ssd_begin((const struct ggml_tensor * const *) params->threadpool->cgraph->nodes,
++                params->threadpool->cgraph->n_nodes, dst, matrix_row_counts, expert_order + 1);
++
++        if (expert_order[0] < 0 && ggml_moe_prefetch_enabled()) {
++            ggml_moe_prefetch(params->threadpool->cgraph, dst, matrix_row_counts);
++        }
+     }
+ 
+     // reset current_chunk
+@@ -1714,19 +1812,43 @@
+ 
+     ggml_barrier(params->threadpool);
+ 
+-    for (int cur_a = 0; cur_a < n_as; ++cur_a) {
+-        const int64_t cne1 = matrix_row_counts[cur_a];
++    const bool cached = expert_order[0] >= 0;
++
++    for (int ia = 0; ia < (cached ? expert_order[0] : n_as); ++ia) {
++        const int     cur_a = cached ? expert_order[1 + ia] : ia;
++        const int64_t cne1  = matrix_row_counts[cur_a];
+ 
+         if (cne1 == 0) {
+             continue;
+         }
+ 
++        bool         packed   = false;
++        const char * src0_cur = cached ? ggml_moe_ssd_get(src0, cur_a, &packed) : (const char *) src0->data + cur_a * nb02;
++
++#ifdef GGML_USE_CPU_REPACK
++        if (packed) {
++            GGML_ASSERT(src1->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32);
++            const int64_t dr       = GGML_PAD(MAX(ne01/(4*nth), 16), 16);
++            atomic_int *  next     = (atomic_int *)(atomic_current_chunk + cur_a);
++            for (int64_t c = ith; c*dr < ne01; c = atomic_fetch_add_explicit(next, 1, memory_order_relaxed)) {
++                ggml_cpu_mul_mat_packed_expert(src0, src0_cur, dst, params->wdata, (const int32_t *) &MMID_MATRIX_ROW(cur_a, 0), cne1,
++                        c*dr, MIN((c + 1)*dr, ne01), packed_scratch);
++            }
++            continue;
++        }
++#endif
++
++        // the tiled path finds the expert through src0
++        struct ggml_tensor src0_view = *src0;
++        struct ggml_tensor dst_view  = *dst;
++        src0_view.data  = (char *) ((uintptr_t) src0_cur - cur_a * nb02);
++        dst_view.src[0] = &src0_view;
++
+         // tiled takes over if profitable for this expert (see tiled.h)
+-        if (ggml_compute_forward_mul_mat_id_tiled(params, dst, cur_a, cne1, (const int32_t *) &MMID_MATRIX_ROW(cur_a, 0), tiled_scratch)) {
++        if (ggml_compute_forward_mul_mat_id_tiled(params, &dst_view, cur_a, cne1, (const int32_t *) &MMID_MATRIX_ROW(cur_a, 0), tiled_scratch)) {
+             continue;
+         }
+ 
+-        const char * src0_cur = (const char *) src0->data + cur_a * nb02;
+         const void * wdata = (src1->type == vec_dot_type) ? src1->data : params->wdata;
+         const size_t row_size = ggml_row_size(vec_dot_type, ne10);
+ 
+@@ -2951,6 +3073,12 @@
+                         cur += n_as*ids->ne[0]*ids->ne[1]*sizeof(struct mmid_row_mapping) + sizeof(int64_t);
+                         // atomic_current_chunk
+                         cur += CACHE_LINE_SIZE*n_as + CACHE_LINE_SIZE;
++                        // expert_order
++                        cur += (1 + n_as)*sizeof(int32_t) + sizeof(int64_t);
++#ifdef GGML_USE_CPU_REPACK
++                        // packed_scratch
++                        cur = GGML_PAD(cur, 64) + n_tasks*ggml_cpu_mul_mat_packed_expert_scratch(src0) + 64;
++#endif
+                         // Workspace for tiled (see tiled.h)
+                         cur = GGML_PAD(cur, 64);
+                         cur += ggml_tiled_wdata_size(n_tasks, node);
+--- a/ggml/src/ggml-cpu/repack-expert.h	1970-01-01 00:00:00.000000000 +0000
++++ b/ggml/src/ggml-cpu/repack-expert.h
+@@ -0,0 +1,28 @@
++#pragma once
++
++// Repacked weights for single experts, used with the expert cache (ggml-moe-ssd.h): the cache holds
++// experts in the layout of the repack buffer type, although the tensor itself stays memory-mapped.
++
++#include "ggml.h"
++#include "ggml-backend.h"
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++// a ggml_moe_ssd_pack_t
++GGML_BACKEND_API bool ggml_cpu_pack_expert(const struct ggml_tensor * as, const void * src, void * dst);
++
++// per thread
++size_t ggml_cpu_mul_mat_packed_expert_scratch(const struct ggml_tensor * as);
++
++// rows ir0_start to ir0_end (multiples of 16) of data * src1 for the n_rows rows of src1 that selected the expert
++// expert_rows: (position in the ids, token) pairs, see ggml_compute_forward_mul_mat_id
++void ggml_cpu_mul_mat_packed_expert(
++        const struct ggml_tensor * as, const void * data, struct ggml_tensor * dst,
++        const char * src1_q, const int32_t * expert_rows, int64_t n_rows,
++        int64_t ir0_start, int64_t ir0_end, char * scratch);
++
++#ifdef __cplusplus
++}
++#endif
+--- a/ggml/src/ggml-cpu/repack.cpp
++++ b/ggml/src/ggml-cpu/repack.cpp
+@@ -17,6 +17,7 @@
+ #include <cstdio>  // for GGML_ASSERT
+ 
+ #include "repack.h"
++#include "repack-expert.h"
+ 
+ #if defined(__GNUC__)
+ #pragma GCC diagnostic ignored "-Woverlength-strings"
+@@ -4550,6 +4551,13 @@
+ class tensor_traits_base : public ggml::cpu::tensor_traits {
+   public:
+     virtual int repack(struct ggml_tensor * t, const void * data, size_t data_size) = 0;
++
++    // the same for one expert, without a log line
++    virtual int repack_expert(struct ggml_tensor * t, const void * data, size_t data_size) const = 0;
++
++    // see ggml_cpu_mul_mat_packed_expert
++    virtual void mul_mat_expert(const ggml_tensor * as, const void * data, ggml_tensor * dst, const char * src1_q,
++            const int32_t * expert_rows, int64_t n_rows, int64_t ir0_start, int64_t ir0_end, char * scratch) const = 0;
+ };
+ 
+ template <typename BLOC_TYPE, int64_t INTER_SIZE, int64_t NB_COLS, ggml_type PARAM_TYPE> class tensor_traits : public tensor_traits_base {
+@@ -4918,6 +4926,59 @@
+ #undef MMID_MATRIX_ROW
+     }
+ 
++    int repack_expert(struct ggml_tensor * t, const void * data, size_t data_size) const override {
++        return ggml::cpu::repack::repack<BLOC_TYPE, INTER_SIZE, NB_COLS>(t, data, data_size);
++    }
++
++    void mul_mat_expert(const ggml_tensor * as, const void * data, ggml_tensor * dst, const char * src1_q,
++            const int32_t * expert_rows, int64_t n_rows, int64_t ir0_start, int64_t ir0_end, char * scratch) const override {
++        const int64_t n        = as->ne[0];
++        const int64_t nc       = ir0_end - ir0_start;
++        const int64_t ne11     = dst->src[1]->ne[1];
++        const size_t  row_size = ggml_row_size(PARAM_TYPE, n);
++        const char *  weights  = (const char *) data + ir0_start*as->nb[1];
++
++        const auto src1_row = [&](int64_t i) {
++            return src1_q + (expert_rows[2*i] % ne11 + expert_rows[2*i + 1]*ne11)*row_size;
++        };
++        const auto dst_row = [&](int64_t i) {
++            return (float *) ((char *) dst->data + expert_rows[2*i]*dst->nb[1] + expert_rows[2*i + 1]*dst->nb[2]) + ir0_start;
++        };
++
++        int64_t i = 0;
++        if constexpr (PARAM_TYPE == GGML_TYPE_Q8_0) {
++            // four rows at a time: interleave them, and copy the results because the rows of dst are not adjacent
++            const int64_t nb   = n/QK8_0;
++            block_q8_0x4 * x4  = (block_q8_0x4 *) scratch;
++            float        * out = (float *) (scratch + nb*sizeof(block_q8_0x4));
++            for (; i + 4 <= n_rows; i += 4) {
++                const block_q8_0 * rows[4];
++                for (int r = 0; r < 4; ++r) {
++                    rows[r] = (const block_q8_0 *) src1_row(i + r);
++                }
++                for (int64_t b = 0; b < nb; ++b) {
++                    for (int r = 0; r < 4; ++r) {
++                        x4[b].d[r] = rows[r][b].d;
++                    }
++                    int8_t * q = x4[b].qs;
++                    for (int64_t k = 0; k < QK8_0; k += INTER_SIZE) {
++                        for (int r = 0; r < 4; ++r, q += INTER_SIZE) {
++                            memcpy(q, rows[r][b].qs + k, INTER_SIZE);
++                        }
++                    }
++                }
++                gemm<BLOC_TYPE, INTER_SIZE, NB_COLS, PARAM_TYPE>(n, out, nc, weights, x4, 4, nc);
++                for (int r = 0; r < 4; ++r) {
++                    memcpy(dst_row(i + r), out + r*nc, nc*sizeof(float));
++                }
++            }
++        }
++        for (; i < n_rows; ++i) {
++            gemv<BLOC_TYPE, INTER_SIZE, NB_COLS, PARAM_TYPE>(n, dst_row(i), as->ne[1], weights, src1_row(i), 1, nc);
++        }
++        GGML_UNUSED(scratch);
++    }
++
+     int repack(struct ggml_tensor * t, const void * data, size_t data_size) override {
+         GGML_LOG_DEBUG("%s: repack tensor %s with %s_%dx%d\n", __func__, t->name, ggml_type_name(t->type),
+                        (int) NB_COLS, (int) INTER_SIZE);
+@@ -5145,6 +5206,40 @@
+     return nullptr;
+ }
+ 
++static ggml::cpu::repack::tensor_traits_base * ggml_repack_expert_traits(const struct ggml_tensor * as) {
++    // only Q4_0 has been tested
++    if (as->type != GGML_TYPE_Q4_0 || as->ne[1] % 16 != 0 || as->ne[3] != 1) {
++        return nullptr;
++    }
++    return (ggml::cpu::repack::tensor_traits_base *) const_cast<ggml::cpu::tensor_traits *>(ggml_repack_get_optimal_repack_type(as));
++}
++
++bool ggml_cpu_pack_expert(const struct ggml_tensor * as, const void * src, void * dst) {
++    auto * traits = ggml_repack_expert_traits(as);
++    if (!traits) {
++        return false;
++    }
++    if (!src) {
++        return true;
++    }
++    ggml_tensor t = *as;
++    t.ne[2] = 1;
++    t.nb[3] = t.nb[2];
++    t.data  = dst;
++    return traits->repack_expert(&t, src, ggml_nbytes(&t)) == 0;
++}
++
++size_t ggml_cpu_mul_mat_packed_expert_scratch(const struct ggml_tensor * as) {
++    return GGML_PAD(4*ggml_row_size(GGML_TYPE_Q8_0, as->ne[0]) + 4*as->ne[1]*sizeof(float), 64);
++}
++
++void ggml_cpu_mul_mat_packed_expert(
++        const struct ggml_tensor * as, const void * data, struct ggml_tensor * dst,
++        const char * src1_q, const int32_t * expert_rows, int64_t n_rows,
++        int64_t ir0_start, int64_t ir0_end, char * scratch) {
++    ggml_repack_expert_traits(as)->mul_mat_expert(as, data, dst, src1_q, expert_rows, n_rows, ir0_start, ir0_end, scratch);
++}
++
+ static enum ggml_status ggml_backend_cpu_repack_buffer_init_tensor(ggml_backend_buffer_t buffer, struct ggml_tensor * tensor) {
+     tensor->extra = (void *) const_cast<ggml::cpu::tensor_traits *>(ggml_repack_get_optimal_repack_type(tensor));
+ 
+--- a/ggml/src/ggml-moe-ssd.cpp	1970-01-01 00:00:00.000000000 +0000
++++ b/ggml/src/ggml-moe-ssd.cpp
+@@ -0,0 +1,756 @@
++#include "ggml-moe-ssd.h"
++#include "ggml-impl.h"
++
++#include <algorithm>
++#include <atomic>
++#include <condition_variable>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <deque>
++#include <memory>
++#include <mutex>
++#include <string>
++#include <thread>
++#include <unordered_map>
++#include <vector>
++
++#if defined(_WIN32)
++#    define WIN32_LEAN_AND_MEAN
++#    ifndef NOMINMAX
++#        define NOMINMAX
++#    endif
++#    include <windows.h>
++#else
++#    include <errno.h>
++#    include <fcntl.h>
++#    include <sys/mman.h>
++#    include <unistd.h>
++#endif
++
++namespace {
++
++constexpr size_t IO_ALIGN   = 4096;
++constexpr int    N_READERS  = 8;
++
++size_t align_up  (size_t n) { return (n + IO_ALIGN - 1) & ~(IO_ALIGN - 1); }
++size_t align_down(size_t n) { return n & ~(IO_ALIGN - 1); }
++
++// positional reads that bypass the page cache; one per reader thread
++struct direct_file {
++#if defined(_WIN32)
++    HANDLE h = INVALID_HANDLE_VALUE;
++    bool open(const std::string & path) {
++        const int n = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
++        std::wstring w(n, L'\0');
++        MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, &w[0], n);
++        h = CreateFileW(w.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
++                OPEN_EXISTING, FILE_FLAG_NO_BUFFERING, nullptr);
++        return h != INVALID_HANDLE_VALUE;
++    }
++    // at least need bytes; the range may end behind the end of the file
++    bool read(char * dst, size_t size, size_t offset, size_t need) {
++        size_t done = 0;
++        while (done < need) {
++            OVERLAPPED ov = {};
++            ov.Offset     = (DWORD) (offset + done);
++            ov.OffsetHigh = (DWORD) ((uint64_t) (offset + done) >> 32);
++            DWORD n = 0;
++            if (!ReadFile(h, dst + done, (DWORD) (size - done), &n, &ov) || n == 0) {
++                return false;
++            }
++            done += n;
++            if (done < need && done % IO_ALIGN != 0) {
++                return false;
++            }
++        }
++        return true;
++    }
++    ~direct_file() { if (h != INVALID_HANDLE_VALUE) { CloseHandle(h); } }
++#else
++    int fd = -1;
++    bool open(const std::string & path) {
++#ifdef O_DIRECT
++        fd = ::open(path.c_str(), O_RDONLY | O_DIRECT);
++#endif
++        if (fd < 0) {
++            fd = ::open(path.c_str(), O_RDONLY);
++        }
++        return fd >= 0;
++    }
++    bool read(char * dst, size_t size, size_t offset, size_t need) {
++        size_t done = 0;
++        while (done < need) {
++            const ssize_t n = pread(fd, dst + done, size - done, (off_t) (offset + done));
++            if (n < 0 && errno == EINTR) {
++                continue;
++            }
++            if (n <= 0) {
++                return false;
++            }
++            done += n;
++            if (done < need && done % IO_ALIGN != 0) {
++                return false;
++            }
++        }
++        return true;
++    }
++    ~direct_file() { if (fd >= 0) { close(fd); } }
++#endif
++    direct_file() = default;
++    direct_file(const direct_file &) = delete;
++    direct_file & operator=(const direct_file &) = delete;
++};
++
++char * alloc_pages(size_t size) {
++#if defined(_WIN32)
++    return (char *) VirtualAlloc(nullptr, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
++#else
++    void * p = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++    return p == MAP_FAILED ? nullptr : (char *) p;
++#endif
++}
++
++void free_pages(char * p, size_t size) {
++#if defined(_WIN32)
++    GGML_UNUSED(size);
++    VirtualFree(p, 0, MEM_RELEASE);
++#else
++    munmap(p, size);
++#endif
++}
++
++struct page_buffer {
++    char * data = nullptr;
++    size_t size = 0;
++    bool reserve(size_t n) {
++        if (n > size) {
++            release();
++            data = alloc_pages(n);
++            size = data ? n : 0;
++        }
++        return data != nullptr;
++    }
++    void release() {
++        if (data) {
++            free_pages(data, size);
++        }
++        data = nullptr;
++        size = 0;
++    }
++    ~page_buffer() { release(); }
++};
++
++struct mapped_file {
++    const char * addr;
++    size_t       size;
++    std::string  path;
++};
++
++// The experts file: this header, one experts_layer per layer, then the experts, each laid out like a slot of the cache.
++struct experts_header {
++    char     magic[8];
++    uint64_t model_size;
++    uint64_t layout;      // see pack_layout
++    uint32_t n_layers;
++    uint32_t reserved;
++};
++
++struct experts_layer {
++    uint64_t data;        // offset of expert 0 in the experts file
++    uint64_t slot_size;
++    uint32_t n_expert;
++    uint32_t n_tensors;
++    uint64_t offsets[4];  // of the tensors in the model file
++    uint64_t slots  [4];  // of the tensors in a slot
++};
++
++constexpr char EXPERTS_MAGIC[8] = { 'G', 'G', 'M', 'O', 'E', 'X', '0', '1' };
++
++int64_t file_size(FILE * f) {
++#if defined(_WIN32)
++    _fseeki64(f, 0, SEEK_END);
++    const int64_t n = _ftelli64(f);
++    _fseeki64(f, 0, SEEK_SET);
++#else
++    fseeko(f, 0, SEEK_END);
++    const int64_t n = ftello(f);
++    fseeko(f, 0, SEEK_SET);
++#endif
++    return n;
++}
++
++bool seek_to(FILE * f, uint64_t pos) {
++#if defined(_WIN32)
++    return _fseeki64(f, (int64_t) pos, SEEK_SET) == 0;
++#else
++    return fseeko(f, (off_t) pos, SEEK_SET) == 0;
++#endif
++}
++
++// hash of a packed test pattern: differs between processors whose kernels need different layouts
++uint64_t pack_layout(ggml_moe_ssd_pack_t pack) {
++    ggml_tensor t = {};
++    t.type  = GGML_TYPE_Q4_0;
++    t.ne[0] = 64; t.ne[1] = 16; t.ne[2] = t.ne[3] = 1;
++    t.nb[0] = ggml_type_size(t.type);
++    t.nb[1] = ggml_row_size(t.type, t.ne[0]);
++    t.nb[2] = t.nb[3] = t.nb[1]*t.ne[1];
++    std::vector<uint8_t> src(t.nb[2]), dst(t.nb[2]);
++    for (size_t i = 0; i < src.size(); ++i) {
++        src[i] = (uint8_t) (i*167 + i/256*13 + 1);
++    }
++    if (!pack || !pack(&t, src.data(), dst.data())) {
++        dst = src;
++    }
++    uint64_t h = 14695981039346656037ull;
++    for (uint8_t b : dst) {
++        h = (h ^ b)*1099511628211ull;
++    }
++    return h;
++}
++
++struct matrix {          // the part of an expert that is in one tensor
++    const char * data;   // tensor data in the mapped file, the key of the tensor
++    size_t       stride;
++    size_t       offset; // of the tensor in the file
++    size_t       slot;   // where it starts in a slot, page aligned
++    ggml_tensor  as;     // copy, for the pack function
++    bool         packed;
++};
++
++struct layer {
++    int                 file;
++    int                 n_expert;
++    size_t              slot_size;
++    std::vector<matrix> matrices;
++    int64_t             record; // of expert 0 in the experts file, -1 = not there
++};
++
++struct expert_state {
++    int   slot = -1;
++    float use  = 0.0f;    // recent share of the tokens that used it
++};
++
++struct slot_state {
++    int               layer   = -1;
++    int               expert  = -1;
++    uint64_t          pass    = 0;     // last begin() that needs it
++    std::vector<char> ready;           // per matrix
++};
++
++struct job {
++    int slot;
++    int matrix; // -1 = all, from the experts file
++};
++
++struct cache {
++    std::mutex              mutex;
++    std::condition_variable cv_jobs;
++    std::condition_variable cv_ready;
++
++    size_t              budget = 0;
++    ggml_moe_ssd_pack_t pack   = nullptr;
++
++    std::string                           experts_path;
++    std::vector<experts_layer>            experts_index;
++    bool                                  experts_open = false;
++    std::vector<mapped_file>              files;
++    std::vector<layer>                    layers;
++    std::vector<std::vector<expert_state>> experts;
++    std::unordered_map<const void *, std::pair<int, int>> tensors; // data -> layer, matrix
++
++    char *                  mem       = nullptr;
++    size_t                  mem_size  = 0;
++    size_t                  slot_size = 0;
++    std::vector<slot_state> slots;
++
++    std::deque<job>          jobs;
++    std::vector<std::thread> readers;
++    bool                     stop   = false;
++    bool                     failed = false;
++    uint64_t                 pass   = 0;
++    int                      cur_layer = -1;
++
++    uint64_t n_hit = 0, n_miss = 0;
++
++    cache() {
++        if (const char * env = getenv("GGML_MOE_CACHE_MIB")) {
++            budget = (size_t) std::max(0ll, atoll(env)) * 1024 * 1024;
++        }
++        if (const char * env = getenv("GGML_MOE_EXPERTS_FILE")) {
++            experts_path = env;
++        }
++    }
++    ~cache() { reset(); }
++
++    // with no lock held
++    void reset() {
++        {
++            std::lock_guard<std::mutex> lock(mutex);
++            stop = true;
++        }
++        cv_jobs.notify_all();
++        for (auto & t : readers) {
++            t.join();
++        }
++        readers.clear();
++        if (n_hit + n_miss > 0) {
++            GGML_LOG_INFO("moe-ssd: %zu MiB, %zu experts, %.1f %% found in memory\n", mem_size >> 20, slots.size(),
++                    100.0 * n_hit / (n_hit + n_miss));
++        }
++        if (mem) {
++            free_pages(mem, mem_size);
++        }
++        mem = nullptr;
++        mem_size = slot_size = 0;
++        slots.clear();
++        jobs.clear();
++        layers.clear();
++        experts.clear();
++        tensors.clear();
++        stop = failed = false;
++        experts_open = false;
++        experts_index.clear();
++        cur_layer = -1;
++        n_hit = n_miss = 0;
++    }
++
++    void reader() {
++        std::vector<std::unique_ptr<direct_file>> handles;
++        page_buffer                               staging; // an expert before it is packed
++        std::unique_ptr<direct_file>              experts_handle;
++        std::unique_lock<std::mutex> lock(mutex);
++        while (true) {
++            cv_jobs.wait(lock, [&] { return stop || !jobs.empty(); });
++            if (stop) {
++                return;
++            }
++            const job j = jobs.front();
++            jobs.pop_front();
++
++            const slot_state & s   = slots[j.slot];
++            const layer      & l   = layers[s.layer];
++            if (j.matrix < 0) {
++                char *            dst  = mem + j.slot*slot_size;
++                const size_t      size = l.slot_size;
++                const size_t      pos  = l.record + s.expert*size;
++                const std::string path = experts_path;
++                lock.unlock();
++                bool ok = true;
++                if (!experts_handle) {
++                    experts_handle = std::make_unique<direct_file>();
++                    ok = experts_handle->open(path);
++                }
++                ok = ok && experts_handle->read(dst, size, pos, size);
++                lock.lock();
++                failed = failed || !ok;
++                std::fill(slots[j.slot].ready.begin(), slots[j.slot].ready.end(), 1);
++                cv_ready.notify_all();
++                continue;
++            }
++            const matrix     & m   = l.matrices[j.matrix];
++            const size_t       beg = m.offset + s.expert*m.stride;
++            const size_t       pos = align_down(beg);
++            const size_t       need = beg + m.stride - pos;
++            char             * dst = mem + j.slot*slot_size + m.slot;
++            const ggml_tensor  as  = m.as;
++            const auto         fn  = m.packed ? pack : nullptr;
++            const int          file = l.file;
++            const std::string  path = files[file].path;
++            lock.unlock();
++
++            if ((int) handles.size() <= file) {
++                handles.resize(file + 1);
++            }
++            bool ok = true;
++            if (!handles[file]) {
++                handles[file] = std::make_unique<direct_file>();
++                ok = handles[file]->open(path);
++            }
++            if (fn) {
++                ok = ok && staging.reserve(align_up(need)) && handles[file]->read(staging.data, align_up(need), pos, need) &&
++                    fn(&as, staging.data + (beg - pos), dst);
++            } else {
++                ok = ok && handles[file]->read(dst, align_up(need), pos, need);
++            }
++
++            lock.lock();
++            failed = failed || !ok;
++            slots[j.slot].ready[j.matrix] = 1;
++            cv_ready.notify_all();
++        }
++    }
++
++    // looks the layer up in the experts file and takes over the slot layout from there
++    void find_record(layer & l) {
++        l.record = -1;
++        if (experts_path.empty()) {
++            return;
++        }
++        if (!experts_open) {
++            experts_open = true;
++            if (FILE * f = ggml_fopen(experts_path.c_str(), "rb")) {
++                experts_header h = {};
++                const uint64_t size = (uint64_t) file_size(f);
++                bool ok = fread(&h, sizeof(h), 1, f) == 1 && memcmp(h.magic, EXPERTS_MAGIC, sizeof(h.magic)) == 0 &&
++                    h.model_size == files[l.file].size && h.layout == pack_layout(pack) && h.n_layers <= 4096;
++                if (ok) {
++                    experts_index.resize(h.n_layers);
++                    ok = fread(experts_index.data(), sizeof(experts_layer), h.n_layers, f) == h.n_layers;
++                    for (const auto & e : experts_index) {
++                        ok = ok && e.slot_size % IO_ALIGN == 0 && e.data % IO_ALIGN == 0 && e.data + e.n_expert*e.slot_size <= size;
++                    }
++                }
++                if (!ok) {
++                    experts_index.clear();
++                }
++                fclose(f);
++            }
++            if (experts_index.empty()) {
++                GGML_LOG_WARN("moe-ssd: %s does not fit this model and processor, not used\n", experts_path.c_str());
++            }
++        }
++        for (const auto & e : experts_index) {
++            bool same = e.n_expert == (uint32_t) l.n_expert && e.n_tensors == l.matrices.size();
++            for (size_t m = 0; same && m < l.matrices.size(); ++m) {
++                same = e.offsets[m] == l.matrices[m].offset;
++            }
++            if (same) {
++                for (size_t m = 0; m < l.matrices.size(); ++m) {
++                    l.matrices[m].slot = e.slots[m];
++                }
++                l.slot_size = e.slot_size;
++                l.record    = (int64_t) e.data;
++                return;
++            }
++        }
++    }
++
++    // -1 if this layer cannot use the cache
++    int add_layer(const ggml_tensor * const * nodes, int n_nodes, const ggml_tensor * dst) {
++        layer l = {};
++        l.n_expert = (int) dst->src[0]->ne[2];
++        l.file     = -1;
++        for (int i = 0; i < n_nodes; ++i) {
++            const ggml_tensor * node = nodes[i];
++            if (node->op != GGML_OP_MUL_MAT_ID || node->src[2] != dst->src[2]) {
++                continue;
++            }
++            const ggml_tensor * as = node->src[0];
++            const char * data = (const char *) as->data;
++            int file = -1;
++            for (size_t f = 0; f < files.size(); ++f) {
++                if (data >= files[f].addr && data + ggml_nbytes(as) <= files[f].addr + files[f].size) {
++                    file = (int) f;
++                }
++            }
++            if (file < 0 || (l.file >= 0 && file != l.file) || as->ne[2] != l.n_expert || as->ne[3] != 1) {
++                return -1;
++            }
++            l.file = file;
++            l.matrices.push_back({ data, as->nb[2], (size_t) (data - files[file].addr), l.slot_size, *as, pack && pack(as, nullptr, nullptr) });
++            l.slot_size += align_up(as->nb[2] + IO_ALIGN);
++        }
++        find_record(l);
++        const int id = (int) layers.size();
++        for (size_t m = 0; m < l.matrices.size(); ++m) {
++            tensors[l.matrices[m].data] = { id, (int) m };
++#if !defined(_WIN32)
++            // the mapped copy is not used any more, give its memory back
++            const uintptr_t first = align_up  ((uintptr_t) l.matrices[m].data);
++            const uintptr_t last  = align_down((uintptr_t) l.matrices[m].data + l.n_expert*l.matrices[m].stride);
++            madvise((void *) first, last - first, MADV_DONTNEED);
++#    ifdef POSIX_FADV_DONTNEED
++            const int fd = open(files[l.file].path.c_str(), O_RDONLY);
++            if (fd >= 0) {
++                posix_fadvise(fd, (off_t) l.matrices[m].offset, (off_t) (l.n_expert*l.matrices[m].stride), POSIX_FADV_DONTNEED);
++                close(fd);
++            }
++#    endif
++#endif
++        }
++        layers.push_back(l);
++        experts.emplace_back(l.n_expert);
++        return id;
++    }
++
++    bool start(size_t first_slot_size) {
++        slot_size = first_slot_size;
++        const size_t n = budget / slot_size;
++        if (n == 0) {
++            return false;
++        }
++        mem_size = n*slot_size;
++        mem      = alloc_pages(mem_size);
++        if (!mem) {
++            mem_size = 0;
++            return false;
++        }
++        slots.resize(n);
++        for (int i = 0; i < N_READERS; ++i) {
++            readers.emplace_back([this] { reader(); });
++        }
++        return true;
++    }
++
++    int begin(const ggml_tensor * const * nodes, int n_nodes, const ggml_tensor * dst, const int64_t * row_counts, int32_t * order) {
++        std::unique_lock<std::mutex> lock(mutex);
++        if (budget == 0 || failed || files.empty()) {
++            return -1;
++        }
++        const auto it = tensors.find(dst->src[0]->data);
++        const int  il = it != tensors.end() ? it->second.first : add_layer(nodes, n_nodes, dst);
++        if (il < 0) {
++            return -1;
++        }
++        const layer & l = layers[il];
++        const int     im = tensors[dst->src[0]->data].second;
++        if (!mem && !start(l.slot_size)) {
++            budget = 0;
++            return -1;
++        }
++
++        int n_used = 0;
++        for (int e = 0; e < l.n_expert; ++e) {
++            n_used += row_counts[e] > 0;
++        }
++        if (l.slot_size > slot_size || n_used > (int) slots.size()) {
++            return -1;
++        }
++
++        auto & st = experts[il];
++        if (il != cur_layer || im == 0) {
++            cur_layer = il;
++            ++pass;
++
++            const double n_tokens = (double) dst->src[2]->ne[1];
++            const float  keep     = (float) std::max(0.5, 1.0 - 0.02*n_tokens);
++            for (int e = 0; e < l.n_expert; ++e) {
++                st[e].use = keep*st[e].use + (1.0f - keep)*(float) (row_counts[e]/n_tokens);
++                if (row_counts[e] > 0 && st[e].slot >= 0) {
++                    slots[st[e].slot].pass = pass;
++                    ++n_hit;
++                }
++            }
++
++            // the least used experts of all the layers make room
++            std::vector<int> missing;
++            for (int e = 0; e < l.n_expert; ++e) {
++                if (row_counts[e] > 0 && st[e].slot < 0) {
++                    missing.push_back(e);
++                }
++            }
++            if (!missing.empty()) {
++                std::vector<std::pair<float, int>> victims;
++                for (size_t s = 0; s < slots.size(); ++s) {
++                    if (slots[s].pass != pass && std::find(slots[s].ready.begin(), slots[s].ready.end(), 0) == slots[s].ready.end()) {
++                        victims.emplace_back(slots[s].layer < 0 ? -1.0f : experts[slots[s].layer][slots[s].expert].use, (int) s);
++                    }
++                }
++                if (victims.size() < missing.size()) {
++                    budget = 0; // only after an aborted graph; the mapped file still works
++                    return -1;
++                }
++                std::partial_sort(victims.begin(), victims.begin() + missing.size(), victims.end());
++                for (size_t i = 0; i < missing.size(); ++i) {
++                    const int s = victims[i].second;
++                    if (slots[s].layer >= 0) {
++                        experts[slots[s].layer][slots[s].expert].slot = -1;
++                    }
++                    slots[s].layer  = il;
++                    slots[s].expert = missing[i];
++                    slots[s].pass   = pass;
++                    slots[s].ready.assign(l.matrices.size(), 0);
++                    st[missing[i]].slot = s;
++                }
++                for (int m = l.record >= 0 ? -1 : 0; m < (l.record >= 0 ? 0 : (int) l.matrices.size()); ++m) {
++                    for (int e : missing) {
++                        jobs.push_back({ st[e].slot, m });
++                    }
++                }
++                n_miss += missing.size();
++                cv_jobs.notify_all();
++            }
++        }
++
++        int n = 0;
++        for (int ready = 1; ready >= 0; --ready) {
++            for (int e = 0; e < l.n_expert; ++e) {
++                if (row_counts[e] > 0 && slots[st[e].slot].ready[im] == ready) {
++                    order[n++] = e;
++                }
++            }
++        }
++        return n;
++    }
++
++    const void * get(const ggml_tensor * as, int expert, bool * packed) {
++        std::unique_lock<std::mutex> lock(mutex);
++        const auto     id = tensors.at(as->data);
++        const matrix & m  = layers[id.first].matrices[id.second];
++        const int      s  = experts[id.first][expert].slot;
++        cv_ready.wait(lock, [&] { return slots[s].ready[id.second] != 0; });
++        *packed = m.packed && !failed;
++        if (failed) { // the mapped file still has it
++            return (const char *) as->data + expert*m.stride;
++        }
++        return mem + s*slot_size + m.slot + (m.packed || layers[id.first].record >= 0 ? 0 : (m.offset + expert*m.stride) % IO_ALIGN);
++    }
++};
++
++cache & instance() {
++    static cache c;
++    return c;
++}
++
++} // namespace
++
++void ggml_moe_ssd_set_budget(size_t bytes) {
++    cache & c = instance();
++    c.reset();
++    std::lock_guard<std::mutex> lock(c.mutex);
++    c.budget = bytes;
++}
++
++bool ggml_moe_ssd_enabled(void) {
++    cache & c = instance();
++    std::lock_guard<std::mutex> lock(c.mutex);
++    return c.budget > 0;
++}
++
++size_t ggml_moe_ssd_used(void) {
++    cache & c = instance();
++    std::lock_guard<std::mutex> lock(c.mutex);
++    size_t n = 0;
++    for (const auto & s : c.slots) {
++        n += s.layer >= 0;
++    }
++    return n*c.slot_size;
++}
++
++bool ggml_moe_ssd_check_experts(const char * model_path, const char * path, ggml_moe_ssd_pack_t pack) {
++    FILE * m = ggml_fopen(model_path, "rb");
++    FILE * f = ggml_fopen(path, "rb");
++    experts_header h = {};
++    bool ok = m && f && fread(&h, sizeof(h), 1, f) == 1 && memcmp(h.magic, EXPERTS_MAGIC, sizeof(h.magic)) == 0 &&
++        h.model_size == (uint64_t) file_size(m) && h.layout == pack_layout(pack) && h.n_layers > 0 && h.n_layers <= 4096;
++    if (ok) {
++        const uint64_t size = (uint64_t) file_size(f);
++        std::vector<experts_layer> index(h.n_layers);
++        ok = seek_to(f, sizeof(h)) && fread(index.data(), sizeof(experts_layer), h.n_layers, f) == h.n_layers;
++        for (const auto & e : index) {
++            ok = ok && e.data + e.n_expert*e.slot_size <= size;
++        }
++    }
++    if (m) {
++        fclose(m);
++    }
++    if (f) {
++        fclose(f);
++    }
++    return ok;
++}
++
++void ggml_moe_ssd_set_experts_file(const char * path) {
++    cache & c = instance();
++    c.reset();
++    std::lock_guard<std::mutex> lock(c.mutex);
++    c.experts_path = path ? path : "";
++}
++
++bool ggml_moe_ssd_write_experts(const char * model_path, const char * path,
++        const ggml_moe_ssd_layer * layers, int n_layers, ggml_moe_ssd_pack_t pack, void (*progress)(float)) {
++    FILE * in  = ggml_fopen(model_path, "rb");
++    FILE * out = ggml_fopen(path, "wb");
++    bool ok = in && out;
++
++    experts_header h = {};
++    std::vector<experts_layer> index(n_layers);
++    if (ok) {
++        memcpy(h.magic, EXPERTS_MAGIC, sizeof(h.magic));
++        h.model_size = (uint64_t) file_size(in);
++        h.layout     = pack_layout(pack);
++        h.n_layers   = (uint32_t) n_layers;
++
++        uint64_t pos = align_up(sizeof(h) + n_layers*sizeof(experts_layer));
++        for (int il = 0; il < n_layers; ++il) {
++            experts_layer & e = index[il];
++            e.data      = pos;
++            e.n_expert  = (uint32_t) layers[il].tensors[0]->ne[2];
++            e.n_tensors = (uint32_t) layers[il].n_tensors;
++            for (int m = 0; m < layers[il].n_tensors; ++m) {
++                e.offsets[m] = layers[il].offsets[m];
++                e.slots[m]   = e.slot_size;
++                e.slot_size += align_up(layers[il].tensors[m]->nb[2]);
++            }
++            pos += e.n_expert*e.slot_size;
++        }
++    }
++
++    // the header goes in last, so that an unfinished file is not used
++    std::vector<char> src, slot;
++    for (int il = 0; ok && il < n_layers; ++il) {
++        const experts_layer & e = index[il];
++        slot.assign(e.slot_size, 0);
++        if (progress) {
++            progress((float) il/n_layers);
++        }
++        ok = seek_to(out, e.data);
++        for (uint32_t i = 0; ok && i < e.n_expert; ++i) {
++            for (uint32_t m = 0; ok && m < e.n_tensors; ++m) {
++                const ggml_tensor * as = layers[il].tensors[m];
++                src.resize(as->nb[2]);
++                ok = seek_to(in, e.offsets[m] + i*as->nb[2]) && fread(src.data(), src.size(), 1, in) == 1;
++                if (ok && !(pack && pack(as, src.data(), slot.data() + e.slots[m]))) {
++                    memcpy(slot.data() + e.slots[m], src.data(), src.size());
++                }
++            }
++            ok = ok && fwrite(slot.data(), slot.size(), 1, out) == 1;
++        }
++    }
++    ok = ok && fflush(out) == 0 && seek_to(out, 0) && fwrite(&h, sizeof(h), 1, out) == 1 &&
++        fwrite(index.data(), sizeof(experts_layer), n_layers, out) == (size_t) n_layers;
++    if (in) {
++        fclose(in);
++    }
++    if (out) {
++        ok = fclose(out) == 0 && ok;
++    }
++    return ok;
++}
++
++void ggml_moe_ssd_register_file(const void * addr, size_t size, const char * path) {
++    cache & c = instance();
++    std::lock_guard<std::mutex> lock(c.mutex);
++    c.files.push_back({ (const char *) addr, size, path });
++}
++
++void ggml_moe_ssd_unregister_file(const void * addr) {
++    cache & c = instance();
++    c.reset();
++    std::lock_guard<std::mutex> lock(c.mutex);
++    c.files.erase(std::remove_if(c.files.begin(), c.files.end(),
++                [&](const mapped_file & f) { return f.addr == addr; }), c.files.end());
++}
++
++int ggml_moe_ssd_begin(const ggml_tensor * const * nodes, int n_nodes, const ggml_tensor * dst, const int64_t * row_counts, int32_t * order) {
++    return instance().begin(nodes, n_nodes, dst, row_counts, order);
++}
++
++const void * ggml_moe_ssd_get(const ggml_tensor * as, int expert, bool * packed) {
++    return instance().get(as, expert, packed);
++}
++
++void ggml_moe_ssd_set_pack(ggml_moe_ssd_pack_t pack) {
++    cache & c = instance();
++    {
++        std::lock_guard<std::mutex> lock(c.mutex);
++        if (c.pack == pack) {
++            return;
++        }
++    }
++    c.reset();
++    std::lock_guard<std::mutex> lock(c.mutex);
++    c.pack = pack;
++}
+--- a/src/llama-mmap.cpp
++++ b/src/llama-mmap.cpp
+@@ -3,6 +3,7 @@
+ #include "llama-impl.h"
+ 
+ #include "ggml.h"
++#include "ggml-moe-ssd.h"
+ 
+ #include <cstring>
+ #include <cstdlib>
+@@ -652,6 +653,8 @@
+ size_t llama_file::read_alignment() const { return pimpl->read_alignment(); }
+ bool llama_file::has_direct_io() const { return pimpl->has_direct_io(); }
+ 
++const std::string & llama_file::name() const { return pimpl->fname; }
++
+ int llama_file::file_id() const {
+ #ifdef _WIN32
+     return _fileno(pimpl->fp);
+@@ -903,8 +906,12 @@
+ };
+ 
+ llama_mmap::llama_mmap(struct llama_file * file, size_t prefetch, bool numa,
+-        const ranges & lazy_ranges) : pimpl(std::make_unique<impl>(file, prefetch, numa, lazy_ranges)) {}
+-llama_mmap::~llama_mmap() = default;
++        const ranges & lazy_ranges) : pimpl(std::make_unique<impl>(file, ggml_moe_ssd_enabled() ? 0 : prefetch, numa, lazy_ranges)) {
++    ggml_moe_ssd_register_file(pimpl->addr, pimpl->size, file->name().c_str());
++}
++llama_mmap::~llama_mmap() {
++    ggml_moe_ssd_unregister_file(pimpl->addr);
++}
+ 
+ size_t llama_mmap::size() const { return pimpl->size; }
+ void * llama_mmap::addr() const { return pimpl->addr; }
+--- a/src/llama-mmap.h
++++ b/src/llama-mmap.h
+@@ -3,6 +3,7 @@
+ #include <cstdint>
+ #include <memory>
+ #include <utility>
++#include <string>
+ #include <vector>
+ #include <cstdio>
+ 
+@@ -26,6 +27,7 @@
+     size_t size() const;
+ 
+     int file_id() const; // fileno overload
++    const std::string & name() const;
+ 
+     void seek(size_t offset, int whence) const;
+ 
+--- a/src/llama-model-loader.cpp
++++ b/src/llama-model-loader.cpp
+@@ -1,5 +1,6 @@
+ #include "llama-model-loader.h"
+ 
++#include "ggml-moe-ssd.h"
+ #include "ggml-alloc.h"
+ #include "ggml.h"
+ #include "gguf.h"
+@@ -1361,6 +1362,12 @@
+             }
+         }
+ 
++        // the expert cache reads the experts from the mapped file and repacks them itself
++        if (use_mmap && op == GGML_OP_MUL_MAT_ID && ggml_backend_buft_get_device(buft) &&
++                ggml_backend_dev_type(ggml_backend_buft_get_device(buft)) == GGML_BACKEND_DEVICE_TYPE_CPU && ggml_moe_ssd_enabled()) {
++            buft = ggml_backend_cpu_buffer_type();
++        }
++
+         // avoid using a host buffer when using mmap
+         auto * buft_dev = ggml_backend_buft_get_device(buft);
+         if (use_mmap && buft_dev && buft == ggml_backend_dev_host_buffer_type(buft_dev)) {

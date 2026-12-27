@@ -110,6 +110,7 @@ pub fn draw(ui: &mut Ui, app: &mut App) {
             };
             if b(ui, ic::PLAY, "Back to the game", true).clicked() { act = Some(0); }
             if b(ui, ic::KEYBOARD, "Keyboard", false).clicked() { act = Some(1); }
+            if b(ui, ic::PASTE, "Type copied text", false).clicked() { act = Some(9); }
             if b(ui, ic::CLOSE, "Disconnect", false).clicked() { act = Some(7); }
             egui::CollapsingHeader::new(RichText::new("More").size(14.5).color(pal().accent_text)).id_salt("overlay-more").show(ui, |ui| {
                 if b(ui, ic::MOUSE, if rel { "Mouse: games" } else { "Mouse: desktop" }, false).clicked() { act = Some(2); }
@@ -143,6 +144,7 @@ pub fn draw(ui: &mut Ui, app: &mut App) {
         Some(4) => app.input_action(input::Action::ToggleFullscreen),
         Some(5) => { app.set_overlay(false); crate::sys::shell::launch_sibling("GalaxyRecord", &["--toggle"]); }
         Some(6) => { app.set_overlay(false); crate::sys::shell::launch_sibling("GalaxyRecord", &["--screenshot", "--window"]); }
+        Some(9) => { app.set_overlay(false); app.input_action(input::Action::Paste); }
         Some(7) => app.stop_stream(false),
         Some(8) => app.stop_stream(true),
         _ => {}

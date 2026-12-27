@@ -2,12 +2,25 @@
 //! Pure Win32 + Direct2D window with WebView2 pages. Native ARM64 for the laptops.
 #![windows_subsystem = "windows"]
 
+mod agent;
 mod app;
+/// The parts of the writing helper that the local AI uses too.
+mod assist {
+    #[allow(dead_code)]
+    pub mod engine;
+    #[allow(dead_code)]
+    pub mod model;
+    #[allow(dead_code)]
+    pub mod npu;
+    #[allow(dead_code)]
+    pub mod tasks;
+}
 mod config;
 #[path = "../../common/webview/draw.rs"]
 mod draw;
 mod events;
 mod helper;
+#[allow(dead_code)] mod local; // sharing itself runs in the helper
 mod memory;
 #[path = "../../common/webview/menu.rs"]
 mod menu;
@@ -16,6 +29,7 @@ mod policy;
 mod settings_page;
 mod strip;
 mod theme;
+mod trade;
 mod util;
 mod web;
 
@@ -39,8 +53,13 @@ use theme::{Backdrop, Theme};
 use util::wide;
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
-const CLASS: PCWSTR = w!("GalaxyStudio.Chat");
-const COPYDATA_ARGS: usize = 0x4743_4854; // "GCHT"
+const CLASS: PCWSTR = helper::MAIN;
+/// Posted by the App: show the main window and bring it to the front.
+pub const WM_FRONT: u32 = WM_APP + 4;
+/// The argument that opens the small window of the local AI.
+pub const ASK: &str = "--ask";
+/// A button of the Now Bar; unlike the arguments it doesn't bring the window to the front by itself.
+const COPYDATA_LIVE: usize = 0x4743_4C56; // "GCLV"
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -136,6 +155,13 @@ fn xy(lp: LPARAM) -> (i32, i32) { ((lp.0 & 0xFFFF) as i16 as i32, ((lp.0 >> 16) 
 
 fn bring_to_front(hwnd: HWND) {
     unsafe {
+        if !IsWindowVisible(hwnd).as_bool() {
+            // started by the Copilot key for the small window only: now the main window is wanted too
+            let Some((maximized, args)) = with_app(|a| a.appear()).flatten() else { return };
+            let _ = ShowWindow(hwnd, if maximized { SW_SHOWMAXIMIZED } else { SW_SHOW });
+            start_web(&args);
+            with_app(|a| a.on_size(false));
+        }
         if IsIconic(hwnd).as_bool() { let _ = ShowWindow(hwnd, SW_RESTORE); }
         let _ = SetForegroundWindow(hwnd);
     }
@@ -145,6 +171,11 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
     unsafe {
         match msg {
             WM_QUEUE => { drain_queue(hwnd); LRESULT(0) }
+            agent::WM_AGENT => { if with_app(|a| a.agent_news()).is_none() { post(Ev::AgentNews); } LRESULT(0) }
+            agent::panel::WM_PRESS => { if let Some(p) = agent::panel::Press::from(wp, lp) { post(Ev::AgentPress(p)); } LRESULT(0) }
+            WM_FRONT => { bring_to_front(hwnd); LRESULT(0) }
+            helper::WM_FREE => { with_app(|a| a.agent_free()); LRESULT(0) }
+            helper::WM_SYNCED => { if with_app(|a| a.side_synced()).is_none() { post(Ev::Synced); } LRESULT(0) }
             WM_PAINT => {
                 let mut ps = PAINTSTRUCT::default();
                 BeginPaint(hwnd, &mut ps);
@@ -227,12 +258,22 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             WM_COPYDATA => {
                 // Second launch (e.g. Cosmos Select's "Ask in Cosmos AI": GalaxyChat.exe --new-tab).
                 let cds = &*(lp.0 as *const COPYDATASTRUCT);
-                if cds.dwData == COPYDATA_ARGS {
-                    bring_to_front(hwnd);
-                    if !cds.lpData.is_null() && cds.cbData >= 2 {
+                if cds.dwData == helper::COPYDATA_ARGS {
+                    if cds.lpData.is_null() || cds.cbData < 2 { bring_to_front(hwnd); } else {
                         let data = std::slice::from_raw_parts(cds.lpData as *const u16, cds.cbData as usize / 2);
                         let args: Vec<String> = String::from_utf16_lossy(data).split('\n').filter(|s| !s.is_empty()).map(String::from).collect();
+                        if !args.iter().any(|a| a == ASK) { bring_to_front(hwnd); }
                         post(Ev::Args(args));
+                    }
+                }
+                if cds.dwData == COPYDATA_LIVE && !cds.lpData.is_null() {
+                    let data = std::slice::from_raw_parts(cds.lpData as *const u16, cds.cbData as usize / 2);
+                    match String::from_utf16_lossy(data).as_str() {
+                        "open" => post(Ev::AgentPress(agent::panel::Press::Open)),
+                        "stop" => post(Ev::AgentPress(agent::panel::Press::Stop)),
+                        // an update wants to replace the program: without a window there is nothing the user could close
+                        "leave" => { with_app(|a| a.leave_when_idle(true)); }
+                        _ => {}
                     }
                 }
                 LRESULT(1)
@@ -250,17 +291,28 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
     }
 }
 
+const VERSION: PCWSTR = w!("Cosmos.Version");
+/// Another version whose window is hidden and which isn't in the middle of a task.
+fn outdated(h: HWND) -> bool {
+    unsafe { GetPropW(h, VERSION).0 as usize != helper::version_number() && !IsWindowVisible(h).as_bool() && !util::suite_dir().join("live").join("Chat.json").exists() }
+}
+
 /// If Cosmos AI is already running, hand it our arguments and bring it to the front. False: we are the
 /// only one, go on starting.
 fn forward_to_running(args: &[String]) -> bool {
+    // an update may have left an older version waiting out of sight for the Copilot key: that one makes room
+    let mut old = false;
     unsafe {
         // up to 3 s: the other one may still be starting (no window yet) or just quitting (then we take over)
-        for _ in 0..30 {
+        for i in 0..60 {
             let mutex = CreateMutexW(None, false, w!("GalaxyStudio.Chat.SingleInstance"));
             if GetLastError() != ERROR_ALREADY_EXISTS { return false; } // ours: held until the process ends
             if let Ok(m) = mutex { let _ = CloseHandle(m); }
-            if let Ok(hwnd) = FindWindowW(CLASS, None) {
-                send_args(hwnd, args);
+            let there = FindWindowW(CLASS, None);
+            if let Ok(h) = there && !old && outdated(h) { old = PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok(); }
+            if there.is_err() && !old && i >= 30 { break; }
+            if there.is_ok() && (!old || i >= 50) {
+                helper::hand_over(helper::COPYDATA_ARGS, &args.join("\n"));
                 return true;
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
@@ -269,15 +321,16 @@ fn forward_to_running(args: &[String]) -> bool {
     }
 }
 
-fn send_args(hwnd: HWND, args: &[String]) {
-    unsafe {
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        let _ = AllowSetForegroundWindow(pid);
-        let payload: Vec<u16> = args.join("\n").encode_utf16().collect();
-        let cds = COPYDATASTRUCT { dwData: COPYDATA_ARGS, cbData: (payload.len() * 2) as u32, lpData: payload.as_ptr() as _ };
-        // with a time limit: if the running window hangs, this process must not hang with it
-        SendMessageTimeoutW(hwnd, WM_COPYDATA, WPARAM(0), LPARAM(&cds as *const _ as isize), SMTO_ABORTIFHUNG, 5000, None);
+/// `--live-action chat-agent open|stop` from the Now Bar (and `leave` from an update): for the running Cosmos AI, never a reason to start it.
+fn live_action(args: &[String]) {
+    let [id, action, ..] = args else { return };
+    if id != agent::nowbar::ID { return; }
+    if unsafe { FindWindowW(CLASS, None) }.is_ok() { helper::hand_over(COPYDATA_LIVE, action); } else { agent::nowbar::remove(); }
+}
+
+fn start_web(args: &str) {
+    if let Err(e) = web::create_env(1, args) {
+        fatal(&format!("Cosmos AI could not start Microsoft Edge WebView2 (it is part of Windows 11).\n\nDetails: {e}"));
     }
 }
 
@@ -289,6 +342,7 @@ fn fatal(msg: &str) -> ! {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--live-action") { return live_action(&args[1..]); }
     if forward_to_running(&args) { return; }
     galaxy_update::app_start("Chat", env!("CARGO_PKG_VERSION"));
     unsafe {
@@ -299,7 +353,9 @@ fn main() {
     let st = config::load();
     let theme = theme::load_suite();
     let perf = perf::enabled_by_args(&args);
-    let minimized = args.iter().any(|a| a == "--minimized");
+    // the Copilot key wants the small window: the main window stays away, and the browser engine too
+    let ask_only = args.iter().any(|a| a == ASK);
+    let minimized = args.iter().any(|a| a == "--minimized") || ask_only;
     let wants_tab = args.iter().any(|a| a == "--new-tab" || a.starts_with("https://"));
 
     let hinst = unsafe { GetModuleHandleW(None) }.unwrap_or_default();
@@ -341,21 +397,21 @@ fn main() {
         let s = unsafe { GetDpiForWindow(hwnd) }.max(96) as i32;
         unsafe { let _ = SetWindowPos(hwnd, None, 0, 0, 1180 * s / 96, 760 * s / 96, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE); }
     }
+    unsafe { let _ = SetPropW(hwnd, VERSION, Some(HANDLE(std::ptr::without_provenance_mut(helper::version_number())))); }
     let maximized = ws.place_raw(hwnd.0 as isize, maximized); // still hidden: no jump on screen
     apply_window_theme(hwnd, theme);
 
-    let app = App::new(hwnd, ws, st, theme, perf, minimized, !wants_tab);
+    let mut app = App::new(hwnd, ws, st, theme, perf, minimized, !wants_tab);
+    if ask_only { app.hidden = Some(maximized); }
     APP.with(|a| *a.borrow_mut() = Some(app));
     events::set_target(hwnd);
-    unsafe {
+    if !ask_only { unsafe {
         let _ = ShowWindow(hwnd, if minimized { SW_SHOWMINNOACTIVE } else if maximized { SW_SHOWMAXIMIZED } else { SW_SHOW });
-    }
+    } }
     let args0 = APP.with(|a| a.borrow().as_ref().map(|a| a.wanted_engine_args()).unwrap_or_default());
     APP.with(|a| if let Some(a) = a.borrow_mut().as_mut() { a.engine_args = args0.clone(); });
-    if let Err(e) = web::create_env(1, &args0) {
-        fatal(&format!("Cosmos AI could not start Microsoft Edge WebView2 (it is part of Windows 11).\n\nDetails: {e}"));
-    }
-    if wants_tab { post(Ev::Args(args)); }
+    if !ask_only { start_web(&args0); }
+    if wants_tab || args.iter().any(|a| a == "--agent" || a == ASK) { post(Ev::Args(args)); }
     galaxy_update::mark_started_ok("Chat"); // window and WebView2 are up: this version starts fine
     helper::check_at_start();
 

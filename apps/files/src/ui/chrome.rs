@@ -105,7 +105,8 @@ pub fn tabs(ui: &mut Ui, app: &mut App) {
             let title = pane.loc.title();
             let (rect, resp) = ui.allocate_exact_size(vec2(w, 38.0), Sense::click_and_drag());
             rects.push(rect);
-            let hovered = resp.hovered();
+            // not `hovered`: over the cross the tab itself isn't, and the cross would go away under the pointer
+            let hovered = resp.contains_pointer();
             let fill = if active { glass(bg(2), app) } else if hovered { bg(3) } else { Color32::TRANSPARENT };
             // One UI rounded tab, joined to the bar below when active
             let cr = egui::CornerRadius { nw: 14, ne: 14, sw: if active { 0 } else { 14 }, se: if active { 0 } else { 14 } };

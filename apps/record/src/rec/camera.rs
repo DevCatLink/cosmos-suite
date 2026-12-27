@@ -67,7 +67,13 @@ pub fn list() -> Vec<(String, String)> {
 }
 
 /// `width`: the camera's own mode nearest to it is used (the bubble needs far less than a big picture).
-pub fn start(device: Option<String>, width: u32, wake: HANDLE) -> Camera {
+/// If `device` isn't there, the first camera is used.
+pub fn start(device: Option<String>, width: u32, wake: HANDLE) -> Camera { open(device, width, true, wake) }
+
+/// Only `device` itself (None: the first one). In a scene another camera must not take its place.
+pub fn start_exactly(device: Option<String>, width: u32, wake: HANDLE) -> Camera { open(device, width, false, wake) }
+
+fn open(device: Option<String>, width: u32, other: bool, wake: HANDLE) -> Camera {
     let stop = Arc::new(AtomicBool::new(false));
     let frame = Arc::new(Mutex::new(CamFrame::default()));
     let error = Arc::new(Mutex::new(None));
@@ -77,18 +83,18 @@ pub fn start(device: Option<String>, width: u32, wake: HANDLE) -> Camera {
         unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
         // the bubble is decoration: keep this thread off the big cores
         crate::sys::eco_qos_current_thread();
-        if let Err(e) = run(device, width, &s2, &f2, wake) { *e2.lock().unwrap() = Some(e); }
+        if let Err(e) = run(device, width, other, &s2, &f2, wake) { *e2.lock().unwrap() = Some(e); }
     }).ok();
     Camera { stop, frame, error, thread }
 }
 
-fn run(device: Option<String>, width: u32, stop: &AtomicBool, slot: &Mutex<CamFrame>, wake: isize) -> Result<(), String> {
+fn run(device: Option<String>, width: u32, other: bool, stop: &AtomicBool, slot: &Mutex<CamFrame>, wake: isize) -> Result<(), String> {
     let e = |r: windows::core::Error| format!("Camera: {} (0x{:08X})", r.message(), r.code().0);
     let devs = devices();
     let pick = device.as_ref()
         .and_then(|want| devs.iter().find(|d| attr_string(d, &MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_SYMBOLIC_LINK).as_deref() == Some(want.as_str())))
-        .or(devs.first())
-        .ok_or_else(|| "No camera found.".to_string())?;
+        .or(devs.first().filter(|_| other || device.is_none()))
+        .ok_or_else(|| if devs.is_empty() { "No camera found." } else { "This camera isn't connected." }.to_string())?;
     unsafe {
         let source: IMFMediaSource = pick.ActivateObject().map_err(e)?;
         let mut a = None;
@@ -119,11 +125,12 @@ fn run(device: Option<String>, width: u32, stop: &AtomicBool, slot: &Mutex<CamFr
         reader.SetCurrentMediaType(stream, None, &out).map_err(e)?;
         let need = (w * h * 3 / 2) as usize;
         let mut buf = Vec::with_capacity(need);
+        let mut end = Ok(());
         while !stop.load(Ordering::Relaxed) {
             let mut flags = 0u32;
             let mut sample: Option<IMFSample> = None;
-            if reader.ReadSample(stream, 0, None, Some(&mut flags), None, Some(&mut sample)).is_err() { break; }
-            if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 || flags & MF_SOURCE_READERF_ERROR.0 as u32 != 0 { break; }
+            if reader.ReadSample(stream, 0, None, Some(&mut flags), None, Some(&mut sample)).is_err() { end = Err("The camera stopped. Is it still connected?".to_string()); break; }
+            if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 || flags & MF_SOURCE_READERF_ERROR.0 as u32 != 0 { end = Err("The camera stopped. Is it still connected?".to_string()); break; }
             let Some(sample) = sample else { continue };
             let Ok(mb) = sample.ConvertToContiguousBuffer() else { continue };
             let (mut p, mut len) = (std::ptr::null_mut(), 0u32);
@@ -144,6 +151,6 @@ fn run(device: Option<String>, width: u32, stop: &AtomicBool, slot: &Mutex<CamFr
             }
         }
         let _ = source.Shutdown();
+        end
     }
-    Ok(())
 }

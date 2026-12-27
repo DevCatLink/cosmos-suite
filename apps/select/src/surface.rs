@@ -210,7 +210,7 @@ impl Surface {
         let (w, h) = self.client_px();
         self.scale = unsafe { GetDpiForWindow(self.hwnd) }.max(96) as f32 / 96.0;
         if self.swap.is_none() {
-            match Swap::new(dev, self.hwnd, w, h) { Ok(s) => self.swap = Some(s), Err(_) => { self.repaint_at = None; return Default::default(); } }
+            match Swap::new(dev, self.hwnd, w, h) { Ok(s) => self.swap = Some(s), Err(e) => { crate::host::note(&format!("select: no swap chain: {e}")); self.repaint_at = None; return Default::default(); } }
         }
         let swap = self.swap.as_mut().unwrap();
         swap.resize(dev, w, h);

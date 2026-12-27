@@ -14,7 +14,7 @@ use crate::imaging::Bgra;
 use crate::rec::gpu::{rtv, srv, tex2d};
 
 const HLSL: &str = r#"
-cbuffer C : register(b0) { float4 rect; float4 uvr; float4 color; float4 size; float4 opt; float4 key; };
+cbuffer C : register(b0) { float4 rect; float4 uvr; float4 color; float4 size; float4 opt; float4 key; float4 tune; float4 texel; };
 Texture2D tex : register(t0);
 Texture2D<float2> chroma : register(t1);
 SamplerState lin : register(s0);
@@ -38,22 +38,43 @@ float4 cut(float4 c) {
     float3 clean = saturate(y + float3(1.402 * k.y, -0.3441 * k.x - 0.7141 * k.y, 1.772 * k.x));
     return float4(clean, 1) * c.a * smoothstep(key.z, key.z + key.w, d);
 }
-// size: width, height, corner radius in pixels. opt: kind, opacity, mirror, green screen
-float4 ps(VO i) : SV_Target {
-    float2 q = i.q;
-    if (opt.z > 0.5) q.x = 1 - q.x;
-    float2 uv = lerp(uvr.xy, uvr.zw, q);
+// tune: brightness, contrast, saturation, sharpness. Colours are premultiplied before and after.
+float4 adjust(float4 c) {
+    float a = max(c.a, 0.0001);
+    float3 x = (c.rgb / a - 0.5) * (tune.y > 0 ? 1 + 2 * tune.y : 1 + tune.y) + 0.5 + tune.x * 0.5;
+    float y = dot(x, float3(0.299, 0.587, 0.114));
+    return float4(saturate(lerp(y.xxx, x, tune.z > 0 ? 1 + 2 * tune.z : 1 + tune.z)) * c.a, c.a);
+}
+float4 pixel(float2 uv) {
     float4 c = color;
-    if (opt.x > 2.5) {        // camera: NV12, BT.601 limited
+    if (opt.x > 2.5) {        // camera or video: NV12, limited; BT.601, 4 = BT.709
         float y = (tex.SampleLevel(lin, uv, 0).r - 0.0625) * 1.164;
         float2 u = chroma.SampleLevel(lin, uv, 0) - 0.5;
-        c = float4(saturate(float3(y + 1.596 * u.y, y - 0.392 * u.x - 0.813 * u.y, y + 2.017 * u.x)), 1);
+        c = opt.x > 3.5 ? float4(saturate(float3(y + 1.793 * u.y, y - 0.213 * u.x - 0.533 * u.y, y + 2.112 * u.x)), 1)
+                        : float4(saturate(float3(y + 1.596 * u.y, y - 0.392 * u.x - 0.813 * u.y, y + 2.017 * u.x)), 1);
     } else if (opt.x > 1.5) { // display: no usable alpha
         c = float4(tex.SampleLevel(lin, uv, 0).rgb, 1);
     } else if (opt.x > 0.5) { // window, picture, text: premultiplied
         c = tex.SampleLevel(lin, uv, 0);
     }
+    return c;
+}
+// size: width, height, corner radius in pixels, upside down. opt: kind, opacity, mirror, green screen.
+// texel: to the next pixel, for sharpening (0 = nothing to adjust)
+float4 ps(VO i) : SV_Target {
+    float2 q = i.q;
+    if (opt.z > 0.5) q.x = 1 - q.x;
+    if (size.w > 0.5) q.y = 1 - q.y;
+    float2 uv = lerp(uvr.xy, uvr.zw, q);
+    float4 c = pixel(uv);
+    [branch] if (tune.w > 0) {
+        float2 a = min(uvr.xy, uvr.zw), b = max(uvr.xy, uvr.zw);
+        float3 n = pixel(clamp(uv + float2(texel.x, 0), a, b)).rgb + pixel(clamp(uv - float2(texel.x, 0), a, b)).rgb
+                 + pixel(clamp(uv + float2(0, texel.y), a, b)).rgb + pixel(clamp(uv - float2(0, texel.y), a, b)).rgb;
+        c.rgb = clamp(c.rgb + (c.rgb - n * 0.25) * tune.w * 2, 0, c.a);
+    }
     if (opt.w > 0.5) c = cut(c);
+    if (texel.z > 0.5) c = adjust(c);
     float a = opt.y;
     if (size.z > 0) {
         float2 d = abs((i.q - 0.5) * size.xy) - size.xy * 0.5 + size.z;
@@ -65,7 +86,7 @@ float4 ps(VO i) : SV_Target {
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-struct Cb { rect: [f32; 4], uv: [f32; 4], color: [f32; 4], size: [f32; 4], opt: [f32; 4], key: [f32; 4] }
+struct Cb { rect: [f32; 4], uv: [f32; 4], color: [f32; 4], size: [f32; 4], opt: [f32; 4], key: [f32; 4], tune: [f32; 4], texel: [f32; 4] }
 
 #[derive(Clone)]
 pub enum Fill {
@@ -73,13 +94,29 @@ pub enum Fill {
     /// Premultiplied alpha.
     Picture(ID3D11ShaderResourceView),
     Opaque(ID3D11ShaderResourceView),
-    Nv12(ID3D11ShaderResourceView, ID3D11ShaderResourceView),
+    /// Brightness, colour, and whether the colours are those of HD video.
+    Nv12(ID3D11ShaderResourceView, ID3D11ShaderResourceView, bool),
 }
 
 /// One rectangle: where (canvas fractions), which part of the picture, corner radius as a fraction
 /// of the shorter side (0.5 = circle).
 #[derive(Clone)]
-pub struct Layer { pub rect: [f32; 4], pub uv: [f32; 4], pub fill: Fill, pub radius: f32, pub opacity: f32, pub mirror: bool, pub key: Option<GreenScreen> }
+pub struct Layer {
+    pub rect: [f32; 4], pub uv: [f32; 4], pub fill: Fill, pub radius: f32, pub opacity: f32,
+    /// Sideways, upside down.
+    pub flip: (bool, bool),
+    pub key: Option<GreenScreen>,
+    /// Brightness, contrast, saturation, sharpness (`Adjust::colours`).
+    pub tune: Option<[f32; 4]>,
+    /// Size of the whole texture, for sharpening.
+    pub px: (u32, u32),
+}
+
+impl Layer {
+    pub fn new(rect: [f32; 4], uv: [f32; 4], fill: Fill) -> Layer { Layer { rect, uv, fill, radius: 0.0, opacity: 1.0, flip: (false, false), key: None, tune: None, px: (1, 1) } }
+    /// All of a picture over the whole canvas.
+    pub fn whole(fill: Fill) -> Layer { Layer::new([0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 1.0, 1.0], fill) }
+}
 
 /// What the shader needs of a green screen setting.
 fn key(k: &GreenScreen) -> [f32; 4] {
@@ -174,9 +211,12 @@ impl Renderer {
                     Fill::Color([r, g, b]) => (0.0, [r, g, b, 1.0], [None, None]),
                     Fill::Picture(v) => (1.0, [0.0; 4], [Some(v), None]),
                     Fill::Opaque(v) => (2.0, [0.0; 4], [Some(v), None]),
-                    Fill::Nv12(a, b) => (3.0, [0.0; 4], [Some(a), Some(b)]),
+                    Fill::Nv12(a, b, hd) => (if hd { 4.0 } else { 3.0 }, [0.0; 4], [Some(a), Some(b)]),
                 };
-                let cb = Cb { rect: [x, y, x + w, y + h], uv: l.uv, color, size: [pw, ph, l.radius * pw.min(ph), 0.0], opt: [kind, l.opacity, l.mirror as u8 as f32, l.key.is_some() as u8 as f32], key: l.key.as_ref().map(key).unwrap_or_default() };
+                let cb = Cb { rect: [x, y, x + w, y + h], uv: l.uv, color, size: [pw, ph, l.radius * pw.min(ph), l.flip.1 as u8 as f32],
+                    opt: [kind, l.opacity, l.flip.0 as u8 as f32, l.key.is_some() as u8 as f32], key: l.key.as_ref().map(key).unwrap_or_default(),
+                    // a picture shown smaller is sharpened in the size it is seen
+                    tune: l.tune.unwrap_or_default(), texel: [((l.uv[2] - l.uv[0]).abs() / pw.max(1.0)).max(1.0 / l.px.0.max(1) as f32), ((l.uv[3] - l.uv[1]).abs() / ph.max(1.0)).max(1.0 / l.px.1.max(1) as f32), l.tune.is_some() as u8 as f32, 0.0] };
                 let mut m = D3D11_MAPPED_SUBRESOURCE::default();
                 if c.Map(&self.cb, 0, D3D11_MAP_WRITE_DISCARD, 0, Some(&mut m)).is_err() { continue; }
                 std::ptr::copy_nonoverlapping(&cb, m.pData as *mut Cb, 1);
@@ -189,11 +229,26 @@ impl Renderer {
         }
     }
 
+    /// The picture on a canvas, in main memory.
+    pub fn read(&self, c: &Canvas) -> Option<Bgra> {
+        let st = tex2d(&self.device, c.w, c.h, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ.0 as u32, 0).ok()?;
+        let mut px = vec![0u8; (c.w * c.h * 4) as usize];
+        unsafe {
+            self.ctx.CopyResource(&st, &c.tex);
+            let mut m = D3D11_MAPPED_SUBRESOURCE::default();
+            self.ctx.Map(&st, 0, D3D11_MAP_READ, 0, Some(&mut m)).ok()?;
+            for (y, row) in px.chunks_exact_mut(c.w as usize * 4).enumerate() { std::ptr::copy_nonoverlapping((m.pData as *const u8).add(y * m.RowPitch as usize), row.as_mut_ptr(), row.len()); }
+            self.ctx.Unmap(&st, 0);
+        }
+        for p in px.chunks_exact_mut(4) { p[3] = 255; }
+        Some(Bgra { w: c.w, h: c.h, px })
+    }
+
     pub fn flush(&self) { unsafe { self.ctx.Flush(); } }
 }
 
-/// A camera's two textures (brightness and colour), refilled for every picture.
-pub struct CamTex { y: (ID3D11Texture2D, ID3D11ShaderResourceView), uv: (ID3D11Texture2D, ID3D11ShaderResourceView), pub w: u32, pub h: u32 }
+/// A camera's or video's two textures (brightness and colour), refilled for every picture.
+pub struct CamTex { y: (ID3D11Texture2D, ID3D11ShaderResourceView), uv: (ID3D11Texture2D, ID3D11ShaderResourceView), pub w: u32, pub h: u32, pub hd: bool }
 
 impl CamTex {
     pub fn new(r: &Renderer, w: u32, h: u32) -> Option<CamTex> {
@@ -202,9 +257,9 @@ impl CamTex {
             let v = srv(&r.device, &t).ok()?;
             Some((t, v))
         };
-        Some(CamTex { y: mk(DXGI_FORMAT_R8_UNORM, w, h)?, uv: mk(DXGI_FORMAT_R8G8_UNORM, w / 2, h / 2)?, w, h })
+        Some(CamTex { y: mk(DXGI_FORMAT_R8_UNORM, w, h)?, uv: mk(DXGI_FORMAT_R8G8_UNORM, w / 2, h / 2)?, w, h, hd: false })
     }
-    pub fn fill(&self) -> Fill { Fill::Nv12(self.y.1.clone(), self.uv.1.clone()) }
+    pub fn fill(&self) -> Fill { Fill::Nv12(self.y.1.clone(), self.uv.1.clone(), self.hd) }
     pub fn upload(&self, r: &Renderer, nv12: &[u8]) {
         let (w, n) = (self.w as usize, (self.w * self.h) as usize);
         if nv12.len() < n * 3 / 2 { return; }
@@ -223,36 +278,57 @@ impl CamTex {
 mod tests {
     use super::*;
 
+    /// A canvas and a picture of ten pixel wide stripes. None: no graphics where the tests run.
+    fn stripes(colours: &[[u8; 3]], h: u32) -> Option<(Renderer, Canvas, ID3D11ShaderResourceView)> {
+        let (mut dev, mut ctx) = (None, None);
+        unsafe { D3D11CreateDevice(None, windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE, Default::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut dev), None, Some(&mut ctx)) }.ok()?;
+        let r = Renderer::new(&dev.unwrap(), &ctx.unwrap()).unwrap();
+        let w = colours.len() as u32 * 10;
+        let mut px = Vec::new();
+        for _ in 0..h { for k in colours { for _ in 0..10 { px.extend([k[2], k[1], k[0], 255]); } } }
+        let (c, pic) = (r.canvas(w, h, false).unwrap(), r.upload(&Bgra { w, h, px }).unwrap());
+        Some((r, c, pic))
+    }
+    fn at(r: &Renderer, c: &Canvas, x: u32, y: u32) -> [u8; 3] { let b = r.read(c).unwrap(); let p = &b.px[((y * c.w + x) * 4) as usize..]; [p[2], p[1], p[0]] }
+    fn near(a: [u8; 3], b: [u8; 3]) { assert!(a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 4), "{a:?} instead of {b:?}"); }
+
     /// Green in light and shadow becomes the background, everything else stays as it was.
     #[test]
     fn green_screen() {
-        let (mut dev, mut ctx) = (None, None);
-        let r = unsafe { D3D11CreateDevice(None, windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE, Default::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut dev), None, Some(&mut ctx)) };
-        // no graphics where the tests run
-        if r.is_err() { return; }
-        let (dev, ctx) = (dev.unwrap(), ctx.unwrap());
-        let r = Renderer::new(&dev, &ctx).unwrap();
-        let c = r.canvas(60, 10, false).unwrap();
         // green, green in shadow, skin, white, dark blue, red
-        let colours: [[u8; 3]; 6] = [[0, 177, 64], [10, 120, 48], [224, 172, 140], [255, 255, 255], [30, 40, 90], [200, 30, 30]];
-        let mut px = Vec::new();
-        for _ in 0..10 { for k in colours { for _ in 0..10 { px.extend([k[2], k[1], k[0], 255]); } } }
-        let pic = r.upload(&Bgra { w: 60, h: 10, px }).unwrap();
-        let full = [0.0, 0.0, 1.0, 1.0];
-        let back = Layer { rect: full, uv: full, fill: Fill::Color([1.0, 0.0, 1.0]), radius: 0.0, opacity: 1.0, mirror: false, key: None };
-        let front = Layer { fill: Fill::Opaque(pic), key: Some(GreenScreen::default()), ..back.clone() };
-        r.draw(&c, [back, front].into_iter());
-        let st = tex2d(&dev, 60, 10, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ.0 as u32, 0).unwrap();
-        let got: Vec<[u8; 3]> = unsafe {
-            ctx.CopyResource(&st, &c.tex);
-            let mut m = D3D11_MAPPED_SUBRESOURCE::default();
-            ctx.Map(&st, 0, D3D11_MAP_READ, 0, Some(&mut m)).unwrap();
-            let row = std::slice::from_raw_parts((m.pData as *const u8).add(5 * m.RowPitch as usize), 240);
-            (0..6).map(|i| { let p = &row[(i * 10 + 5) * 4..]; [p[2], p[1], p[0]] }).collect()
-        };
-        for (i, g) in got.iter().enumerate() {
-            let want = if i < 2 { [255, 0, 255] } else { colours[i] };
-            assert!(g.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 4), "{i}: {g:?} instead of {want:?}");
-        }
+        let colours = [[0, 177, 64], [10, 120, 48], [224, 172, 140], [255, 255, 255], [30, 40, 90], [200, 30, 30]];
+        let Some((r, c, pic)) = stripes(&colours, 10) else { return };
+        let front = Layer { key: Some(GreenScreen::default()), ..Layer::whole(Fill::Opaque(pic)) };
+        r.draw(&c, [Layer::whole(Fill::Color([1.0, 0.0, 1.0])), front].into_iter());
+        for i in 0..6 { near(at(&r, &c, i * 10 + 5, 5), if i < 2 { [255, 0, 255] } else { colours[i as usize] }); }
+    }
+
+    #[test]
+    fn adjustments() {
+        let colours = [[200, 100, 50], [64, 64, 64], [192, 192, 192], [0, 0, 0]];
+        let Some((r, c, pic)) = stripes(&colours, 10) else { return };
+        let base = Layer { px: (40, 10), ..Layer::whole(Fill::Opaque(pic)) };
+        let show = |l: Layer| r.draw(&c, [l].into_iter());
+        let tune = |t: [f32; 4]| Layer { tune: Some(t), ..base.clone() };
+        show(tune([0.0, 0.0, 0.0, 0.0]));
+        near(at(&r, &c, 5, 5), colours[0]);
+        show(tune([0.2, 0.0, 0.0, 0.0]));
+        near(at(&r, &c, 15, 5), [90, 90, 90]);
+        show(tune([0.0, 0.5, 0.0, 0.0]));
+        near(at(&r, &c, 15, 5), [0, 0, 0]);
+        near(at(&r, &c, 25, 5), [255, 255, 255]);
+        // no colour: only the brightness is left
+        show(tune([0.0, 0.0, -1.0, 0.0]));
+        near(at(&r, &c, 5, 5), [124, 124, 124]);
+        // sharper: more difference at an edge, none on a plain area
+        show(tune([0.0, 0.0, 0.0, 0.5]));
+        near(at(&r, &c, 15, 5), [64, 64, 64]);
+        assert!(at(&r, &c, 19, 5)[0] < 50 && at(&r, &c, 20, 5)[0] > 210);
+        show(Layer { flip: (true, false), ..base.clone() });
+        near(at(&r, &c, 35, 5), colours[0]);
+        // the third stripe alone, over everything
+        show(Layer { uv: [0.5, 0.0, 0.75, 1.0], ..base.clone() });
+        near(at(&r, &c, 2, 5), colours[2]);
+        near(at(&r, &c, 37, 5), colours[2]);
     }
 }

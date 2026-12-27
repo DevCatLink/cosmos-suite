@@ -91,7 +91,7 @@ fn group_label(g: GroupBy, e: &Entry, icons: &mut Icons) -> String {
 }
 
 /// Things the view asks the app to do after drawing (keeps borrows simple).
-enum Act { Open(u32, bool), Menu(Pos2, Vec<u32>), Activate, Drag(Vec<PathBuf>, usize, bool), CommitRename, RenameNext(bool), Navigate(Loc), Refresh }
+enum Act { Open(u32, bool), Menu(Pos2, Vec<u32>), Activate, Drag(Vec<PathBuf>, usize, bool), CommitRename, RenameNext(bool), Navigate(Loc), Refresh, Extra }
 
 // ---------------------------------------------------------------- panes
 
@@ -117,6 +117,7 @@ pub fn panes(ui: &mut Ui, app: &mut App) {
                 Act::RenameNext(back) => app.rename_next(back),
                 Act::Navigate(l) => app.open_location(l),
                 Act::Refresh => app.tabs[app.tab].panes[k].refresh(),
+                Act::Extra => app.tabs[app.tab].panes[k].select_extra(),
             }
         }
     }
@@ -139,7 +140,7 @@ fn pane(ui: &mut Ui, app: &mut App, k: usize, outline: bool) -> Vec<Act> {
     let inner = rect.shrink2(vec2(16.0, 12.0));
     let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
     let t = app.tab;
-    header(&mut ui, &app.tabs[t].panes[k]);
+    header(&mut ui, &app.tabs[t].panes[k], &mut acts);
     ui.add_space(8.0);
     {
         let p = &app.tabs[t].panes[k];
@@ -161,10 +162,22 @@ fn pane(ui: &mut Ui, app: &mut App, k: usize, outline: bool) -> Vec<Act> {
     if p.view.is_empty() {
         let loading = p.busy();
         if loading {
-            if p.search.is_some() { message(&mut ui, ic::SEARCH, "Searching…", "Results appear here as they are found.", false, &mut acts); }
+            if let Some(s) = &p.search {
+                let n = s.job.seen.load(std::sync::atomic::Ordering::Relaxed);
+                let (t, b) = match s.job.kind {
+                    crate::fs::scan::Kind::Name => ("Searching…", "Results appear here as they are found.".to_string()),
+                    crate::fs::scan::Kind::Copies => ("Looking for copies…", format!("{n} files so far. Files of the same size are then compared byte for byte.")),
+                    crate::fs::scan::Kind::Biggest => ("Looking for the biggest files…", format!("{n} files so far.")),
+                };
+                message(&mut ui, ic::SEARCH, t, &b, false, &mut acts);
+            }
             else if p.loading_ms() > 150 { let c = ui.max_rect().center(); spinner(&ui, c, 14.0); }
         } else if p.search.is_some() || !p.filter.is_empty() {
-            message(&mut ui, ic::SEARCH, "No results", "Nothing here matches your search.", false, &mut acts);
+            match p.search.as_ref().map(|s| s.job.kind) {
+                Some(crate::fs::scan::Kind::Copies) => message(&mut ui, ic::SEARCH, "No copies", "No file in here exists twice.", false, &mut acts),
+                Some(crate::fs::scan::Kind::Biggest) => message(&mut ui, ic::SEARCH, "No files", "There are no files in here.", false, &mut acts),
+                _ => message(&mut ui, ic::SEARCH, "No results", "Nothing here matches your search.", false, &mut acts),
+            }
         } else if p.loc == Loc::Recycle {
             message(&mut ui, ic::RECYCLE, "The Recycle Bin is empty", "", false, &mut acts);
         } else if p.archive.is_some() {
@@ -197,18 +210,31 @@ fn pane(ui: &mut Ui, app: &mut App, k: usize, outline: bool) -> Vec<Act> {
     acts
 }
 
-fn header(ui: &mut Ui, p: &Pane) {
+fn header(ui: &mut Ui, p: &Pane, acts: &mut Vec<Act>) {
     ui.horizontal(|ui| {
         ui.label(bold(p.loc.title(), 22.0));
         let sub = match &p.loc {
             // the address bar already shows the path: only searches get a subtitle
-            Loc::Folder(path) => if let Some(s) = &p.search { format!("Results for “{}” in {}", s.job.query, crate::app::folder_title(path)) } else { String::new() },
+            Loc::Folder(path) => if let Some(s) = &p.search { match s.job.kind {
+                crate::fs::scan::Kind::Name => format!("Results for “{}” in {}", s.job.query, crate::app::folder_title(path)),
+                crate::fs::scan::Kind::Copies => format!("Files that exist more than once in {}", crate::app::folder_title(path)),
+                crate::fs::scan::Kind::Biggest => format!("The biggest files in {}", crate::app::folder_title(path)),
+            } } else { String::new() },
             Loc::Recycle => "Deleted items · restore them or delete them for good".into(),
             Loc::Home => String::new(),
         };
         if !sub.is_empty() {
             ui.add_space(8.0);
             ui.add(egui::Label::new(RichText::new(sub).size(13.0).color(MUTED)).truncate());
+        }
+        if !p.busy() && p.search.as_ref().is_some_and(|s| s.job.kind == crate::fs::scan::Kind::Copies) {
+            let (n, bytes) = p.extra_size();
+            if n > 0 {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if accent_pill(ui, "  Select the extra copies  ").on_hover_text("Keeps the oldest of each. Nothing is deleted yet.").clicked() { acts.push(Act::Extra); }
+                    ui.label(RichText::new(format!("{n} extra · {}", crate::fs::size_label(bytes))).size(13.0).color(MUTED));
+                });
+            }
         }
         if p.busy() && !p.view.is_empty() {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -270,9 +296,11 @@ fn details_header(ui: &mut Ui, p: &mut Pane, s: &mut Settings) {
         let r = Rect::from_min_size(pos2(x, rect.top()), vec2(w, rect.height()));
         let resp = ui.interact(r, ui.scope_id().with(("col", c)), Sense::click());
         if resp.hovered() { ui.painter().rect_filled(r.shrink(2.0), 8, bg(3)); }
-        let arrow = if p.sort == sorts[c] { if p.desc { "  \u{E70D}" } else { "  \u{E70E}" } } else { "" };
-        ui.painter().text(r.left_center() + vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, format!("{}{arrow}", titles[c]), egui::FontId::proportional(12.5), if p.sort == sorts[c] { accent_text() } else { MUTED });
+        let sorted = p.sort == sorts[c] && !p.search.as_ref().is_some_and(|x| x.as_found);
+        let arrow = if sorted { if p.desc { "  \u{E70D}" } else { "  \u{E70E}" } } else { "" };
+        ui.painter().text(r.left_center() + vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, format!("{}{arrow}", titles[c]), egui::FontId::proportional(12.5), if sorted { accent_text() } else { MUTED });
         if resp.clicked() {
+            if let Some(x) = &mut p.search { x.as_found = false; }
             if p.sort == sorts[c] { p.desc = !p.desc; } else { p.sort = sorts[c]; p.desc = matches!(sorts[c], SortBy::Date | SortBy::Size); }
             p.view_dirty = true;
             s.sort = p.sort;

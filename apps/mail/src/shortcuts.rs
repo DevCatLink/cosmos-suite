@@ -15,10 +15,7 @@ pub fn handle(ctx: &egui::Context, app: &mut App) {
 }
 
 fn step(app: &mut App, d: i32) {
-    if app.rows.is_empty() { return; }
-    let cur = app.cursor.as_ref().and_then(|k| app.rows.iter().position(|r| &r.key == k));
-    let i = match cur { Some(i) => (i as i32 + d).clamp(0, app.rows.len() as i32 - 1) as usize, None => 0 };
-    let key = app.rows[i].key.clone();
+    let Some(key) = app.step_to(d) else { return };
     if app.open.is_some() && !app.narrow { app.open_row(&key); } else { app.cursor = Some(key); }
 }
 

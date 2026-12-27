@@ -697,7 +697,7 @@ dependencies = [
 
 [[package]]
 name = "galaxy-index"
-version = "0.6.1"
+version = "0.7.0"
 dependencies = [
  "candle-core",
  "candle-nn",
@@ -730,7 +730,7 @@ dependencies = [
 
 [[package]]
 name = "galaxy_update"
-version = "1.4.2"
+version = "1.4.3"
 dependencies = [
  "ed25519-dalek",
  "serde",

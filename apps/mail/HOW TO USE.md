@@ -161,6 +161,14 @@ opening a message took. Ctrl+Shift+P shows a small live overlay.
 - Passwords and sign-ins: Windows Credential Manager → Windows Credentials → `GalaxyStudio.Mail/…`
 - Removing an account deletes its downloaded mail and saved sign-in from this laptop only.
 
+## What's new in 0.2.7
+
+- **Delete and Archive with the filter "Unread":** they now only take the mails you saw in the list. Before, opening an unread conversation and deleting it also moved its older mails, your own answers in Sent included.
+- After you delete or archive a mail, the next one opens, also with a filter on. Removing another mail from the list no longer closes the one you're reading.
+- Attachments you open or save are marked as coming from the internet, as other mail programs do. Word and Excel then open them in their protected view first, and Windows checks programs before they start.
+- "Empty folder" says how many mails it deletes, and that older mails not loaded here stay on the server.
+- If you sign out of Windows or shut down while writing, the mail is kept in Drafts.
+
 ## What's new in 0.2.6
 
 - The window comes back by itself after a graphics driver update. Before, it could stay blank until something moved.

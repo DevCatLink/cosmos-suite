@@ -806,7 +806,7 @@ dependencies = [
 
 [[package]]
 name = "galaxy-tasks"
-version = "0.4.3"
+version = "0.4.4"
 dependencies = [
  "egui",
  "egui-winit",
@@ -832,7 +832,7 @@ dependencies = [
 
 [[package]]
 name = "galaxy_update"
-version = "1.4.2"
+version = "1.4.3"
 dependencies = [
  "ed25519-dalek",
  "egui",

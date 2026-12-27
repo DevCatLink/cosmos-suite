@@ -65,6 +65,8 @@ pub enum Cmd {
     Forget(PathBuf),
     /// Scan every drive now and report it in scan.json (see `scanall`).
     ScanAll,
+    /// A card or USB stick came or went, or may have been written to: look at them again.
+    Cards,
 }
 
 pub struct Scanner { pub tx: Sender<Cmd>, pub rx: Receiver<Msg> }
@@ -121,6 +123,8 @@ struct State {
     /// Folders with a file that was being written during the pass: looked at again a little later.
     recheck: HashSet<PathBuf>,
     restart: bool,
+    /// Cards and USB sticks that were scanned: those that are gone are looked at once more, which drops their photos.
+    cards: Vec<PathBuf>,
     /// A `scanall` request waits for the next complete pass.
     scan_all: bool,
     save_error: Option<String>,
@@ -192,7 +196,7 @@ impl State {
     fn new(rules: Rules, tx: Sender<Msg>, wake: Box<dyn Fn() + Send>) -> State {
         State {
             map: HashMap::new(), folders: HashMap::new(), rules, tx, wake,
-            dirty: false, last_write: Instant::now(), queued: None, recheck: HashSet::new(), restart: false, scan_all: false, save_error: None,
+            dirty: false, last_write: Instant::now(), queued: None, recheck: HashSet::new(), restart: false, cards: Vec::new(), scan_all: false, save_error: None,
         }
     }
 
@@ -247,6 +251,12 @@ impl State {
                 self.scan_all = true;
                 self.queued = Some((None, true));
             }
+            Cmd::Cards => {
+                let now = self.on_cards(&drives());
+                let mut roots = now.clone();
+                roots.extend(std::mem::replace(&mut self.cards, now).into_iter().filter(|c| !roots.contains(c)).collect::<Vec<_>>());
+                if !roots.is_empty() { self.handle(Cmd::Rescan { roots: Some(roots), urgent: false }); }
+            }
             Cmd::Forget(p) => {
                 self.map.remove(&p);
                 if let Some(d) = p.parent() { self.folders.remove(d); }
@@ -269,6 +279,14 @@ impl State {
             r.extend(drives().into_iter().map(|d| d.0));
         }
         r
+    }
+
+    /// What to scan on cards and USB sticks: all of them, or only the folders the user added.
+    fn on_cards(&self, drives: &[(PathBuf, bool)]) -> Vec<PathBuf> {
+        let cards = drives.iter().filter(|d| d.1).map(|d| &d.0);
+        if self.rules.whole_device { return cards.cloned().collect(); }
+        let cards: Vec<_> = cards.collect();
+        self.rules.include.iter().filter(|i| cards.iter().any(|c| under(i, c))).cloned().collect()
     }
 
     fn excluded(&self, p: &Path) -> bool { self.rules.exclude.iter().any(|x| under(p, x)) }
@@ -296,6 +314,7 @@ impl State {
     /// False when cancelled (only a windowless scan can be); the work so far is saved.
     fn pass(&mut self, roots: Option<Vec<PathBuf>>, urgent: bool) -> bool {
         let all = roots.is_none();
+        if all { self.cards = self.on_cards(&drives()); }
         let roots = roots.unwrap_or_else(|| self.roots());
         let mut prog = Progress { active: true, ..Default::default() };
         self.send_progress(&prog);
@@ -458,11 +477,13 @@ pub fn probe_entry(e: &mut Entry) {
     }
 }
 
-/// Watch the main user folders and removable drives; a change queues a rescan of that root.
+/// Watch the main user folders; a change queues a rescan of that root.
+/// Not cards and USB sticks: Windows couldn't remove them safely while they are watched (see `Cmd::Cards`).
 fn start_watcher(rules: &Rules, tx: Sender<Cmd>) {
     let mut roots: Vec<PathBuf> = index::known_folders().into_iter().map(|x| x.2).collect();
     roots.extend(rules.include.iter().cloned());
-    roots.extend(drives().into_iter().filter(|d| d.1).map(|d| d.0));
+    let cards: Vec<PathBuf> = drives().into_iter().filter(|d| d.1).map(|d| d.0).collect();
+    roots.retain(|r| !cards.iter().any(|c| under(r, c)));
     watch(roots, tx);
 }
 
@@ -548,6 +569,29 @@ mod tests {
         st.dirty = false;
         st.pass(Some(vec![dir]), true);
         assert!(!st.dirty, "nothing changed, nothing to save");
+    }
+
+    #[test]
+    fn cards_come_and_go() {
+        let (dir, mut st, rx) = setup("cards");
+        let drive = |d: &str| vec![(PathBuf::from("C:\\"), false), (PathBuf::from(d), true)];
+        assert!(st.on_cards(&drive("E:\\")).is_empty(), "only the folders the user chose");
+        assert_eq!(st.on_cards(&drive(dir.to_str().unwrap())), [dir.clone()]);
+        st.rules.whole_device = true;
+        assert_eq!(st.on_cards(&drive("E:\\")), [PathBuf::from("E:\\")]);
+        // a card that is pulled out: its photos go, others stay
+        let (card, other) = (dir.join("card"), dir.join("other"));
+        for d in [&card, &other] { std::fs::create_dir_all(d).unwrap(); put(&d.join("a.jpg"), "one", 1000); }
+        st.pass(Some(vec![dir.clone()]), true);
+        assert_eq!(st.map.len(), 2);
+        std::fs::remove_dir_all(&card).unwrap();
+        st.cards = vec![card.clone()];
+        st.handle(Cmd::Cards);
+        let (roots, _) = st.queued.take().unwrap();
+        assert!(roots.as_ref().unwrap().contains(&card));
+        st.pass(Some(vec![card.clone()]), true);
+        assert_eq!(st.map.keys().collect::<Vec<_>>(), [&other.join("a.jpg")]);
+        assert!(rx.try_iter().any(|m| matches!(m, Msg::Removed(v) if v == [card.join("a.jpg")])));
     }
 
     #[test]

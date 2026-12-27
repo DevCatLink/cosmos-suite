@@ -116,7 +116,9 @@ fn content_card(ui: &mut Ui, app: &mut App, id: u64) {
             let info = app.media.get(fid).map(|f| (f.name.clone(), f.w, f.h, f.duration, f.path.clone(), f.kind));
             if let Some((n, w, h, d, path, kind)) = info {
                 ui.label(bold(n, 14.0));
-                ui.label(RichText::new(if d > 0.0 { format!("{w} × {h} · {d:.1} s") } else { format!("{w} × {h}") }).color(MUTED));
+                ui.label(RichText::new(if kind == crate::media::Kind::Sound { format!("Sound · {}", super::project::length(d)) } else if d > 0.0 { format!("{w} × {h} · {d:.1} s") } else { format!("{w} × {h}") }).color(MUTED));
+                sound_row(ui, app, id);
+                if let Some(e) = app.media.get(fid).and_then(|f| f.sound_error.clone()) { ui.label(RichText::new(format!("Its sound can't be read: {e}")).color(MUTED).size(12.0)); }
                 ui.horizontal_wrapped(|ui| {
                     use crate::assoc::*;
                     let r = match kind {
@@ -124,7 +126,7 @@ fn content_card(ui: &mut Ui, app: &mut App, id: u64) {
                         crate::media::Kind::Video if has(VIDEO) && cmd(ui, "Edit in Cosmos Studio").clicked() => Some(open_video(&path)),
                         _ => None,
                     };
-                    let r = r.or_else(|| (has(GALLERY) && cmd(ui, "View in Cosmos Gallery").clicked()).then(|| view_in_gallery(&path)));
+                    let r = r.or_else(|| (kind != crate::media::Kind::Sound && has(GALLERY) && cmd(ui, "View in Cosmos Gallery").clicked()).then(|| view_in_gallery(&path)));
                     if cmd(ui, if has(FILES) { "Show in Cosmos Files" } else { "Show in Explorer" }).clicked() { reveal(&path); }
                     if let Some(Err(e)) = r { app.status = e; }
                 });
@@ -133,6 +135,7 @@ fn content_card(ui: &mut Ui, app: &mut App, id: u64) {
         LayerKind::Precomp { comp } => card(ui, |ui| {
             let n = app.proj.comp(comp).map(|c| c.name.clone()).unwrap_or_default();
             ui.label(bold(format!("Pre-comp: {n}"), 14.0));
+            sound_row(ui, app, id);
             if cmd(ui, "Open composition").clicked() { app.open_comp(comp, true); }
         }),
         LayerKind::Adjustment { .. } => card(ui, |ui| {
@@ -144,6 +147,11 @@ fn content_card(ui: &mut Ui, app: &mut App, id: u64) {
             ui.label(RichText::new("Invisible. Parent other layers to it to move them together.").color(MUTED).size(12.5));
         }),
     }
+}
+
+/// Volume of a layer that has a sound.
+fn sound_row(ui: &mut Ui, app: &mut App, id: u64) {
+    if app.layer(id).is_some_and(|l| crate::sound::has_sound(&app.proj, &app.media, l)) { prop_row(ui, app, id, PropRef::Content(0), 90.0); }
 }
 
 fn font_picker(ui: &mut Ui, app: &mut App, id: u64, cur: &str) {

@@ -19,7 +19,7 @@ pub struct Device {
     pub device: ID3D11Device,
     pub ctx: ID3D11DeviceContext,
     factory: IDXGIFactory2,
-    dxgi: IDXGIDevice,
+    pub dxgi: IDXGIDevice,
 }
 
 impl Device {
@@ -37,6 +37,8 @@ impl Device {
                     D3D11_SDK_VERSION, Some(&mut device), None, Some(&mut ctx))?;
             }
             let device: ID3D11Device = device.unwrap();
+            // a flying window copies its icon from a thread of its own (morph.rs)
+            if let Some(c) = &ctx && let Ok(m) = c.cast::<ID3D11Multithread>() { let _ = m.SetMultithreadProtected(true); }
             let dxgi: IDXGIDevice = device.cast()?;
             // One queued frame: lowest latency and least memory for a UI that redraws on events.
             if let Ok(d1) = dxgi.cast::<IDXGIDevice1>() { let _ = d1.SetMaximumFrameLatency(1); }

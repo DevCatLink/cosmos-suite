@@ -15,6 +15,7 @@ mod pdf;
 mod pen;
 mod perf;
 mod print;
+mod rescue;
 mod saver;
 mod shaper;
 mod spell;
@@ -97,6 +98,7 @@ impl Runtime {
         if ws.place(hwnd, true) { window.set_maximized(true); }
         system::set_window(hwnd);
         pen::hook(hwnd);
+        galaxy_signout::watch(hwnd);
         window.set_visible(true);
         perf::mark("start_window_ms");
         let size = window.inner_size();
@@ -116,6 +118,7 @@ impl Runtime {
         app.translucent_ok = gfx.translucent_ok;
         let mut state = egui_winit::State::new(egui.clone(), egui::ViewportId::ROOT, &window, Some(window.scale_factor() as f32), None, Some(8192));
         state.set_clipboard_shortcuts(false);
+        app.recover();
         for p in files() { app.open(&p); }
         perf::mark("start_ready_ms");
         Ok(Runtime { ws, window, hwnd, applied: None, gfx, painter, egui, state, app, dropped: Vec::new(), next: None, title: String::new(), first: true, started: Instant::now(), restart: false })
@@ -195,6 +198,11 @@ impl ApplicationHandler<Wake> for Handler {
         rt.state.set_clipboard_shortcuts(field);
         let resp = rt.state.on_window_event(&rt.window, &event);
         match event {
+            WindowEvent::CloseRequested if let Some(a) = galaxy_signout::asked() => {
+                rt.ws.save_now();
+                if !rt.app.session_ends() && a == galaxy_signout::Ask::MayEnd { galaxy_signout::hold("Your notes are still being saved."); }
+                rt.window.request_redraw();
+            }
             WindowEvent::CloseRequested => { if rt.app.may_quit() { rt.app.quit = true; } rt.window.request_redraw(); }
             WindowEvent::Moved(_) => rt.ws.changed(),
             WindowEvent::Resized(s) => { rt.ws.changed(); rt.gfx.resize(s.width, s.height); rt.window.request_redraw(); }
@@ -205,7 +213,7 @@ impl ApplicationHandler<Wake> for Handler {
                     let s = Settings::load();
                     if s.palette != rt.app.set.palette { rt.app.set.palette = s.palette; ui::set_palette(s.palette); ui::apply_visuals(&rt.egui); }
                     rt.app.set.backdrop = s.backdrop;
-                    if rt.app.tab.is_none() { rt.app.lib.scan(); }
+                    if rt.app.tab.is_none() { rt.app.lib.scan(); } else { rt.app.look(); }
                     rt.app.spell.look();
                 } else { rt.app.set.save(); }
                 rt.window.request_redraw();

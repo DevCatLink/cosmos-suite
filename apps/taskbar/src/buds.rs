@@ -39,6 +39,9 @@ pub struct State {
     /// Changes the Buds haven't confirmed yet.
     want: Vec<(&'static str, u8)>,
     pub error: Option<String>,
+    /// Connected over Bluetooth LE only (LE Audio): there are battery levels, but the settings
+    /// channel is a classic Bluetooth one, and the Buds don't answer on it then.
+    pub le: bool,
     /// Looked for Buds since the popup opened.
     looked: bool,
 }
@@ -52,7 +55,7 @@ impl State {
     /// The connected Buds' name, once that has been checked since the popup opened.
     pub fn here(&self) -> Option<&str> { self.name.as_deref().filter(|_| self.looked) }
     /// Something is about to change: the popup should look again soon.
-    pub fn waiting(&self) -> bool { !self.looked || !self.want.is_empty() || (self.name.is_some() && self.link == Link::Closed) }
+    pub fn waiting(&self) -> bool { !self.looked || !self.want.is_empty() || (self.name.is_some() && !self.le && self.link == Link::Closed) }
 }
 
 enum Ev {
@@ -252,11 +255,22 @@ impl Worker {
         self.now.looked = true;
         let Some((name, addr)) = found else {
             self.fail_all("");
-            self.now = State { looked: true, ..Default::default() };
+            let le = le_buds();
+            let was = std::mem::take(&mut self.now);
+            self.now.looked = true;
             self.next = Instant::now() + Duration::from_secs(3);
+            let Some((name, ears)) = le else { return };
+            // the levels known so far stay until the new ones are here (a second or two)
+            self.now = State { name: Some(name), le: true, looked: true, status: was.status.filter(|_| was.le), ..Default::default() };
+            self.publish();
+            let levels = le_battery(&ears);
+            if !was.le { crate::modules::log(&format!("buds: connected over LE, {} earbud(s), battery {}", ears.len(), if levels.is_some() { "read" } else { "unknown" })); }
+            if levels.is_some() { self.now.status = levels; }
+            self.next = Instant::now() + Duration::from_secs(30);
             return;
         };
-        if self.now.name.as_ref() != Some(&name) { self.now.status = None; }
+        if self.now.name.as_ref() != Some(&name) || self.now.le { self.now.status = None; }
+        self.now.le = false;
         self.now.name = Some(name);
         self.publish(); // opening can take seconds: show the card already
         self.ports += 1;
@@ -368,6 +382,57 @@ fn connected_buds(known: &mut HashMap<String, bool>) -> Option<(String, u64)> {
     None
 }
 
+/// Buds3 Pro that are connected over Bluetooth LE: their name, and the two earbuds (Windows lists
+/// each on its own).
+fn le_buds() -> Option<(String, Vec<windows::core::HSTRING>)> {
+    use windows::Devices::Bluetooth::{BluetoothConnectionStatus, BluetoothLEDevice};
+    use windows::Devices::Enumeration::DeviceInformation;
+    let sel = BluetoothLEDevice::GetDeviceSelectorFromConnectionStatus(BluetoothConnectionStatus::Connected).ok()?;
+    let mut found: Option<(String, Vec<windows::core::HSTRING>)> = None;
+    for d in DeviceInformation::FindAllAsyncAqsFilter(&sel).and_then(|op| op.join()).ok()? {
+        let (Ok(name), Ok(id)) = (d.Name(), d.Id()) else { continue };
+        let name = name.to_string_lossy();
+        if !proto::is_buds3_pro(&name, &[]) { continue; }
+        found.get_or_insert_with(|| (name, vec![])).1.push(id);
+    }
+    found
+}
+
+/// `place`: Bluetooth's numbers for a value's description, left, right and external (the case).
+fn set_level(s: &mut Status, place: u16, level: u8) -> bool {
+    let part = match place { 0x010D => &mut s.left, 0x010E => &mut s.right, 0x0110 => &mut s.case, _ => return false };
+    // (0 = that part isn't there, as on the Buds' own channel)
+    part.battery = (1..=100).contains(&level).then_some(level);
+    part.battery.is_some()
+}
+
+/// Battery levels from the standard battery service: each earbud has its own and the case's, told
+/// apart by the place in the value's description.
+fn le_battery(ears: &[windows::core::HSTRING]) -> Option<Status> {
+    use windows::Devices::Bluetooth::GenericAttributeProfile::{GattCharacteristicUuids, GattServiceUuids};
+    use windows::Devices::Bluetooth::{BluetoothCacheMode, BluetoothLEDevice};
+    let mut s = Status::default();
+    let mut any = false;
+    for id in ears {
+        let _ = (|| -> windows::core::Result<()> {
+            let dev = BluetoothLEDevice::FromIdAsync(id)?.join()?;
+            for service in dev.GetGattServicesForUuidWithCacheModeAsync(GattServiceUuids::Battery()?, BluetoothCacheMode::Cached)?.join()?.Services()? {
+                for c in service.GetCharacteristicsForUuidWithCacheModeAsync(GattCharacteristicUuids::BatteryLevel()?, BluetoothCacheMode::Cached)?.join()?.Characteristics()? {
+                    let Some(place) = c.PresentationFormats()?.into_iter().next().and_then(|f| f.Description().ok()) else { continue };
+                    let read = |mode| -> windows::core::Result<u8> {
+                        let v = c.ReadValueWithCacheModeAsync(mode)?.join()?.Value()?;
+                        windows::Storage::Streams::DataReader::FromBuffer(&v)?.ReadByte()
+                    };
+                    let Ok(level) = read(BluetoothCacheMode::Uncached).or_else(|_| read(BluetoothCacheMode::Cached)) else { continue };
+                    any |= set_level(&mut s, place, level);
+                }
+            }
+            Ok(())
+        })();
+    }
+    any.then_some(s)
+}
+
 // Test builds only (`--features buds-test`): pretend Buds on this machine, port 47630
 // (Cosmos Settings' tests, fake_buds.py), so that everything above runs without Bluetooth.
 #[cfg(feature = "buds-test")]
@@ -378,4 +443,25 @@ fn connect_to(_: u64) -> windows::core::Result<SOCKET> {
 #[cfg(feature = "buds-test")]
 fn connected_buds(_: &mut HashMap<String, bool>) -> Option<(String, u64)> {
     (!std::path::Path::new("Z:\\tmp\\e2e\\buds-away").exists()).then(|| ("Galaxy Buds3 Pro (TEST)".to_string(), 0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn levels_over_le_go_to_their_part() {
+        let mut s = Status::default();
+        // what real Buds3 Pro reported
+        for (place, level) in [(0x010D, 66), (0x0110, 98), (0x010E, 32), (0x0110, 98)] { assert!(set_level(&mut s, place, level)); }
+        assert_eq!((s.left.battery, s.right.battery, s.case.battery), (Some(66), Some(32), Some(98)));
+        assert!(!set_level(&mut s, 0x0110, 0) && s.case.battery.is_none());
+        assert!(!set_level(&mut s, 0, 50));
+    }
+
+    #[test]
+    fn nothing_to_wait_for_over_le() {
+        let s = State { name: Some("Galaxy Buds3 Pro".into()), le: true, looked: true, ..Default::default() };
+        assert!(!s.waiting() && s.here().is_some());
+    }
 }

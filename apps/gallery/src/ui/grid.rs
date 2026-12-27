@@ -21,6 +21,7 @@ thread_local! { static LAYOUT: RefCell<Layout> = RefCell::new(Layout::default())
 
 pub fn ui(ui: &mut Ui, app: &mut App) {
     app.poll_ai();
+    app.poll_copies();
     app.poll_outside();
     if app.view_dirty && (app.view_built.elapsed().as_millis() > 400 || app.view.ids.is_empty() || !app.progress.active) {
         app.rebuild_view();
@@ -53,6 +54,7 @@ fn sidebar(ui: &mut Ui, app: &mut App) {
         ui.spacing_mut().item_spacing.y = 0.0;
         let mut pick: Option<Source> = None;
         let mut ask = None;
+        let mut copies = false;
         // sections: Library, Albums, Cameras & cards, Folders; Albums and Folders end with their "add" row
         let of = |p: &crate::app::Place| match (&p.source, p.removable) {
             (Source::Album(_), _) => 1,
@@ -72,6 +74,7 @@ fn sidebar(ui: &mut Ui, app: &mut App) {
                 if r.clicked() { pick = Some(p.source.clone()); }
                 if let Source::Album(id) = p.source { r.context_menu(|ui| if let Some(a) = album_menu(ui, id, &p.name) { ask = Some(a); }); }
             }
+            if sec == 0 && nav_row(ui, ic::COPY, "Copies", None, app.source == Source::Copies).on_hover_text("Find photos and videos that are on this PC more than once").clicked() { copies = true; }
             if sec == 1 && nav_row(ui, ic::ADD, "New album…", None, false).on_hover_text("Collect photos and videos from any folder. They stay where they are.").clicked() {
                 ask = Some(Ask::Name { id: None, name: String::new(), add: Vec::new() });
             }
@@ -81,6 +84,7 @@ fn sidebar(ui: &mut Ui, app: &mut App) {
             if let Some(d) = pick_folder() { app.add_folder(d); }
         }
         if let Some(s) = pick { app.set_source(s); }
+        if copies { app.find_copies(); }
     });
     // ---- status card at the bottom
     ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
@@ -201,6 +205,7 @@ fn content(ui: &mut Ui, app: &mut App) {
         Source::All => "Gallery".to_string(),
         Source::Hidden => "Hidden files".to_string(),
         Source::Ai(_) => "Search".to_string(),
+        Source::Copies => "Copies".to_string(),
         s => app.places.iter().find(|p| p.source == *s).map(|p| p.name.clone()).unwrap_or_else(|| match s {
             // restored from the last session, before the sidebar knows it
             Source::Folder(d) => d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| d.display().to_string()),
@@ -218,6 +223,8 @@ fn content(ui: &mut Ui, app: &mut App) {
         Source::Favourites => format!("Everything with a heart{}", not_here(app, app.marks.favourites())),
         Source::Album(id) => format!("Your album · the files stay in their folders{}", app.marks.album(*id).map(|a| not_here(app, &a.items)).unwrap_or_default()),
         Source::Ai(q) => format!("Photos that show “{q}” · found on this PC by Cosmos Index"),
+        Source::Copies if app.copies.busy => format!("Comparing… {} of {}", thousands(app.copies.done.load(std::sync::atomic::Ordering::Relaxed)), thousands(app.copies.total)),
+        Source::Copies => "The same file more than once. The first of each is the one to keep. Memory cards are left out.".into(),
     };
     // ---- header: subtitle + big title, search pill, sort, settings
     ui.horizontal(|ui| {
@@ -246,6 +253,9 @@ fn content(ui: &mut Ui, app: &mut App) {
                     let on = app.settings.sort == s;
                     if menu_item(ui, if on { ic::CHECK } else { "" }, s.name(), false) { app.settings.sort = s; app.view_dirty = true; app.save_settings(); ui.close(); }
                 }
+                menu_sep(ui);
+                let on = app.settings.raw_with_jpeg;
+                if menu_item(ui, if on { ic::CHECK } else { "" }, "RAW and JPEG as one photo", false) { app.settings.raw_with_jpeg = !on; app.view_dirty = true; app.save_settings(); ui.close(); }
             });
             if icon_button(ui, ic::OPEN, "Open photos or videos… (Ctrl+O)").clicked() {
                 app.picker = Some(galaxy_picker::Picker::open(galaxy_picker::Filter::All, true).styled(crate::ui::picker_look()));
@@ -273,6 +283,14 @@ fn content(ui: &mut Ui, app: &mut App) {
         ui.spacing_mut().item_spacing.x = 8.0;
         for (f, n) in [(Filter::All, "All"), (Filter::Photos, "Photos"), (Filter::Videos, "Videos"), (Filter::Raw, "RAW")] {
             if chip(ui, n, app.filter == f).clicked() && app.filter != f { app.filter = f; app.view_dirty = true; app.scroll_to_top = true; }
+        }
+        if app.source == Source::Copies {
+            let extra = app.extra_copies();
+            if !extra.is_empty() {
+                let size: u64 = extra.iter().map(|i| app.items[*i as usize].e.size).sum();
+                if chip(ui, "Select the extra copies", false).on_hover_text("All but the first of each. Look them over, then choose Delete.").clicked() { app.selected = extra.clone(); }
+                ui.label(RichText::new(format!("{} extra · {}", thousands(extra.len()), crate::ui::viewer::human_size(size))).size(13.0).color(MUTED));
+            }
         }
         // (scan state lives in the sidebar card only: no second "scanning…" here)
         ui.add_space(4.0);
@@ -334,11 +352,13 @@ fn grid(ui: &mut Ui, app: &mut App) {
             (Source::Ai(_), true, _) => Some("Searching your photos…".to_string()),
             (Source::Ai(_), false, Some(e)) => Some(format!("Cosmos Index: {e}")),
             (Source::Ai(_), false, None) => Some("No photos match. Cosmos Index may still be learning your photos (it works on AC power when the laptop is idle).".to_string()),
+            (Source::Copies, ..) if app.copies.busy => Some("Comparing your photos and videos…".to_string()),
             _ => None,
         };
         if let Some(m) = ai_msg { empty_state(ui, ic::SEARCH, &m); return; }
         let msg = if app.progress.active { "Looking for photos and videos on this PC…" }
             else if !app.search.is_empty() { "Nothing matches your search." }
+            else if app.source == Source::Copies { "Nothing is here twice." }
             else if app.source == Source::Hidden { "Nothing hidden." }
             else if app.source == Source::Favourites { "No favourites yet. Click the heart on a photo, or press H while it is open." }
             else if matches!(app.source, Source::Album(_)) { "This album is empty. Select photos anywhere in the gallery, then choose “Add to album”." }
@@ -391,6 +411,7 @@ fn grid(ui: &mut Ui, app: &mut App) {
                             let rect = Rect::from_min_size(origin + vec2(c as f32 * (l.cell + GAP), row.y), vec2(l.cell, l.cell));
                             let mut resp = ui.interact(rect, egui::Id::unique(("tile", id)), Sense::click());
                             if let Some(j) = &app.items[id as usize].e.junk { resp = resp.on_hover_text(format!("Hidden because: {j}")); }
+                            if app.source == Source::Copies { resp = resp.on_hover_text(app.path_of(id).display().to_string()); }
                             if resp.clicked() {
                                 // the round check mark in the corner selects without opening
                                 let on_check = resp.interact_pointer_pos().is_some_and(|p| p.distance(rect.right_top() + vec2(-17.0, 17.0)) < 16.0);
@@ -466,6 +487,8 @@ fn tile(ui: &Ui, app: &mut App, rect: Rect, id: u32, hovered: bool) {
         galaxy_picker::badge(p, rect.right_bottom() + vec2(-6.0, -6.0), egui::Align2::RIGHT_BOTTOM, &label, Color32::from_black_alpha(155));
     } else if e.kind == Kind::Raw {
         galaxy_picker::badge(p, rect.left_top() + vec2(6.0, 6.0), egui::Align2::LEFT_TOP, "RAW", RAW_BADGE);
+    } else if app.view.with_raw.contains(&id) {
+        galaxy_picker::badge(p, rect.left_top() + vec2(6.0, 6.0), egui::Align2::LEFT_TOP, "+ RAW", RAW_BADGE);
     }
     let fav = app.is_fav(id);
     let heart = fav || (hovered && app.selected.is_empty());
@@ -497,6 +520,7 @@ fn tile_menu(ui: &mut Ui, app: &App, id: u32) -> Option<&'static str> {
     if menu_item(ui, ic::OPEN, "Open", false) { a = Some("open"); }
     let can_edit = if video { app.sib.video } else { app.sib.photo };
     if can_edit && menu_item(ui, ic::EDIT, if video { "Edit in Cosmos Studio" } else { "Edit in Cosmos Photo" }, false) { a = Some("edit"); }
+    if e.kind == Kind::Raw && app.sib.develop && menu_item(ui, ic::CAMERA, "Develop RAW…", false) { a = Some("develop"); }
     if !video && app.sib.select && menu_item(ui, ic::SEARCH, "Search this image", false) { a = Some("search_image"); }
     if menu_item(ui, ic::FOLDER, "Open file location", false) { a = Some("show_in_folder"); }
     menu_sep(ui);
@@ -528,6 +552,7 @@ fn run_menu(app: &mut App, id: u32, a: &str) {
         "add_to_album" => app.ask = Some(Ask::AddTo(ids)),
         "remove_from_album" => app.remove_from_album(&ids),
         "edit" => app.edit(&ids),
+        "develop" => app.develop(&ids),
         "show_in_folder" => app.show_in_folder(&[id]),
         "copy" => app.copy(&ids),
         "share" => app.share(&ids),
@@ -567,6 +592,7 @@ fn action_bar(ui: &mut Ui, app: &mut App, area: Rect) {
                         let p: Vec<u32> = ids.iter().copied().filter(|i| app.items[*i as usize].e.kind != Kind::Video).collect();
                         app.edit(&p);
                     }
+                    if app.sib.develop && !app.raws(&ids).is_empty() && bar_pill(ui, &format!("{}  Develop", ic::CAMERA), TEXT).on_hover_text("Develop the RAW photos with a look (D)").clicked() { app.develop(&ids); }
                     if any_video && app.sib.video && bar_pill(ui, "Edit in Cosmos Studio", TEXT).clicked() {
                         let v: Vec<u32> = ids.iter().copied().filter(|i| app.items[*i as usize].e.kind == Kind::Video).collect();
                         app.edit(&v);

@@ -10,6 +10,7 @@
 mod app;
 mod cache;
 mod collections;
+mod copies;
 mod exif;
 #[cfg(test)]
 mod formats;
@@ -17,6 +18,7 @@ mod index_client;
 mod junk;
 mod keymap;
 mod log;
+mod develop;
 mod media;
 mod nowbar;
 mod perf;
@@ -52,12 +54,15 @@ const TEX_IMG: u64 = 2 << 40;
 const TEX_FULL: u64 = 3 << 40;
 const TEX_VIDEO: u64 = 4 << 40;
 const TEX_HOVER: u64 = 5 << 40;
+const TEX_DEVELOP: u64 = 6 << 40;
 
 struct Runtime {
     /// Saved size/position/maximized (shared helper, apps/common/window_state).
     ws: galaxy_window_state::WindowState,
     window: Arc<Window>,
     hwnd: HWND,
+    /// When the cards were last looked at because the window came to the front.
+    cards_at: Instant,
     gfx: Gfx,
     painter: Painter,
     egui: egui::Context,
@@ -116,6 +121,7 @@ impl Runtime {
             _ => return Err("not a Win32 window".into()),
         };
         if ws.place(hwnd, true) { window.set_maximized(true); }
+        galaxy_signout::watch(hwnd);
         window.set_visible(true);
         let size = window.inner_size();
         galaxy_gfx::shader_cache::init(galaxy_picker::index::app_dir().join("shaders"));
@@ -131,6 +137,8 @@ impl Runtime {
         let scanner = { let w = wake.clone(); scan::Scanner::start(app::App::rules_from(&settings), move || w()) };
         let nowbar = nowbar::NowBar::new(hwnd, wake.clone());
         let mut app = App::new(hwnd, scanner, settings, wake.clone());
+        // a card or stick was put in or taken out
+        sys::on_cards(hwnd, { let tx = app.scanner.tx.clone(); move || { let _ = tx.send(scan::Cmd::Cards); } });
         app.translucent_ok = gfx.translucent_ok;
         ui::apply_theme(&egui);
         if let Some(m) = window.current_monitor() { let s = m.size(); app.screen_px = (s.width, s.height); }
@@ -154,7 +162,7 @@ impl Runtime {
             window, hwnd, gfx, painter, egui, state, app, nowbar, proxy, applied_backdrop: None, applied_fullscreen: false,
             sent_want: Vec::new(), sent_img: Vec::new(), sent_hover: None, manager: None,
             next_repaint: None, last_frame: Instant::now(), fps: 0.0, tex_serial: 0, video_serial: 0,
-            video_poll_until: Instant::now(), perf, hidden: false, dropped: Vec::new(),
+            video_poll_until: Instant::now(), perf, hidden: false, dropped: Vec::new(), cards_at: Instant::now(),
         };
         Ok(rt)
     }
@@ -267,6 +275,31 @@ impl Runtime {
             match app.viewer.as_mut() {
                 Some(v) if same => { if let Some(old) = v.hover.insert(d.bucket, ImgTex { tex, w: b.w, h: b.h }) { app.to_free.extend(app::user_tex(old.tex)); } }
                 _ => self.painter.free_user_texture(tid),
+            }
+        }
+    }
+
+    /// Previews and results from the raw developer.
+    fn poll_develop(&mut self) {
+        let events = self.app.develop.poll();
+        if self.app.develop.saving.is_none() { galaxy_signout::done(); }
+        for e in events {
+            match e {
+                develop::Event::Preview(w, h, px) => {
+                    let tid = self.next_tex(TEX_DEVELOP);
+                    let Some(tex) = self.painter.upload_bgra(tid, w, h, &px) else { continue };
+                    let app = &mut self.app;
+                    match &mut app.develop.dialog {
+                        Some(d) => if let Some(old) = d.tex.replace(ImgTex { tex, w, h }) { app.to_free.extend(app::user_tex(old.tex)); },
+                        None => self.painter.free_user_texture(tid),
+                    }
+                }
+                develop::Event::Finished(f) => self.app.on_developed(f),
+                develop::Event::Problem(e) => self.app.toast(e),
+                develop::Event::Failed(e) => {
+                    self.app.close_develop();
+                    self.app.ask = Some(app::Ask::Note { title: "Developing didn't work".into(), text: e });
+                }
             }
         }
     }
@@ -399,6 +432,7 @@ impl Runtime {
         if self.hidden {
             // keep collecting results (scanner, finished decodes) without drawing; no timer
             self.poll_workers();
+            self.poll_develop();
             // a video or slideshow goes on, and the Now Bar controls it
             for c in self.nowbar.commands() { self.app.now_command(c); }
             self.next_repaint = self.app.slide_tick().map(|left| Instant::now() + left);
@@ -416,6 +450,7 @@ impl Runtime {
         }
         self.app.frame += 1;
         self.poll_workers();
+        self.poll_develop();
         for c in self.nowbar.commands() { self.app.now_command(c); }
         self.video();
 
@@ -491,12 +526,19 @@ impl ApplicationHandler for Handler {
         rt.state.set_clipboard_shortcuts(rt.egui.egui_wants_keyboard_input() || ui::text_selected(&rt.egui));
         let resp = rt.state.on_window_event(&rt.window, &event);
         match event {
+            WindowEvent::CloseRequested if galaxy_signout::asked().is_some() => {
+                rt.save_placement();
+                rt.app.save_view();
+                if rt.app.develop.saving.is_some() { galaxy_signout::hold("RAW photos are still being saved as JPEGs."); }
+            }
             WindowEvent::CloseRequested => { rt.save_placement(); rt.app.save_view(); rt.app.close_viewer(); el.exit(); }
             WindowEvent::Moved(_) => rt.note_placement(),
             WindowEvent::Resized(s) => { rt.note_placement(); rt.set_hidden(s.width == 0 || s.height == 0); rt.gfx.resize(s.width, s.height); rt.window.request_redraw(); }
             WindowEvent::Occluded(o) => rt.set_hidden(o),
             WindowEvent::DroppedFile(p) => { rt.dropped.push(p); }
             WindowEvent::Focused(true) => {
+                // cards aren't watched (Windows couldn't eject them), so look for new photos on them now and then
+                if rt.cards_at.elapsed() > Duration::from_secs(30) { rt.cards_at = Instant::now(); let _ = rt.app.scanner.tx.send(scan::Cmd::Cards); }
                 // favourites or albums changed in a second Gallery window
                 if rt.app.marks.refresh() { rt.app.view_dirty = true; }
                 // another Cosmos Suite app may have changed the shared theme or been installed

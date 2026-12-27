@@ -838,7 +838,7 @@ dependencies = [
 
 [[package]]
 name = "galaxy-motion"
-version = "0.3.1"
+version = "0.5.0"
 dependencies = [
  "egui",
  "egui-winit",
@@ -846,9 +846,11 @@ dependencies = [
  "galaxy-gfx",
  "galaxy-picker",
  "galaxy-power",
+ "galaxy-signout",
  "galaxy-transitions",
  "galaxy-window-state",
  "galaxy_update",
+ "memmap2",
  "serde",
  "serde_json",
  "windows",
@@ -868,6 +870,13 @@ dependencies = [
 
 [[package]]
 name = "galaxy-power"
+version = "1.0.0"
+dependencies = [
+ "windows",
+]
+
+[[package]]
+name = "galaxy-signout"
 version = "1.0.0"
 dependencies = [
  "windows",
@@ -894,7 +903,7 @@ dependencies = [
 
 [[package]]
 name = "galaxy_update"
-version = "1.4.2"
+version = "1.4.3"
 dependencies = [
  "ed25519-dalek",
  "egui",

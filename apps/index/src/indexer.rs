@@ -32,6 +32,7 @@ const QUIT: u8 = 4;
 const PAUSED: u8 = 5;
 /// A note from `--index-all` is waiting.
 const COMMAND: u8 = 6;
+const FULL_SCREEN: u8 = 7;
 
 impl Default for Stop {
     fn default() -> Self {
@@ -43,7 +44,7 @@ impl Stop {
     pub fn new() -> Stop { Stop(Arc::new(AtomicU8::new(0))) }
     pub fn stopped(&self) -> bool { self.0.load(Ordering::Relaxed) != 0 }
     pub fn reason(&self) -> &'static str {
-        match self.0.load(Ordering::Relaxed) { USER => "user active", UNPLUGGED => "unplugged", BATTERY => "battery low", QUIT => "quit", PAUSED => "paused", COMMAND => "command", _ => "" }
+        match self.0.load(Ordering::Relaxed) { USER => "user active", UNPLUGGED => "unplugged", BATTERY => "battery low", QUIT => "quit", PAUSED => "paused", COMMAND => "command", FULL_SCREEN => "full screen", _ => "" }
     }
     fn set(&self, r: u8) { let _ = self.0.compare_exchange(0, r, Ordering::Relaxed, Ordering::Relaxed); }
     /// Sleep up to `d`, returning early when stopped.
@@ -63,6 +64,7 @@ fn watchdog(stop: Stop, forced: bool, min_battery: u8, pause: Option<Arc<sys::Ev
         while !d2.load(Ordering::Relaxed) && !stop.stopped() {
             let p = sys::power();
             if !forced && sys::idle_time() < Duration::from_millis(2500) { stop.set(USER); }
+            if !forced && sys::full_screen() { stop.set(FULL_SCREEN); }
             if !forced && !p.ac { stop.set(UNPLUGGED); }
             if !p.ac && p.percent.is_some_and(|b| b < min_battery) { stop.set(BATTERY); }
             if crate::alldrives::peek().is_some_and(|c| !all || c != crate::alldrives::Cmd::Start) { stop.set(COMMAND); }
@@ -597,7 +599,9 @@ pub fn worker_main(now: bool) {
         let idle = sys::idle_time() >= Duration::from_secs_f32(s.idle_minutes.clamp(0.0, 1440.0) * 60.0);
         let power_ok = p.ac && p.percent.is_none_or(|b| b >= s.min_battery);
         let paused = paused_until.is_some_and(|t| Instant::now() < t);
-        if forced || (power_ok && idle && !paused) {
+        // a game with a controller or a film counts as using the PC, although nobody types
+        let full = !forced && idle && sys::full_screen();
+        if forced || (power_ok && idle && !full && !paused) {
             set_state("indexing", "");
             let r = if !forced && s.all_drives && crate::alldrives::due() { PassStats { images: 0, docs: 0, stopped: run_all(false, pause.clone()) } } else { run_pass(forced, pause.clone()) };
             if r.stopped == "paused" { paused_until = Some(Instant::now() + Duration::from_secs(3600)); }
@@ -607,7 +611,7 @@ pub fn worker_main(now: bool) {
             forced = sys::wait_any(&[ev.as_ref(), command.as_ref()], wait) == Some(0);
             continue;
         }
-        set_state("waiting", if !p.ac { "unplugged" } else if !power_ok { "battery low" } else { "user active" });
+        set_state("waiting", if !p.ac { "unplugged" } else if !power_ok { "battery low" } else if full { "full screen" } else { "user active" });
         forced = sys::wait_any(&[ev.as_ref(), command.as_ref()], Duration::from_secs(30)) == Some(0);
     }
 }

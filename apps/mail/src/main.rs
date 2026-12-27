@@ -134,6 +134,7 @@ impl Runtime {
         let w3 = wake.clone();
         *notify::WAKE.lock().unwrap() = Some(Box::new(move || w3()));
         notify::install(hwnd);
+        galaxy_signout::watch(hwnd);
         sys::register_runtime();
         unsafe { let _ = windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(&windows::core::HSTRING::from(sys::AUMID)); }
         sys::clear_temp();
@@ -332,6 +333,11 @@ impl ApplicationHandler for Handler {
         rt.state.set_clipboard_shortcuts(rt.egui.egui_wants_keyboard_input());
         let resp = rt.state.on_window_event(&rt.window, &event);
         match event {
+            // Windows signs out or shuts down: what was typed in the last seconds isn't saved yet
+            WindowEvent::CloseRequested if galaxy_signout::asked().is_some() => {
+                rt.save_placement();
+                if let Some(c) = &mut rt.app.compose { c.save_local(&rt.app.db); }
+            }
             WindowEvent::CloseRequested => { rt.save_placement();
                 if rt.app.s.tray && !rt.app.s.accounts.is_empty() { rt.hide(); } else { rt.quit(el); }
             }

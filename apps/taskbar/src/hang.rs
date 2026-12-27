@@ -61,6 +61,7 @@ pub fn start(bar: HWND) {
     let _ = std::thread::Builder::new().name("hang-watchdog".into()).spawn(|| {
         crate::power::eco_thread();
         let mut misses = 0u32;
+        let mut keys = crate::keywatch::Watch::default();
         loop {
             std::thread::sleep(std::time::Duration::from_secs(2));
             let h = HWND(BAR.load(Ordering::Relaxed) as _);
@@ -70,7 +71,7 @@ pub fn start(bar: HWND) {
             // call without even delivering it (that caused the false alarms).
             let mut res = 0usize;
             let ok = unsafe { SendMessageTimeoutW(h, WM_NULL, WPARAM(0), LPARAM(0), SMTO_NORMAL, 2000, Some(&mut res)) };
-            if ok.0 != 0 { misses = 0; continue; }
+            if ok.0 != 0 { misses = 0; keys.look(); continue; }
             misses += 1;
             // 3 misses in a row (≥ 6 s without an answer) = really stuck
             if misses >= 3 { recover(); }

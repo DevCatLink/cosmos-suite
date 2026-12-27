@@ -433,6 +433,9 @@ A round of bug fixes, mostly for Undo. Nothing looks or works differently otherw
 * **Keep changes?** (screen resolution) also goes back by itself while the window is minimized.
 * The exe shows its version in Windows' Properties, and the app list shows versions as 0.4.4.
 
+## What's new in 0.4.19
+- **Cosmos Music**, **Cosmos Lounge**, **Cosmos Camera** and **Cosmos Trade** are in the app list, with their version. Lounge can be set to start with Windows there.
+
 ## What's new in 0.4.3
 - **Cosmos Suite › Cosmos Index**: **Index all drives now**, with progress, pause and resume, and the
   download of the AI models when they are missing. Needs Cosmos Index 0.5.0 or newer.

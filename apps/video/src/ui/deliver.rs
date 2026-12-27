@@ -93,7 +93,18 @@ pub fn ui(ui: &mut Ui, app: &mut App) {
             ui.label(RichText::new(format!("{eta} · {speed:.1}× real time")).color(MUTED).size(12.0));
             if ui.add_sized(vec2(ui.available_width(), CTRL_H), egui::Button::new("Cancel")).clicked() { app.cancel_export = true; }
         } else {
-            if accent_button(ui, "Render", vec2(ui.available_width(), 46.0)).clicked() { app.request_export(); }
+            if accent_button(ui, "Render", vec2(ui.available_width(), 46.0)).clicked() { app.request_export(false); }
+            if !app.deliver.missing.is_empty() {
+                let m = &app.deliver.missing;
+                let names = m.iter().take(3).map(|n| format!("\u{201C}{n}\u{201D}")).collect::<Vec<_>>().join(", ") + if m.len() > 3 { "\u{2026}" } else { "" };
+                let text = if m.len() == 1 { format!("{names} can't be opened. Its clips would be black or silent. Click the file in the Library to say where it is now.") }
+                    else { format!("{} files can't be opened: {names}. Their clips would be black or silent. Click a file in the Library to say where it is now.", m.len()) };
+                ui.label(RichText::new(text).color(WARNING).size(12.0));
+                ui.horizontal(|ui| {
+                    if ui.button("Show the Library").clicked() { app.lib_tab = crate::app::LibTab::Media; app.focus_tab(Tab::Library); }
+                    if ui.button("Render anyway").clicked() { app.request_export(true); }
+                });
+            }
             if let Some(out) = app.deliver.last_output.clone().filter(|p| p.exists()) {
                 // after an export: show / share / email it with the sibling apps (hidden when not installed)
                 let share = sibling("GalaxyShare");
@@ -116,5 +127,6 @@ pub fn ui(ui: &mut Ui, app: &mut App) {
         if !app.deliver.message.is_empty() {
             ui.label(RichText::new(&app.deliver.message).color(MUTED).size(12.0));
         }
+        if std::mem::take(&mut app.deliver.reveal) { ui.scroll_to_cursor(Some(egui::Align::BOTTOM)); }
     });
 }

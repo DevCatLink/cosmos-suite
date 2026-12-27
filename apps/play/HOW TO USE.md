@@ -1,6 +1,6 @@
 # Cosmos Play — how to use
 
-Version 0.2.7 (laptop and desktop PC): One UI 9 look in the Game Launcher purple, a calmer start screen (cards centred,
+Version 0.3.0 (laptop and desktop PC): One UI 9 look in the Game Launcher purple, a calmer start screen (cards centred,
 one hint line), One UI menus, and built-in updates.
 
 Cosmos Play streams games (or the whole desktop) from your gaming PC to your Galaxy Book
@@ -71,8 +71,8 @@ On a PC's games screen tap ⋯ → Stream settings (or ⋯ on the PC card). The 
 
 | Setting | What it does |
 |---|---|
-| Preset | **Battery** 720p/60/10 Mbit/s · **Balanced** 1080p/60/20 Mbit/s (default) · **Best** 1080p/60/40 Mbit/s |
-| Resolution / frame rate / bitrate | your own mix ("Custom"). **This screen** is your screen's own resolution, offered when it isn't one of the usual ones: the sharpest picture, without black bars if the gaming PC can show that size. More pixels and more frames need a higher bitrate. |
+| Preset | **Battery** 720p/60/10 Mbit/s · **Balanced** 1080p/60/20 Mbit/s (default) · **Best** 1080p/60/40 Mbit/s · **Sharp** 1440p/60/60 Mbit/s |
+| Resolution / frame rate / bitrate | your own mix ("Custom"), up to 150 Mbit/s and your screen's own rate. **This screen** is your screen's own resolution, offered when it isn't one of the usual ones: the sharpest picture, without black bars if the gaming PC can show that size. More pixels and more frames need a higher bitrate. |
 | Codec | **HEVC** (default, best quality per Mbit/s) or **H.264**. Without a hardware HEVC decoder (Microsoft Store: "HEVC Video Extensions") Cosmos Play uses H.264 automatically. **AV1** is offered only on a device that decodes it in hardware (with "AV1 Video Extension" from the Microsoft Store); a line under Codec suggests it when the gaming PC can send it too. |
 | HDR | off by default (HDR games are shown in SDR colours) |
 | V-Sync | **off** = lowest latency (may tear), **on** = smooth |
@@ -109,6 +109,7 @@ PC shows for this laptop.
 | Ctrl+Alt+Shift+**X** | full screen ↔ window |
 | Ctrl+Alt+Shift+**M** | mouse: games ↔ desktop |
 | Ctrl+Alt+Shift+**D** | minimise |
+| Ctrl+Alt+Shift+**V** | type the text you copied on this device into the PC (also a button in the overlay) |
 | Three-finger tap | stats overlay |
 
 When system keys go to the PC (the default), Win, Alt+Tab and Alt+F4 act on the PC while
@@ -153,6 +154,13 @@ Cosmos Play is free software under the **GNU GPL version 3** (because it is buil
 moonlight-common-c). See `LICENSE.txt`, `THIRD-PARTY.txt` and `SOURCE.txt` in this folder;
 the complete source code is in `GalaxyPlay-source.tar.gz` (Cosmos Play's own code, the
 `galaxy-update`, `window_state` and `device_info` libraries it links, moonlight-common-c and libopus).
+
+## What's new in 0.3.0
+- **Type copied text**: Ctrl+Alt+Shift+V, or the button in the overlay, types what you copied here into the gaming PC,
+  for example a long address or a chat message. Up to 10,000 characters. The PC needs Sunshine.
+- New quality **Sharp**: 1440p, for a fast network. The frame rates offered fit your screen, and the bitrate goes up to 150 Mbit/s.
+- The sound follows when you plug in headphones or choose another output during a stream. Before, it stayed on the old one,
+  or went silent when that one was unplugged.
 
 ## What's new in 0.2.7
 - Ready for the Galaxy Book4 Edge: the gaming PC sees this device's real name. A name that an older version

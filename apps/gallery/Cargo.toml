@@ -1,6 +1,6 @@
 [package]
 name = "galaxy-gallery"
-version = "0.3.2"
+version = "0.5.0"
 edition = "2024"
 license = "GPL-3.0-only"
 build = "build.rs"
@@ -17,6 +17,7 @@ hidden-test = ["windows/Win32_System_StationsAndDesktops"]
 [dependencies]
 galaxy-window-state = { path = "../common/window_state" }
 galaxy-gfx = { path = "../common/gfx" }
+galaxy-signout = { path = "../common/signout" }
 galaxy-power = { path = "../common/power" }
 galaxy-picker = { path = "../common/picker" }
 # auto-updates from the update server (chip, Updates settings page, install on exit)

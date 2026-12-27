@@ -55,7 +55,7 @@ The other Cosmos Suite apps (Gallery, Photo, Studio, Motion, Share, Mail, Index)
   - After a move or copy, a bar at the bottom says, for example, *Moved 'GalaxyDesktop' to GalaxyShare*. Press **Undo** there, or **Ctrl+Z**, to put it back.
 - The **F2** box only selects the name part, not the extension. Enter saves and Esc cancels. **Tab** saves and goes on to the next file, Shift+Tab to the one before.
 - Files you **cut** look faded until they are pasted.
-- **More** in the right-click menu also has Create shortcut, Run as administrator (programs) and Set as desktop background (pictures). On empty space it has Paste shortcut and Invert selection.
+- **More** in the right-click menu also has Create shortcut, Run as administrator (programs) and Set as desktop background (pictures). On empty space it has Paste shortcut, Invert selection, Find copies and Biggest files.
 - **Ctrl and the mouse wheel** change the size of the icons, and **F11** fills the whole screen.
 - **Delete** sends to the Recycle Bin, and **Ctrl+Z** brings it back. **Shift+Delete** deletes permanently, and asks first.
 - **F3** turns dual pane on or off, and **F6** switches between the panes.
@@ -118,6 +118,13 @@ Select a folder with the preview pane open (Alt+P). Its size and the number of f
 - **Stop counting** stops it. Selecting something else does too.
 - Folders on the network are only counted when you press **Count the size**.
 - Files that are only in OneDrive count with their full size, and the pane says how much of it is only online. Nothing is downloaded. Links to other folders are not followed.
+
+## Find copies and big files
+Right-click a folder, or the empty space in one → **More**:
+- **Find copies in here** lists files that exist more than once, also under another name, with the biggest first. They are compared byte for byte. The oldest of each group comes first, with the same date the one with the shorter name; **Select the extra copies** selects all the others. Look them over, then press Delete: they go to the Recycle Bin.
+- **Biggest files in here** lists the biggest files in the folder and everything below it.
+
+Find copies leaves out files that are only in OneDrive, so nothing is downloaded, and on a whole drive the folders of Windows and of installed programs.
 
 ## Archives: ZIP, RAR, 7z and TAR
 
@@ -258,6 +265,18 @@ A clean-up version: many bug fixes, nothing looks or works differently.
 ## What's new in 0.5.1
 - **Cosmos Files can be the default app for ZIP and RAR files** (Settings → General).
 - Takes in the newest shared updater, and no longer names one laptop model.
+
+## What's new in 0.8.0
+
+- **Find copies** and **Biggest files**, in the right-click menu under More.
+- **Checksum (SHA-256)**, in the right-click menu of a file under More: copies the number. If you copied the one from a
+  download page before, it says whether the file is the right one.
+- The cross on a tab in the background closes it with one click. Before, it could disappear under the pointer.
+- **Extract all** for .zip files keeps the files' own dates, and the mark that they came from the internet.
+
+## What's new in 0.7.2
+
+- Signing out or shutting down while files are being copied, moved or deleted: Windows now shows that Cosmos Files is still busy and waits for you, instead of cutting the copy off.
 
 ## What's new in 0.7.1
 - Searching a folder and its subfolders is instant when Cosmos Suite's instant file search is on.

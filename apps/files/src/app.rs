@@ -12,6 +12,7 @@ use windows::Win32::Foundation::HWND;
 
 use crate::fs::{archive, batch};
 use crate::fs::rar::Fail;
+use crate::fs::scan::Kind as Scan;
 use crate::fs::search::{Matcher, Search};
 use crate::fs::size::Sizer;
 use crate::fs::{self, Entry, Kind, Lister};
@@ -92,6 +93,10 @@ pub struct SearchView {
     pub job: Search,
     pub dirs: Vec<PathBuf>,
     pub entries: Vec<Entry>,
+    /// Which copies belong together, for each entry (0: none).
+    pub groups: Vec<u32>,
+    /// Shown in the order they were found: copies side by side, the biggest first. Until a column is clicked.
+    pub as_found: bool,
     /// Searched hidden files too (a refresh runs the same search again).
     hidden: bool,
     /// Cosmos Index content matches still on their way (photos by content, PDF text…).
@@ -265,7 +270,10 @@ impl Pane {
     /// Re-list the current folder, keeping what's on screen until the new listing is complete.
     /// While a search is on screen, the search runs again instead.
     pub fn refresh(&mut self) {
-        if let Some((q, hidden)) = self.search.as_ref().map(|s| (s.job.query.clone(), s.hidden)) { self.start_search(&q, hidden); return; }
+        if let Some((q, kind, hidden)) = self.search.as_ref().map(|s| (s.job.query.clone(), s.job.kind, s.hidden)) {
+            if kind == Scan::Name { self.start_search(&q, hidden); } else { self.start_scan(kind, hidden); }
+            return;
+        }
         self.relist();
     }
 
@@ -377,6 +385,7 @@ impl Pane {
         if let Some(s) = &mut self.search {
             for b in s.job.poll() {
                 s.dirs.extend(b.dirs);
+                s.groups.extend(std::iter::repeat_n(b.group, b.entries.len()));
                 s.entries.extend(b.entries);
                 self.view_dirty = true;
                 changed = true;
@@ -389,6 +398,7 @@ impl Pane {
                 hits.retain(|e| !have.contains(&dirs[e.dir as usize].join(&*e.name).to_string_lossy().to_lowercase()));
                 for e in &mut hits { e.dir += base; }
                 s.dirs.extend(dirs);
+                s.groups.extend(std::iter::repeat_n(0, hits.len()));
                 s.entries.extend(hits);
                 self.view_dirty = true;
                 changed = true;
@@ -453,6 +463,7 @@ impl Pane {
         let Some(s) = &mut self.search else { return };
         let (mut entries, mut sel, mut cursor_key) = (Vec::with_capacity(s.entries.len()), Vec::with_capacity(s.entries.len()), None);
         let mut new_idx: Vec<Option<u32>> = Vec::with_capacity(s.entries.len());
+        let mut groups = Vec::with_capacity(s.groups.len());
         for (i, mut e) in std::mem::take(&mut s.entries).into_iter().enumerate() {
             let path = s.dirs[e.dir as usize].join(e.real_name());
             if let Some(n) = renamed.get(&lower(&path)).and_then(|p| p.file_name()) {
@@ -467,9 +478,11 @@ impl Pane {
             new_idx.push(Some(entries.len() as u32));
             if cursor == Some(i as u32) { cursor_key = Some(e.id().to_string()); }
             sel.push(self.sel.get(i).copied().unwrap_or(false));
+            groups.push(s.groups.get(i).copied().unwrap_or(0));
             entries.push(e);
         }
         s.entries = entries;
+        s.groups = groups;
         self.sel = sel;
         self.cursor = None;
         self.anchor = None;
@@ -533,14 +546,15 @@ impl Pane {
                 GroupBy::Type => if e.is_dir() { 0 } else { 1 },
             }
         };
-        v.sort_unstable_by(|&a, &b| {
+        let as_found = self.search.as_ref().is_some_and(|s| s.as_found);
+        if !as_found { v.sort_unstable_by(|&a, &b| {
             let (a, b) = (&entries[a as usize], &entries[b as usize]);
             group_key(a).cmp(&group_key(b))
                 .then_with(|| if group == GroupBy::Type { a.ext().cmp(b.ext()) } else { std::cmp::Ordering::Equal })
                 // folders first, like Explorer
                 .then_with(|| b.is_dir().cmp(&a.is_dir()))
                 .then_with(|| ord(a, b))
-        });
+        }); }
         let find = |k: Option<String>| k.and_then(|k| v.iter().position(|&i| entries[i as usize].id() == k));
         (self.cursor, self.anchor) = (find(keep_cursor), find(keep_anchor));
         // what isn't on screen isn't selected: Delete must never reach a file nobody sees
@@ -582,8 +596,39 @@ impl Pane {
     pub fn start_search(&mut self, query: &str, hidden: bool) {
         let Loc::Folder(root) = &self.loc else { return };
         let index = (self.archive.is_none() && crate::index::installed()).then(|| crate::index::search(query.to_string(), root.clone()));
-        self.search = Some(SearchView { job: Search::start(root.clone(), query, hidden), dirs: Vec::new(), entries: Vec::new(), hidden, index });
+        self.search = Some(SearchView { job: Search::start(root.clone(), query, hidden), dirs: Vec::new(), entries: Vec::new(), groups: Vec::new(), as_found: false, hidden, index });
         self.reset_view();
+    }
+
+    /// Look for copies or for the biggest files in this folder and below.
+    pub fn start_scan(&mut self, kind: Scan, hidden: bool) {
+        let Loc::Folder(root) = &self.loc else { return };
+        self.search = Some(SearchView { job: Search::scan(root.clone(), kind, hidden), dirs: Vec::new(), entries: Vec::new(), groups: Vec::new(), as_found: true, hidden, index: None });
+        self.mode = ViewMode::Details; // folder and size matter here
+        self.mode_for = None;
+        self.reset_view();
+    }
+
+    /// The copies that could go: all but the first of each group, as far as they are on screen.
+    fn extra_copies(&self) -> Vec<u32> {
+        let Some(s) = &self.search else { return Vec::new() };
+        let mut order: Vec<u32> = self.view.clone();
+        order.sort_unstable(); // the one to keep was found first, whatever the list is sorted by
+        let mut kept = HashSet::new();
+        order.retain(|&i| { let g = s.groups.get(i as usize).copied().unwrap_or(0); g != 0 && !kept.insert(g) });
+        order
+    }
+
+    /// (number, bytes) of the copies that could go.
+    pub fn extra_size(&self) -> (usize, u64) {
+        let v = self.extra_copies();
+        (v.len(), v.iter().map(|&i| self.shown()[i as usize].size).sum())
+    }
+
+    pub fn select_extra(&mut self) {
+        let v = self.extra_copies();
+        self.clear_sel();
+        for i in v { self.sel[i as usize] = true; }
     }
 
     pub fn stop_search(&mut self) {
@@ -784,6 +829,10 @@ pub struct App {
     pub known: Vec<(&'static str, &'static str, PathBuf)>,
     pub recent: Arc<Mutex<Vec<(String, PathBuf, u64)>>>,
     pub toast: Option<(String, Instant)>,
+    /// The file whose checksum is being worked out, and where it arrives. Gone: it isn't wanted any more.
+    checksum: Option<(String, std::sync::mpsc::Receiver<Result<Option<String>, String>>, Arc<std::sync::atomic::AtomicBool>)>,
+    /// The checksum copied last: a number of our own says nothing about the next file.
+    own_sum: String,
     pub undo_toast: Option<UndoToast>,
     pub confirm: Option<Confirm>,
     pub batch: Option<BatchBox>,
@@ -844,7 +893,7 @@ impl App {
             keymap, tabs: vec![Tab { panes: vec![pane], active: 0 }], tab: 0, hwnd: HWND::default(),
             icons: Icons::new(), thumbs: Thumbs::new(), previewer: Previewer::new(), preview: None, ops: ops::Ops::new(),
             undo: Vec::new(), redo: Vec::new(), watcher: fs::watch::Watcher::new(), drives, drive_done, drives_asked: Instant::now(),
-            known: fs::drives::known_folders(), recent: Arc::new(Mutex::new(Vec::new())), toast: None, undo_toast: None, confirm: None, batch: None, sizer: None, menu: None, flyout: None, closed: Vec::new(), cut: Default::default(), fullscreen: false, suggest: None,
+            known: fs::drives::known_folders(), recent: Arc::new(Mutex::new(Vec::new())), toast: None, checksum: None, own_sum: String::new(), undo_toast: None, confirm: None, batch: None, sizer: None, menu: None, flyout: None, closed: Vec::new(), cut: Default::default(), fullscreen: false, suggest: None,
             upd: galaxy_update::ui::Updater::new("Files", env!("CARGO_PKG_VERSION")), quit: false,
             settings_open: false, settings_page: 0, address: None, focus_address: false, focus_search: false, drag: None, password: None, zip: None, drag_ready: None,
             perf: Perf::default(), perf_hud: false, translucent_ok: false, binding: None, tab_drag: None, ppp: 1.0,
@@ -973,6 +1022,23 @@ impl App {
                 (Err(Fail::Password { .. }), None) => {}
             }
         }
+        if let Some(r) = self.checksum.as_ref().and_then(|c| c.1.try_recv().ok()) {
+            let name = self.checksum.take().map(|c| c.0).unwrap_or_default();
+            match r {
+                Ok(Some(sum)) => {
+                    // the number from the website is usually on the clipboard already
+                    let m = match shell::clip::get_text(self.hwnd).and_then(|t| fs::checksum::in_text(&t)).filter(|t| *t != self.own_sum) {
+                        Some(want) if want == sum => format!("{name} is the right file: its checksum is the one you copied."),
+                        Some(_) => format!("{name} is NOT the file the copied checksum is for: it has {}…", &sum[..16]),
+                        None if shell::clip::set_text(self.hwnd, &sum) => { let m = format!("SHA-256 of {name} copied: {}…", &sum[..16]); self.own_sum = sum; m }
+                        None => "The clipboard is in use by another app. Try again.".into(),
+                    };
+                    self.toast(m);
+                }
+                Ok(None) => {}
+                Err(e) => self.toast(format!("Couldn't read {name}: {e}")),
+            }
+        }
         // preview pane
         if let Some(r) = self.previewer.take() {
             if let Some(p) = &mut self.preview {
@@ -1030,6 +1096,11 @@ impl App {
             if z.done.lock().unwrap().is_some() { self.zip = None; }
         }
         self.ops.running > 0 || self.zip.is_some()
+    }
+
+    /// Files are being copied, moved or packed: ending now would cut that off.
+    pub fn working(&self) -> bool {
+        self.ops.running > 0 || self.zip.as_ref().is_some_and(|z| !matches!(&z.job, Some(Job::Browse(_)) | Some(Job::Take { to: To::Open | To::OpenWith | To::Run(_) | To::Clipboard | To::Drag | To::Enter, .. })))
     }
 
     /// Anything running that needs regular frames (spinners, progress)?
@@ -1243,6 +1314,17 @@ impl App {
             }
             "invert" => { let p = self.pane_mut(); for &i in &p.view.clone() { p.sel[i as usize] = !p.sel[i as usize]; } }
             "paste_link" => self.paste_link(),
+            "checksum" => {
+                let Some(p) = self.pane().selected_paths().into_iter().next() else { return };
+                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                if let Some(c) = &self.checksum { c.2.store(true, std::sync::atomic::Ordering::Relaxed); }
+                let (tx, rx) = std::sync::mpsc::channel();
+                let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let s = stop.clone();
+                let _ = std::thread::Builder::new().name("checksum".into()).spawn(move || { let _ = tx.send(fs::checksum::sha256(&p, || s.load(std::sync::atomic::Ordering::Relaxed))); crate::wake(); });
+                self.toast(format!("Working out the checksum of {name}…"));
+                self.checksum = Some((name, rx, stop));
+            }
             "reopen_tab" => match self.closed.pop() { Some(l) => { self.tab = self.tabs.len() - 1; self.new_tab(Some(l)); } None => self.toast("No closed tab to reopen.") },
             "fullscreen" => self.fullscreen = !self.fullscreen,
             "select_all" => { let p = self.pane_mut(); for &i in &p.view.clone() { p.sel[i as usize] = true; } }
@@ -1321,6 +1403,7 @@ impl App {
 
     pub fn set_sort(&mut self, s: SortBy) {
         let p = self.pane_mut();
+        if let Some(x) = &mut p.search { x.as_found = false; }
         if p.sort == s { p.desc = !p.desc; } else { p.sort = s; p.desc = matches!(s, SortBy::Date | SortBy::Size); }
         p.view_dirty = true;
         let (s, d) = (p.sort, p.desc);
@@ -1915,6 +1998,37 @@ mod tests {
         settle(&mut p, &s);
         draw(&p);
         assert_eq!(p.view.len(), 10);
+    }
+
+    #[test]
+    fn extra_copies_leave_one_of_each() {
+        let d = Dir::new("copies");
+        for (f, t) in [("a.bin", "same"), ("b.bin", "same"), ("sub/c.bin", "same"), ("x.bin", "other"), ("y.bin", "other")] { std::fs::write(d.0.join(f), t.repeat(9)).unwrap(); }
+        let s = Settings::default();
+        let mut p = Pane::new(Loc::Folder(d.0.clone()), &s);
+        settle(&mut p, &s);
+        p.start_scan(Scan::Copies, false);
+        settle(&mut p, &s);
+        draw(&p);
+        p.select_extra();
+        let gone = p.selected_paths();
+        let all: Vec<PathBuf> = p.view.iter().map(|&i| p.path_of(i)).collect();
+        // one of each stays, also with another order on screen
+        let same: Vec<_> = all.iter().filter(|f| std::fs::read_to_string(f).unwrap().starts_with("same")).collect();
+        assert_eq!(same.len(), 3);
+        assert_eq!(same.iter().filter(|f| gone.contains(f)).count(), 2);
+        p.search.as_mut().unwrap().as_found = false;
+        p.view_dirty = true;
+        p.rebuild_view(&s);
+        p.select_extra();
+        assert_eq!(p.selected_paths().len(), gone.len());
+        // after deleting them, none of the rest is extra
+        p.update_search(&gone, &[]);
+        settle(&mut p, &s);
+        assert_eq!(p.extra_size().0, 0);
+        p.stop_search();
+        settle(&mut p, &s);
+        draw(&p);
     }
 
     #[test]

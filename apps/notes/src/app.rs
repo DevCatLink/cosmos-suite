@@ -10,7 +10,8 @@ use windows::Win32::Graphics::Direct3D11::ID3D11ShaderResourceView;
 use crate::draw::Draw;
 use crate::editor::{Editor, Format, Step};
 use crate::library::{Library, clean, free_name};
-use crate::saver::{Job, Saver};
+use crate::rescue::{self, About};
+use crate::saver::{Done, Job, Saver, Stamp};
 use crate::shaper::Shaper;
 use crate::system::{self, Pasted};
 
@@ -168,6 +169,13 @@ impl App {
         self.tool = if e.doc.pdf.is_some() || (e.doc.paras.iter().all(|p| p.text.is_empty()) && e.doc.page.template != Template::Blank) { Tool::Pen } else { Tool::Text };
         self.canvas = Default::default();
         self.find.open = false;
+        self.look();
+    }
+    /// Has another program or PC changed the file on screen?
+    pub fn look(&mut self) {
+        let Some(e) = self.tab.and_then(|i| self.tabs.get(i)) else { return };
+        // unsaved changes stay as they are; saving finds out by itself
+        if let (Some(p), Some(s), false) = (&e.path, e.stamp, e.unsaved()) { self.saver.look(e.key, e.rev, p.clone(), s); }
     }
     pub fn home(&mut self) { self.leave(); self.tab = None; self.lib.scan(); }
     /// The page is left: finish what is being drawn and save.
@@ -195,7 +203,12 @@ impl App {
     }
 
     fn load(&mut self, p: &Path) -> Result<Editor, String> {
-        let bytes = std::fs::read(p).map_err(|e| match e.kind() { std::io::ErrorKind::NotFound => "It isn't there any more.".to_string(), std::io::ErrorKind::PermissionDenied => "Windows doesn't allow reading it.".into(), _ => e.to_string() })?;
+        let (bytes, stamp) = Stamp::read(p).map_err(|e| match e.kind() { std::io::ErrorKind::NotFound => "It isn't there any more.".to_string(), std::io::ErrorKind::PermissionDenied => "Windows doesn't allow reading it.".into(), _ => e.to_string() })?;
+        let mut e = self.parse(p, bytes)?;
+        if e.path.is_some() { e.stamp = Some(stamp); }
+        Ok(e)
+    }
+    fn parse(&mut self, p: &Path, bytes: Vec<u8>) -> Result<Editor, String> {
         let stem = p.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let ext = p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         Ok(match Format::of(p) {
@@ -252,8 +265,8 @@ impl App {
         let mut doc = e.doc.clone();
         doc.media = doc.used_media();
         if key != 0 { e.sent = e.rev; }
-        let rev = e.rev;
-        self.saver.send(Job { key, rev, doc, format, path, preview, word });
+        let (rev, known) = (e.rev, if key != 0 { e.stamp } else { None });
+        self.saver.write(Job { key, rev, doc, format, path, preview, word, known });
     }
 
     /// Ctrl+S. False: a question has to be answered first, or the user didn't choose a file.
@@ -294,32 +307,97 @@ impl App {
         for d in self.saver.poll() { self.written(d); }
         for i in 0..self.tabs.len() {
             let e = &self.tabs[i];
-            if e.format == Format::Note && e.rev != e.sent && e.changed.elapsed() >= AUTOSAVE && !self.canvas.busy() { self.save_note(i); }
+            if self.canvas.busy() { continue; }
+            if e.format == Format::Note { if e.rev != e.sent && e.changed.elapsed() >= AUTOSAVE { self.save_note(i); } }
+            else if e.unsaved() && e.rev != e.kept && e.changed.elapsed() >= KEEP { self.keep(i); }
         }
         if self.toast.as_ref().is_some_and(|t| t.1.elapsed() > TOAST) { self.toast = None; }
     }
-    fn written(&mut self, d: crate::saver::Done) {
-        let name = d.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        match d.result {
-            Ok(()) => {
-                if d.key == 0 { self.say(format!("Saved {name}")); return; }
-                if let Some(i) = self.index(d.key) {
+    fn written(&mut self, d: Done) {
+        let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        match d {
+            Done::Nothing => {}
+            Done::Saved { key: 0, path, .. } => self.say(format!("Saved {}", name(&path))),
+            Done::Saved { key, rev, path, stamp, beside } => {
+                if let Some(i) = self.index(key) {
                     let e = &mut self.tabs[i];
                     // still the same file (it may have been saved under another name meanwhile)
-                    if e.path.as_deref() == Some(&*d.path) { e.saved = d.rev; }
-                    if e.format != Format::Note { self.say(format!("Saved {name}")); }
+                    if e.path.as_deref() == Some(beside.as_deref().unwrap_or(&path)) { (e.path, e.saved, e.stamp) = (Some(path.clone()), rev, Some(stamp)); }
+                    if e.format != Format::Note { self.say(format!("Saved {}", name(&path))); }
                 }
-                self.lib.opened(&d.path);
+                if let Some(old) = beside {
+                    let stem = |p: &Path| p.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                    self.say(format!("“{}” was changed by another program or PC. Your version is saved beside it as “{}”.", stem(&old), stem(&path)));
+                    if self.tab.is_none() { self.lib.scan(); }
+                }
+                self.lib.opened(&path);
             }
-            Err(x) => { if let Some(i) = self.index(d.key) { self.tabs[i].sent = d.rev; } self.say(format!("Couldn't save {name}: {x}")); }
+            Done::Failed { key, rev, path, why } => {
+                // a note isn't tried again until something changes; other files haven't been sent at all
+                if let Some(i) = self.index(key) { let e = &mut self.tabs[i]; e.sent = if e.format == Format::Note { rev } else { e.saved }; }
+                self.say(format!("Couldn't save {}: {why}", name(&path)));
+            }
+            Done::Changed { key, rev, path, bytes, stamp } => {
+                // typed into meanwhile: then saving puts our version beside it
+                let Some(i) = self.index(key).filter(|&i| self.tabs[i].rev == rev && !self.tabs[i].unsaved() && self.tabs[i].path.as_deref() == Some(&*path)) else { return };
+                if self.tab == Some(i) && self.canvas.busy() { return; }
+                // half written, or something else now: what is open stays, and is never written over it
+                let Ok(mut new) = self.parse(&path, bytes) else { return };
+                new.stamp = Some(stamp);
+                self.tabs[i].renew(new);
+                self.say(format!("“{}” was changed by another program or PC. This is the new version.", self.tabs[i].name()));
+            }
         }
+    }
+
+    /// A copy of unsaved changes, for a crash or the end of the session.
+    fn keep(&mut self, i: usize) {
+        let e = &mut self.tabs[i];
+        e.kept = e.rev;
+        let mut doc = e.doc.clone();
+        doc.media = doc.used_media();
+        let about = About { path: e.path.clone(), format: e.format, title: e.name(), lost: !e.lost.is_empty(), stamp: e.stamp };
+        self.saver.keep(e.key, e.rev, doc, about);
+    }
+
+    /// Open what an earlier run couldn't save any more. It counts as unsaved.
+    pub fn recover(&mut self) {
+        let left = rescue::left(&rescue::folder());
+        let mut n = 0;
+        for l in &left {
+            for (a, d) in &l.docs {
+                let mut e = Editor::new(d.clone(), a.format, a.path.clone(), a.title.clone());
+                e.stamp = a.stamp;
+                // which parts, only the file itself can say
+                if a.lost && let Some(Ok(old)) = a.path.as_ref().map(|p| self.load(p)) { e.lost = old.lost; }
+                e.touched();
+                self.tabs.push(e);
+                self.keep(self.tabs.len() - 1);
+                n += 1;
+            }
+        }
+        if n == 0 { return; }
+        self.show(self.tabs.len() - 1);
+        self.say("Your unsaved changes are back. Save to keep them.");
+        // the new copies are there before the old ones go
+        for d in self.saver.settle(Duration::from_secs(10)) { self.written(d); }
+        if self.saver.waiting == 0 { for l in left { let _ = std::fs::remove_dir_all(l.dir); } }
+    }
+
+    /// Windows is about to end the session. True: everything is on the disk, in its file or as a copy.
+    pub fn session_ends(&mut self) -> bool {
+        self.set.save();
+        for i in 0..self.tabs.len() { self.save_note(i); if self.tabs[i].format != Format::Note && self.tabs[i].unsaved() && self.tabs[i].rev != self.tabs[i].kept { self.keep(i); } }
+        for d in self.saver.settle(Duration::from_secs(4)) { self.written(d); }
+        self.saver.waiting == 0
     }
 
     /// When the next automatic save or message end is due.
     pub fn due(&self) -> Option<Duration> {
         let a = self.tabs.iter().filter(|e| e.format == Format::Note && e.rev != e.sent && !(e.path.is_none() && e.doc.is_empty())).map(|e| AUTOSAVE.saturating_sub(e.changed.elapsed())).min();
+        let c = self.tabs.iter().filter(|e| e.format != Format::Note && e.unsaved() && e.rev != e.kept).map(|e| KEEP.saturating_sub(e.changed.elapsed())).min();
         let b = self.toast.as_ref().map(|t| TOAST.saturating_sub(t.1.elapsed()));
-        [a, b].into_iter().flatten().min().map(|d| d + Duration::from_millis(10))
+        [a, b, c].into_iter().flatten().min().map(|d| d + Duration::from_millis(10))
     }
 
     // ------------------------------------------------------------------------------------------------ closing
@@ -329,6 +407,9 @@ impl App {
         if e.format == Format::Note { self.save_note(i); } else if e.unsaved() && !sure { self.ask = Some(Ask::Close(e.key)); return; }
         let gone = self.tabs.remove(i);
         self.spell.forget(gone.key);
+        // after a save that is still on its way, so that is done first
+        // (which removes the copy itself; if it fails, the copy is all there is)
+        if gone.format != Format::Note && gone.sent != gone.rev { self.saver.forget(gone.key); }
         match self.tab {
             Some(t) if t == i => if self.tabs.is_empty() { self.tab = None; } else { self.arrive(i.min(self.tabs.len() - 1)); },
             Some(t) if t > i => self.tab = Some(t - 1),
@@ -345,7 +426,7 @@ impl App {
         let Some(i) = self.index(key) else { return };
         let e = &mut self.tabs[i];
         e.title = e.name();
-        (e.format, e.path) = (Format::Note, None);
+        (e.format, e.path, e.stamp) = (Format::Note, None, None);
         e.touched();
         self.save_note(i);
         let n = self.tabs[i].name();
@@ -361,16 +442,33 @@ impl App {
     pub fn request_quit(&mut self) { if self.may_quit() { self.quit = true; } else { self.upd.cancel_exit(); } }
     pub fn shut(&mut self) -> Vec<String> {
         self.set.save();
-        self.saver.finish().into_iter().filter_map(|d| d.result.err().map(|e| format!("{}: {e}", d.path.display()))).collect()
+        self.saver.finish().into_iter().filter_map(|d| if let Done::Failed { path, why, .. } = d { Some(format!("{}: {why}", path.display())) } else { None }).collect()
     }
 
     // ------------------------------------------------------------------------------------------------ library
 
     pub fn rename(&mut self, from: &Path, name: &str) {
-        let ext = from.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+        let ext = if from.is_dir() { String::new() } else { from.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default() };
+        let (old, new) = (from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), clean(name) + &ext);
+        if old == new { return; }
         let dir = from.parent().map(Path::to_path_buf).unwrap_or_default();
-        if from.file_stem().is_some_and(|s| s.to_string_lossy() == clean(name)) { return; }
-        self.move_file(from, free_name(&dir, name, &ext));
+        // only capital letters changed: the name that is taken is its own
+        let to = dir.join(&new);
+        if old.to_lowercase() == new.to_lowercase() || !to.exists() { self.move_file(from, to); }
+        else if from.is_dir() { self.say(format!("There is already a folder called “{new}”.")); }
+        else { self.move_file(from, free_name(&dir, name, ext.trim_start_matches('.'))); }
+    }
+    /// A copy beside it, to go on from.
+    pub fn duplicate(&mut self, from: &Path) {
+        self.arrived();
+        let (dir, ext) = (from.parent().map(Path::to_path_buf).unwrap_or_default(), from.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default());
+        let stem = from.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        // read and written, so that it is the newest one
+        let to = free_name(&dir, &format!("{stem} (copy)"), &ext);
+        match std::fs::read(from).map_err(|e| e.to_string()).and_then(|b| file::save(&to, &b)) {
+            Ok(()) => { self.say(format!("Copied as “{}”.", to.file_stem().unwrap_or_default().display())); self.lib.scan(); }
+            Err(e) => self.say(format!("Couldn't copy it: {e}")),
+        }
     }
     pub fn move_to(&mut self, from: &Path, folder: &str) {
         let (dir, ext) = (self.lib.root.join(folder), from.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default());
@@ -378,18 +476,24 @@ impl App {
         let stem = from.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         self.move_file(from, free_name(&dir, &stem, &ext));
     }
-    fn move_file(&mut self, from: &Path, to: PathBuf) {
-        // what is still being written must arrive under the old name first
+    /// Wait for what is still being written: it has to arrive under the old name first.
+    fn arrived(&mut self) {
         if self.saver.waiting > 0 { let until = Instant::now() + Duration::from_secs(5); while self.saver.waiting > 0 && Instant::now() < until { for d in self.saver.poll() { self.written(d); } std::thread::sleep(Duration::from_millis(5)); } }
+    }
+    fn move_file(&mut self, from: &Path, to: PathBuf) {
+        self.arrived();
         match std::fs::rename(from, &to) {
-            Ok(()) => { for e in &mut self.tabs { if e.path.as_deref() == Some(from) { e.path = Some(to.clone()); } } self.lib.moved(from, &to); self.lib.scan(); }
+            Ok(()) => { for e in &mut self.tabs { if let Some(p) = e.path.as_ref().and_then(|p| crate::library::moved(p, from, &to)) { e.path = Some(p); } } self.lib.moved(from, &to); self.lib.scan(); }
             Err(e) => self.say(format!("Couldn't rename it: {e}")),
         }
     }
     pub fn delete_file(&mut self, p: &Path) {
+        self.arrived();
         match system::recycle(p) {
             Ok(()) => {
-                while let Some(i) = self.tabs.iter().position(|t| t.path.as_deref() == Some(p)) { self.tabs.remove(i); self.tab = None; }
+                // also those in a deleted folder: saving one would bring the folder back
+                while let Some(i) = self.tabs.iter().position(|t| t.path.as_ref().is_some_and(|t| t.starts_with(p))) { let gone = self.tabs.remove(i); self.spell.forget(gone.key); if gone.format != Format::Note { self.saver.forget(gone.key); } self.tab = None; }
+                self.lib.deleted(p);
                 self.say("Moved to the recycle bin.");
             }
             Err(e) => self.say(format!("Couldn't delete it: {e}")),
@@ -534,4 +638,6 @@ impl App {
 }
 
 const AUTOSAVE: Duration = Duration::from_millis(1800);
+/// Copies of unsaved changes: after a longer pause, they can be big.
+const KEEP: Duration = Duration::from_secs(4);
 const TOAST: Duration = Duration::from_millis(4500);

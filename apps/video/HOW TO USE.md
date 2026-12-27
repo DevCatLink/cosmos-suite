@@ -1,4 +1,4 @@
-# Cosmos Studio 1.6.2
+# Cosmos Studio 1.7.0
 
 The video editor of the Cosmos Suite, this build is for laptops with an ARM processor (native ARM64; decode and
 export run on the graphics chip). Projects are `.galaxyvideo` files (old `.splice` projects still open).
@@ -229,6 +229,21 @@ Content packs (GL Transitions) and Updates.
 - Projects with uneven keyframe times open again, and if a project can't be opened, the app says what is wrong with it.
 - After an export the app tells you when an older video with the same name is still there, and when the graphics chip left out pictures.
 - Exports smaller than 4K may use more of the graphics chip at once.
+
+## What's new in 1.7.0
+
+- **Files that were moved or renamed** can be found again: click the file marked *Can't open* in the Library and show where it is now. Other missing files in the same folder come back with it, and all clips keep their cuts and effects.
+- A project that was moved together with its videos finds them by itself when they are in the project's folder.
+- Render asks first when a file on the timeline can't be opened. Before, those clips were simply black or silent in the finished video.
+- What Cosmos Studio answers to **Render** is scrolled into view.
+
+## What's new in 1.6.4
+
+- Closing the window during an export asks first, also when the project is saved. Before, the export was thrown away without a word.
+
+## What's new in 1.6.3
+
+- Signing out or shutting down saves the project's safety copy first. While a video is being exported, Windows shows that and waits for you.
 
 ## What's new in 1.6.2
 

@@ -73,7 +73,7 @@ When it indexes:
 - In efficiency mode (EcoQoS, below-normal priority, low memory priority). It computes about half the time and
   sleeps the rest so the laptop stays cool (`--set duty_cycle=0.3` makes it gentler).
 - It stops within 2 seconds when you touch the keyboard, touchpad or screen, unplug the laptop, or the battery
-  drops below 30 %. Next time it carries on from where it stopped and never redoes a file that hasn't changed.
+  drops below 30 %. It also waits while a game, a film or a stream fills the screen. Next time it carries on from where it stopped and never redoes a file that hasn't changed.
 - Photos and videos come from Cosmos Gallery's index, so open Gallery once first. The worker uses Gallery's
   cached thumbnails (fast, and it never downloads OneDrive files). Text recognition (OCR) runs on screenshots
   and on photos that CLIP thinks contain text (receipts, letters, signs). `--set ocr=all` or `ocr=off` changes that.
@@ -271,6 +271,12 @@ downloaded on request, and their licences are listed in section 1 and stored in 
   This came with 0.5.1.
 - The message for a failed save no longer guesses that the disk is full.
 - New check: `GalaxyIndex.exe --check-storage` tests saving with a small index in the temp folder. Your own index isn't touched.
+
+## What's new in 0.7.0
+- Files with the searched word itself come first, then those where a word begins with it, then those that only have it
+  somewhere inside.
+- The same search always gives the same order. Results that fit equally well used to change places each time.
+- Indexing waits while something fills the screen: a game, a film or a stream in Cosmos Play.
 
 ## What's new in 0.6.0
 - For the Galaxy Book4 Edge: photo search can use the laptop's AI chip (section 5). Not tested on the laptop yet.

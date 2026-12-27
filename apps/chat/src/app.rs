@@ -24,6 +24,14 @@ pub const TIMER_PERF: usize = 4;
 pub const TIMER_ENGINE: usize = 5;
 /// Posted by Cosmos Update when a check/download finishes (refreshes the Settings page).
 pub const TIMER_UPDATE: usize = 6;
+/// Hides the agent's panel some time after a task ended.
+pub const TIMER_AGENT: usize = 7;
+/// The small window was closed and the main window was never shown.
+pub const TIMER_LEFT: usize = 20;
+
+/// Our own page over the tabs.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Page { None, Settings, Agent }
 
 pub struct Tab {
     pub id: TabId,
@@ -81,9 +89,18 @@ pub struct App {
     pub env: Option<ICoreWebView2Environment>,
     pub env_gen: u32,
     env_restarts: Vec<Instant>,
-    pub settings_web: Option<Web>,
-    settings_creating: bool,
-    pub settings_open: bool,
+    pub page: Page,
+    /// The webview of `page`.
+    pub page_web: Option<Web>,
+    page_creating: bool,
+    pub agent: Option<crate::agent::Agent>,
+    /// The agent's page is open and the window isn't minimised, or the small window is open.
+    pub agent_on: bool,
+    /// The small window of the Copilot key, and whether the last question was asked there.
+    pub ask: Option<crate::agent::ask::AskWindow>,
+    pub asked_there: bool,
+    /// Only the small window was wanted so far: the main window is hidden (true: it was maximized last time).
+    pub hidden: Option<bool>,
     pub theme: Theme,
     pub dpi: u32,
     pub minimized: bool,
@@ -103,7 +120,7 @@ pub struct App {
     pub engine_args: String,
     /// Engine restart in progress: the old environment, kept until its browser process has exited.
     old_env: Option<(u32, ICoreWebView2Environment)>,
-    window_active: bool,
+    pub window_active: bool,
     minimized_since: Option<Instant>,
     /// What the last mouse press hit (a double click counts only when both presses hit the same thing).
     last_press: Hit,
@@ -120,7 +137,7 @@ impl App {
         let mut app = App {
             ws,
             hwnd, tabs: Vec::new(), panes: [None, None], focus: 0, split: false, ratio: 0.5,
-            env: None, env_gen: 1, env_restarts: Vec::new(), settings_web: None, settings_creating: false, settings_open: false,
+            env: None, env_gen: 1, env_restarts: Vec::new(), page: Page::None, page_web: None, page_creating: false, agent: None, agent_on: false, ask: None, asked_there: false, hidden: None,
             theme, dpi, minimized, hover: Hit::None, drag: Drag::None, toast: None, toast_reveal: None, renderer,
             next_tab: 1, use_counter: 0, perf: if perf { Some(Perf::new()) } else { None },
             strip_scroll: 0.0, tracking_leave: false,
@@ -188,7 +205,7 @@ impl App {
         }
     }
     fn divider_dip(&self) -> Option<R> {
-        if !self.split || self.settings_open { return None; }
+        if !self.split || self.page != Page::None { return None; }
         let s = self.scale();
         let c = self.content_px();
         let (lw, _) = self.split_px();
@@ -243,7 +260,7 @@ impl App {
     pub fn activate(&mut self, id: TabId) {
         if self.idx(id).is_none() { return; }
         let t0 = Instant::now();
-        self.settings_open_set(false, false);
+        self.set_page(Page::None, false);
         if self.split && self.panes[0] == Some(id) { self.focus = 0; }
         else if self.split && self.panes[1] == Some(id) { self.focus = 1; }
         else { self.panes[self.focus] = Some(id); }
@@ -329,25 +346,24 @@ impl App {
             self.split = true;
             self.touch(other);
         }
-        self.settings_open_set(false, false);
+        self.set_page(Page::None, false);
         self.apply_layout();
         self.focus_page();
         self.save_soon();
     }
 
-    fn settings_open_set(&mut self, open: bool, relayout: bool) {
-        if self.settings_open == open { return; }
-        self.settings_open = open;
-        if !open {
-            // The Settings page is cheap to rebuild: free its renderer instead of keeping it around.
-            if let Some(w) = self.settings_web.take() { w.close(); }
-        }
+    pub fn set_page(&mut self, page: Page, relayout: bool) {
+        if self.page == page { return; }
+        self.page = page;
+        // Our pages are cheap to rebuild: free the renderer instead of keeping it around.
+        if let Some(w) = self.page_web.take() { w.close(); }
+        self.agent_shown();
         if relayout { self.apply_layout(); self.focus_page(); }
     }
 
     /// Shows the tabs that are on screen, hides the rest (they go to sleep later), creates webviews lazily.
     pub fn apply_layout(&mut self) {
-        let rects = if self.settings_open { Vec::new() } else { self.pane_rects() };
+        let rects = if self.page != Page::None { Vec::new() } else { self.pane_rects() };
         let now = Instant::now();
         let saves = self.mode().saves();
         let mut to_create = Vec::new();
@@ -383,15 +399,15 @@ impl App {
             }
         }
         for i in to_create { self.start_web(i); }
-        // Settings page overlay.
+        // Our own page over the tabs.
         let c = self.content_px();
-        if self.settings_open {
-            match &self.settings_web {
+        if self.page != Page::None {
+            match &self.page_web {
                 Some(w) => { w.set_bounds(c); w.set_visible(!self.minimized); }
-                None if !self.settings_creating && !self.minimized => {
+                None if !self.page_creating && !self.minimized => {
                     if let Some(env) = &self.env {
                         let generation = self.env_gen;
-                        self.settings_creating = web::create_controller(env, self.hwnd, None, move |res| post(Ev::SettingsCtlReady { generation, res })).is_ok();
+                        self.page_creating = web::create_controller(env, self.hwnd, None, move |res| post(Ev::PageCtlReady { generation, res })).is_ok();
                     }
                 }
                 None => {}
@@ -414,9 +430,11 @@ impl App {
         }
     }
 
+    fn page_html(&self) -> &'static str { if self.page == Page::Agent { crate::agent::side::html() } else { crate::settings_page::HTML } }
+
     pub fn focus_page(&self) {
-        if self.settings_open {
-            if let Some(w) = &self.settings_web { w.focus(); }
+        if self.page != Page::None {
+            if let Some(w) = &self.page_web { w.focus(); }
         } else if let Some(t) = self.focused_idx().and_then(|i| self.tabs[i].web.as_ref()) {
             t.focus();
         }
@@ -551,6 +569,8 @@ impl App {
             TIMER_SAVE => { unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_SAVE); } self.save_now(); }
             TIMER_TOAST => { unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_TOAST); } self.toast = None; self.toast_reveal = None; self.invalidate(); }
             TIMER_PERF => self.perf_tick(),
+            TIMER_AGENT => self.agent_panel(),
+            TIMER_LEFT => self.leave_when_idle(false),
             TIMER_UPDATE => { self.upd.tick(); self.push_settings_state(); }
             TIMER_ENGINE => {
                 // The old browser process didn't report its exit in time: start the new engine anyway.
@@ -595,13 +615,14 @@ impl App {
         } else { None };
         st.window = None; // the placement lives in window.json now (window_state), written below
         config::save(&st);
-        self.ws.save_now();
+        if self.hidden.is_none() { self.ws.save_now(); } // a hidden window has nothing to tell
     }
 
     pub fn shutdown(&mut self) {
+        if let Some(a) = &mut self.agent { a.quit(); }
         self.save_now();
         for t in &self.tabs { if let Some(w) = &t.web { w.close(); } }
-        if let Some(w) = &self.settings_web { w.close(); }
+        if let Some(w) = &self.page_web { w.close(); }
         self.upd.on_exit(&[]); // install a downloaded update once we've exited (restart if asked)
     }
 
@@ -624,21 +645,21 @@ impl App {
                 }
             }
             Ev::CtlReady { generation, tab, res } => self.on_ctl_ready(generation, tab, res),
-            Ev::SettingsCtlReady { generation, res } => {
-                self.settings_creating = false;
+            Ev::PageCtlReady { generation, res } => {
+                self.page_creating = false;
                 match res {
-                    Ok(ctl) if generation == self.env_gen && self.settings_open => {
+                    Ok(ctl) if generation == self.env_gen && self.page != Page::None => {
                         if let Ok(wv) = unsafe { ctl.CoreWebView2() } {
                             let w = Web { ctl, wv };
-                            let _ = web::setup_settings(&w, &self.st.prefs.page_scheme);
-                            web::navigate_to_string(&w, crate::settings_page::HTML);
-                            self.settings_web = Some(w);
+                            let _ = web::setup_page(&w, &self.st.prefs.page_scheme);
+                            web::navigate_to_string(&w, self.page_html());
+                            self.page_web = Some(w);
                             self.apply_layout();
                             self.focus_page();
                         }
                     }
                     Ok(ctl) => unsafe { let _ = ctl.Close(); },
-                    Err(_) => self.show_toast("Couldn't open Settings"),
+                    Err(_) => self.show_toast("Couldn't open the page"),
                 }
             }
             Ev::WipeCtlReady { profile, res } => { if let Ok(ctl) = res { web::wipe_profile(profile, ctl); } }
@@ -694,9 +715,9 @@ impl App {
             Ev::Unresponsive(id) => { if self.panes.contains(&Some(id)) { self.show_toast("This page isn't responding · Ctrl+R reloads it"); } }
             Ev::BrowserGone => return self.restart_browser(),
             Ev::EngineExited(g) => self.on_engine_exited(g),
-            Ev::WindowActive(a) => { if a != self.window_active { self.window_active = a; self.apply_layout(); } }
+            Ev::WindowActive(a) => { if a != self.window_active { self.window_active = a; self.apply_layout(); self.agent_panel(); } }
             Ev::Focused(id) => {
-                if self.split && !self.settings_open {
+                if self.split && self.page == Page::None {
                     let f = if self.panes[1] == Some(id) { 1 } else if self.panes[0] == Some(id) { 0 } else { self.focus };
                     if f != self.focus { self.focus = f; self.touch(id); self.invalidate(); }
                 }
@@ -716,7 +737,12 @@ impl App {
             }
             Ev::Cmd(c) => return self.run_cmd(c),
             Ev::Menu { id, tab } => self.on_menu(id, tab),
-            Ev::SettingsMsg(v) => self.settings_msg(&v),
+            Ev::PageMsg(v) => match self.page { Page::Settings => self.settings_msg(&v), Page::Agent => self.agent_msg(&v), Page::None => {} },
+            Ev::AgentNews => self.agent_news(),
+            Ev::AgentPress(p) => self.agent_press(p),
+            Ev::Synced => self.side_synced(),
+            Ev::Page(json) => self.side_page(&json),
+            Ev::Folder(key, r) => self.side_folder(&key, r),
             Ev::Toast(t) => self.show_toast(&t),
             Ev::Downloaded(p) => self.show_download(p),
             Ev::Args(a) => self.handle_args(&a),
@@ -774,8 +800,8 @@ impl App {
             t.slept_at = None; t.discarded = true;
             if let Some((a, d)) = t.popup.take() { unsafe { let _ = a.SetHandled(true); let _ = d.Complete(); } }
         }
-        if let Some(w) = self.settings_web.take() { w.close(); }
-        self.settings_creating = false;
+        if let Some(w) = self.page_web.take() { w.close(); }
+        self.page_creating = false;
         self.env = None;
         self.env_gen += 1;
         if self.env_restarts.len() > 3 {
@@ -798,7 +824,7 @@ impl App {
                 return Some(Popup::AccountMenu { x: p.x, y: p.y });
             }
             Cmd::CloseTab => {
-                if self.settings_open { self.settings_open_set(false, true); }
+                if self.page != Page::None { self.set_page(Page::None, true); }
                 else if let Some(id) = self.focused() { self.close_tab(id); }
             }
             Cmd::NextTab => self.cycle(1),
@@ -806,14 +832,15 @@ impl App {
             Cmd::GoTo(n) => { if let Some(id) = self.tabs.get(n).map(|t| t.id) { self.activate(id); } }
             Cmd::LastTab => { if let Some(id) = self.tabs.last().map(|t| t.id) { self.activate(id); } }
             Cmd::Reload => {
-                if self.settings_open { if let Some(w) = &self.settings_web { web::navigate_to_string(w, crate::settings_page::HTML); } }
+                if self.page != Page::None { if let Some(w) = &self.page_web { web::navigate_to_string(w, self.page_html()); } }
                 else if let Some(w) = self.focused_idx().and_then(|i| self.tabs[i].web.as_ref()) { w.reload(); }
             }
             Cmd::CopyUrl => {
                 if let Some(i) = self.focused_idx() { self.copy_link(i); }
             }
             Cmd::ToggleSplit => self.toggle_split(),
-            Cmd::Settings => { let o = !self.settings_open; self.settings_open_set(o, true); }
+            Cmd::Settings => self.set_page(if self.page == Page::Settings { Page::None } else { Page::Settings }, true),
+            Cmd::Agent => self.set_page(if self.page == Page::Agent { Page::None } else { Page::Agent }, true),
         }
         None
     }
@@ -827,7 +854,7 @@ impl App {
         let acc_at = |a: &App, k: u32| a.st.accounts.get(k as usize).map(|x| x.id);
         match (id, tab) {
             (100..=199, None) => { if let Some(a) = acc_at(self, id - 100) { self.new_tab(a, HOME_URL, true); } }
-            (200, _) => self.settings_open_set(true, true),
+            (200, _) => self.set_page(Page::Settings, true),
             (300, Some(t)) => { if let Some(w) = self.idx(t).and_then(|i| self.tabs[i].web.as_ref()) { w.reload(); } }
             (301, Some(t)) => {
                 if let Some(i) = self.idx(t) {
@@ -850,7 +877,7 @@ impl App {
                     self.focus = 1;
                 }
                 self.touch(t);
-                self.settings_open_set(false, false);
+                self.set_page(Page::None, false);
                 self.apply_layout();
                 self.focus_page();
                 self.save_soon();
@@ -885,6 +912,8 @@ impl App {
         while let Some(a) = it.next() {
             match a.as_str() {
                 "--new-tab" => want_new = true,
+                "--agent" => self.set_page(Page::Agent, true),
+                crate::ASK => self.ask_toggle(),
                 "--account" => { if let Some(n) = it.next() { account = self.st.accounts.iter().find(|x| x.name.eq_ignore_ascii_case(n)).map(|x| x.id); } }
                 u if u.starts_with("https://") && crate::policy::allowed_in_tab(u) => urls.push(u.to_string()),
                 _ => {}
@@ -902,6 +931,7 @@ impl App {
             crate::apply_window_theme(self.hwnd, t);
             self.invalidate();
             self.push_settings_state();
+            self.push_agent_state();
         }
     }
 
@@ -969,6 +999,7 @@ impl App {
             }
             if l.plus.contains(x, y) { return Hit::Plus; }
             if l.pick.contains(x, y) { return Hit::Pick; }
+            if l.agent.contains(x, y) { return Hit::Agent; }
             if l.split.contains(x, y) { return Hit::Split; }
             if l.gear.contains(x, y) { return Hit::Gear; }
             return Hit::Strip;
@@ -977,7 +1008,7 @@ impl App {
             let grab = R { x: d.x - 3.0, w: d.w + 6.0, ..d }; // a little wider than drawn: easier with a finger
             if grab.contains(x, y) { return Hit::Divider; }
         }
-        if self.tabs.is_empty() && !self.settings_open {
+        if self.tabs.is_empty() && self.page == Page::None {
             for (id, r) in self.empty_layout() { if r.contains(x, y) { return Hit::EmptyAccount(id); } }
         }
         Hit::None
@@ -1044,6 +1075,7 @@ impl App {
             }
             Hit::Plus => return self.run_cmd(Cmd::NewTab),
             Hit::Pick => return self.run_cmd(Cmd::NewTabPick),
+            Hit::Agent => return self.run_cmd(Cmd::Agent),
             Hit::Split => self.toggle_split(),
             Hit::Gear => return self.run_cmd(Cmd::Settings),
             Hit::Divider => { self.drag = Drag::Divider; unsafe { SetCapture(self.hwnd); } }
@@ -1099,10 +1131,14 @@ impl App {
         if minimized && !self.minimized { self.minimized_since = Some(Instant::now()); }
         if !minimized { self.minimized_since = None; }
         self.minimized = minimized;
+        self.agent_shown();
         if let Some(r) = self.renderer.as_mut() { r.resize(self.hwnd); }
         if let (false, Some(f)) = (minimized, self.focused()) { self.scroll_to_tab(f); }
         self.apply_layout();
     }
+
+    /// The hidden main window is about to be shown. Gives whether maximized, and the browser's arguments.
+    pub fn appear(&mut self) -> Option<(bool, String)> { Some((self.hidden.take()?, self.engine_args.clone())) }
 
     pub fn set_dpi(&mut self, dpi: u32) {
         self.dpi = dpi.max(96);
@@ -1111,7 +1147,7 @@ impl App {
 
     pub fn parent_moved(&self) {
         for t in &self.tabs { if t.shown && let Some(w) = &t.web { w.parent_moved(); } }
-        if let Some(w) = &self.settings_web { w.parent_moved(); }
+        if let Some(w) = &self.page_web { w.parent_moved(); }
     }
 
     // ---------- memory saver: engine restart ----------
@@ -1133,8 +1169,8 @@ impl App {
             t.creating = false; t.shown = false; t.sleeping = false; t.sleep_pending = false; t.low_mem = false;
             t.hidden_at = None; t.slept_at = None; t.discarded = true; t.loading = false;
         }
-        if let Some(w) = self.settings_web.take() { w.close(); }
-        self.settings_creating = false;
+        if let Some(w) = self.page_web.take() { w.close(); }
+        self.page_creating = false;
         self.old_env = Some((self.env_gen, env));
         self.env_gen += 1;
         unsafe { SetTimer(Some(self.hwnd), TIMER_ENGINE, 5000, None); }
@@ -1178,16 +1214,16 @@ impl App {
             }
         }).collect();
         let s = self.scale();
-        let panes = if self.settings_open {
+        let panes = if self.page != Page::None {
             let c = self.content_px();
-            vec![(R { x: 0.0, y: c.top as f32 / s, w: c.right as f32 / s, h: (c.bottom - c.top) as f32 / s }, "Opening Settings…".to_string())]
+            vec![(R { x: 0.0, y: c.top as f32 / s, w: c.right as f32 / s, h: (c.bottom - c.top) as f32 / s }, if self.page == Page::Agent { "Opening the local AI…" } else { "Opening Settings…" }.to_string())]
         } else {
             self.pane_rects().into_iter().map(|(id, rc)| {
                 let name = self.idx(id).and_then(|i| self.account(self.tabs[i].account)).map(|a| a.name.clone()).unwrap_or_default();
                 (R { x: rc.left as f32 / s, y: rc.top as f32 / s, w: (rc.right - rc.left) as f32 / s, h: (rc.bottom - rc.top) as f32 / s }, format!("Opening claude.ai · {name}…"))
             }).collect()
         };
-        let empty = if self.tabs.is_empty() && !self.settings_open {
+        let empty = if self.tabs.is_empty() && self.page == Page::None {
             Some(self.empty_layout().into_iter().filter_map(|(id, rr)| self.account(id).map(|a| (id, a.name.clone(), a.color, rr))).collect())
         } else { None };
         let view = View {
@@ -1197,7 +1233,7 @@ impl App {
             hover: self.hover,
             dragging: if let Drag::Tab(id) = self.drag { Some(id) } else { None },
             split_on: self.split,
-            settings_on: self.settings_open,
+            page: self.page,
             empty,
             panes,
             divider: self.divider_dip(),

@@ -11,7 +11,7 @@
 #![windows_subsystem = "windows"]
 
 /// The version shown and reported to Cosmos Update (four parts for hotfixes; Cargo needs semver).
-pub const VERSION: &str = "0.3.32";
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 mod app;
 mod appbar;
@@ -25,14 +25,17 @@ mod display;
 mod ffi;
 mod icons;
 mod keys;
+mod keywatch;
 mod keys_logic;
 mod launcher;
 mod modules;
+mod morph;
 mod musicbar;
 mod link;
 mod nowbar;
 mod outside;
 mod perf;
+mod flight;
 mod fullscreen;
 mod glass;
 mod recordhost;
@@ -222,6 +225,7 @@ fn run_restore() {
     safety::restore_stock_taskbar(true);
     // also after a run that was killed: its notification changes may still be there
     safety::restore_windows_notifications();
+    flight::heal();
     safety::message("The Windows taskbar is back to normal.", false);
 }
 
@@ -229,6 +233,7 @@ fn main() {
     let started = Instant::now();
     let args: Vec<String> = std::env::args().collect();
     let has = |a: &str| args.iter().any(|x| x == a);
+    if let Some(i) = args.iter().position(|a| a == "--test-flight") { if let Some(f) = args.get(i + 1) { morph::self_test(f); } return; }
     if has("--restore") { return run_restore(); }
     if has("--quit") { return quit_running(); }
     if has("--restore-explorer") {

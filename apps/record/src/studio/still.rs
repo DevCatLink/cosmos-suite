@@ -6,15 +6,30 @@ use std::path::Path;
 use windows::Win32::Foundation::{COLORREF, RECT};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Graphics::Imaging::*;
+use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::core::{HSTRING, Interface};
 
 use crate::imaging::Bgra;
 
-/// Bigger pictures are scaled down while loading (no canvas is wider than 2560).
-const MAX_SIDE: u32 = 4096;
+/// Phones store a photo as the sensor saw it and note how it was held (EXIF, 1 to 8, 1 = upright).
+unsafe fn held(frame: &IWICBitmapFrameDecode) -> WICBitmapTransformOptions {
+    let mut o = 1;
+    if let Ok(q) = unsafe { frame.GetMetadataQueryReader() } {
+        for name in ["/app1/ifd/{ushort=274}", "/ifd/{ushort=274}"] {
+            let mut v = PROPVARIANT::default();
+            if unsafe { q.GetMetadataByName(&HSTRING::from(name), &mut v) }.is_ok() { o = u16::try_from(&v).unwrap_or(1); break; }
+        }
+    }
+    let flip = |r: WICBitmapTransformOptions| WICBitmapTransformOptions(r.0 | WICBitmapTransformFlipHorizontal.0);
+    match o {
+        2 => flip(WICBitmapTransformRotate0), 3 => WICBitmapTransformRotate180, 4 => flip(WICBitmapTransformRotate180), 5 => flip(WICBitmapTransformRotate90),
+        6 => WICBitmapTransformRotate90, 7 => flip(WICBitmapTransformRotate270), 8 => WICBitmapTransformRotate270, _ => WICBitmapTransformRotate0,
+    }
+}
 
-pub fn picture(path: &Path) -> Result<Bgra, String> {
+/// `side`: bigger pictures are scaled down while loading.
+pub fn picture(path: &Path, side: u32) -> Result<Bgra, String> {
     let run = || -> windows::core::Result<Bgra> {
         unsafe {
             let f: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
@@ -23,7 +38,7 @@ pub fn picture(path: &Path) -> Result<Bgra, String> {
             let (mut w, mut h) = (0, 0);
             frame.GetSize(&mut w, &mut h)?;
             let mut src: IWICBitmapSource = frame.cast()?;
-            let k = MAX_SIDE as f64 / w.max(h).max(1) as f64;
+            let k = side as f64 / w.max(h).max(1) as f64;
             if k < 1.0 {
                 (w, h) = (((w as f64 * k) as u32).max(1), ((h as f64 * k) as u32).max(1));
                 let s = f.CreateBitmapScaler()?;
@@ -32,8 +47,18 @@ pub fn picture(path: &Path) -> Result<Bgra, String> {
             }
             let conv = f.CreateFormatConverter()?;
             conv.Initialize(&src, &GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)?;
+            let mut src: IWICBitmapSource = conv.cast()?;
+            let turn = held(&frame);
+            if turn != WICBitmapTransformRotate0 {
+                // from a copy in memory: turning needs the rows in any order
+                let all = f.CreateBitmapFromSource(&src, WICBitmapCacheOnLoad)?;
+                src = all.cast()?;
+                let r = f.CreateBitmapFlipRotator()?;
+                // lying on its side is better than nothing
+                if r.Initialize(&all, turn).is_ok() { r.GetSize(&mut w, &mut h)?; src = r.cast()?; }
+            }
             let mut px = vec![0u8; (w * h * 4) as usize];
-            conv.CopyPixels(std::ptr::null(), w * 4, &mut px)?;
+            src.CopyPixels(std::ptr::null(), w * 4, &mut px)?;
             Ok(Bgra { w, h, px })
         }
     };

@@ -28,9 +28,21 @@ pub fn read() -> Power {
     Power {
         on_ac: s.ACLineStatus == 1,
         percent: (has_battery && s.BatteryLifePercent <= 100).then_some(s.BatteryLifePercent),
-        saver: s.SystemStatusFlag == 1,
+        saver: s.SystemStatusFlag == 1 || saving(),
         charging: s.BatteryFlag & 8 != 0,
     }
+}
+
+/// GUID_ENERGY_SAVER_STATUS (Windows 11 24H2): the newer energy saver, which also runs while plugged
+/// in. The older flag in SYSTEM_POWER_STATUS only knows the one for the battery.
+const ENERGY_SAVER: windows::core::GUID = windows::core::GUID::from_u128(0x550e8400_e29b_41d4_a716_446655440000);
+/// 0 = off, 1 = standard, 2 = high savings, as Windows last told us.
+static SAVING: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub fn saving() -> bool { SAVING.load(std::sync::atomic::Ordering::Relaxed) != 0 }
+
+/// Take the energy saver's state from a WM_POWERBROADCAST message, if it is about that.
+pub fn note_saver(w: usize, l: isize) {
+    if let Some(v) = setting(w, l, &ENERGY_SAVER) && SAVING.swap(v, std::sync::atomic::Ordering::Relaxed) != v { crate::modules::log(&format!("power: energy saver {}", ["off", "standard", "high savings"].get(v as usize).unwrap_or(&"on"))); }
 }
 
 /// GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS: the built-in display's brightness (%) changed.
@@ -68,10 +80,11 @@ pub fn idle_ms() -> u32 {
 pub fn register_notifications(hwnd: windows::Win32::Foundation::HWND) {
     use windows::Win32::System::Power::RegisterPowerSettingNotification;
     use windows::core::GUID;
-    const GUIDS: [GUID; 5] = [
+    const GUIDS: [GUID; 6] = [
         GUID::from_u128(0xa7ad8041_b45a_4cae_87a3_eecbb468a9e1), // GUID_BATTERY_PERCENTAGE_REMAINING
         GUID::from_u128(0x5d3e9a59_e9d5_4b00_a6bd_ff34ff516548), // GUID_ACDC_POWER_SOURCE
         GUID::from_u128(0xe00958c0_c213_4ace_ac77_fecced2eeea5), // GUID_POWER_SAVING_STATUS
+        ENERGY_SAVER,
         BRIGHTNESS,
         DISPLAY,
     ];

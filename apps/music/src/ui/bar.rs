@@ -5,7 +5,7 @@ use std::time::Duration;
 use egui::{CornerRadius, FontId, Rect, RichText, Sense, Ui, pos2, vec2};
 
 use super::*;
-use crate::app::Target;
+use crate::app::{Sleep, Target};
 use crate::model::{Device, Kind, Repeat, Track, clock};
 
 /// A slider without a frame: thin line, thicker with a knob under the pointer.
@@ -114,7 +114,13 @@ pub fn draw(ui: &mut Ui, app: &mut App, narrow: bool) {
         if let Some(a) = at { app.set_volume((a * 100.0).round() as u8); }
         if done { app.s.save(); }
         x -= 28.0;
-        ui.painter().text(pos2(x + 8.0, r.center().y), egui::Align2::CENTER_CENTER, if v == Some(0) { ic::MUTE } else { ic::VOLUME }, FontId::proportional(15.0), MUTED);
+        let speaker = Rect::from_center_size(pos2(x + 8.0, r.center().y), vec2(36.0, 40.0));
+        if round(ui, speaker, "mute", if v == Some(0) { ic::MUTE } else { ic::VOLUME }, 15.0, MUTED, if v == Some(0) { "Sound on" } else { "Mute" }).clicked() { app.toggle_mute(); }
+        // the wheel over the slider or the speaker
+        if let Some(v) = v && ui.rect_contains_pointer(line.union(speaker).expand(6.0)) {
+            let d = ui.input(|i| i.events.iter().map(|e| if let egui::Event::MouseWheel { delta, .. } = e { delta.y } else { 0.0 }).sum::<f32>());
+            if d != 0.0 { app.set_volume((v as i32 + if d > 0.0 { 4 } else { -4 }).clamp(0, 100) as u8); }
+        }
         x -= 16.0;
     }
     let sq = |x: f32| Rect::from_center_size(pos2(x - 20.0, r.center().y), vec2(40.0, 40.0));
@@ -122,6 +128,42 @@ pub fn draw(ui: &mut Ui, app: &mut App, narrow: bool) {
     if round(ui, sq(x), "queue", ic::QUEUE, 15.0, if q { accent_text() } else { MUTED }, "Queue").clicked() { app.queue_open = !q; app.now_open = false; if app.queue_open { app.api.queue(); } }
     let icon = app.on.as_ref().map_or(ic::DEVICES, |d| device_icon(&d.kind));
     if round(ui, sq(x - 44.0), "devices", icon, 15.0, if app.on.is_some() { accent_text() } else { MUTED }, "Where to play").clicked() { app.show_devices(); }
+    if r.width() > 860.0 && round(ui, sq(x - 88.0), "sleep", ic::TIMER, 15.0, if app.sleep.is_some() { accent_text() } else { MUTED }, &sleep_tip(app)).clicked() { app.show_sleep(); }
+}
+
+fn sleep_tip(app: &App) -> String {
+    match app.sleep {
+        None => "Sleep timer".into(),
+        Some(Sleep::EndOfSong) => "The music stops after this song".into(),
+        Some(Sleep::At(t, _)) => format!("The music stops in {} min", t.saturating_duration_since(std::time::Instant::now()).as_secs().div_ceil(60)),
+    }
+}
+
+/// The choices of the sleep timer, also shown in Settings.
+pub fn sleep_choice(ui: &mut Ui, app: &mut App) {
+    ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+    ui.horizontal_wrapped(|ui| {
+        if chip(ui, "Off", app.sleep.is_none()).clicked() { app.set_sleep(None); }
+        for m in [15u32, 30, 45, 60, 90] {
+            if chip(ui, &format!("{m} min"), matches!(app.sleep, Some(Sleep::At(_, x)) if x == m)).clicked() { app.set_sleep(Some(Sleep::At(std::time::Instant::now() + Duration::from_secs(m as u64 * 60), m))); }
+        }
+        if chip(ui, "End of song", app.sleep == Some(Sleep::EndOfSong)).clicked() { app.set_sleep(Some(Sleep::EndOfSong)); }
+    });
+}
+
+pub fn sleep(ctx: &egui::Context, app: &mut App) {
+    if app.sleep_open == 0 { return; }
+    let s = ctx.content_rect();
+    let a = egui::Area::new(egui::Id::unique("sleep")).order(egui::Order::Foreground).fixed_pos(pos2(s.right() - 20.0, s.bottom() - 108.0)).pivot(egui::Align2::RIGHT_BOTTOM).show(ctx, |ui| {
+        modal_frame().inner_margin(20).show(ui, |ui| {
+            ui.set_width(300.0);
+            ui.label(bold("Sleep timer", 16.0));
+            ui.add_space(8.0);
+            sleep_choice(ui, app);
+            if app.sleep.is_some() { ui.add_space(8.0); ui.label(RichText::new(sleep_tip(app)).size(13.0).color(MUTED)); }
+        });
+    });
+    if a.response.clicked_elsewhere() && app.sleep_open < app.frame_no { app.sleep_open = 0; }
 }
 
 /// Cover, title and controls in large; the queue beside it when there is room.

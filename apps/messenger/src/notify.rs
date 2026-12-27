@@ -22,6 +22,8 @@ const TRAY_ID: u32 = 1;
 pub const PROTOCOL: &str = "galaxymessenger";
 /// Shows one harmless notification, to check Windows / Cosmos Taskbar without waiting for a message.
 pub const TEST_FLAG: &str = "--test-notification";
+/// The same for an incoming call. Nobody is called.
+pub const TEST_CALL_FLAG: &str = "--test-call";
 /// NIN_SELECT | NINF_KEY (not in the bindings): the icon was picked with the keyboard.
 const NIN_KEYSELECT: u32 = NIN_SELECT | 1;
 
@@ -158,6 +160,34 @@ pub fn show_message(session: &str, id: u64, title: &str, body: &str, silent: boo
     let xml = format!("<toast launch=\"{launch}\" activationType=\"protocol\"><visual><binding template=\"ToastGeneric\"><text>{}</text>{body}</binding></visual>{audio}</toast>",
         xml_escape(&shorten(title, 100)));
     show(&xml, &format!("m{id}"), "wa")
+}
+
+/// Is this WhatsApp Web's notification for an incoming call? Told from the shape of its tag alone, never
+/// from the text: a call's tag is the bare call id (hexadecimal digits), while messages and reactions carry
+/// chat or message ids (with an "@") and everything else a prefix ("missed_…", "call-link-joined:…").
+pub fn is_call_tag(tag: &str) -> bool {
+    tag.len() >= 16 && tag.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// The call text without the bell and phone emoji in front of it.
+fn call_text(body: &str) -> &str { body.trim_start_matches(|c: char| !c.is_alphanumeric()).trim_end() }
+
+fn call_xml(session: &str, id: u64, title: &str, body: &str) -> String {
+    let open = xml_escape(&action_url("call", session, id));
+    let silence = xml_escape(&action_url("silence", session, id));
+    let title = if title.trim().is_empty() { "WhatsApp" } else { title };
+    let body = match call_text(body) { "" => "Incoming call", b => b };
+    format!("<toast launch=\"{open}\" activationType=\"protocol\" duration=\"long\"><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual>\
+        <actions><action content=\"Open\" activationType=\"protocol\" arguments=\"{open}\"/><action content=\"Silence\" activationType=\"protocol\" arguments=\"{silence}\"/></actions><audio silent=\"true\"/></toast>",
+        xml_escape(&shorten(title, 100)), xml_escape(&shorten(body, 400)))
+}
+
+/// An incoming call. Cosmos Taskbar knows it by its `galaxymessenger:call` link and draws its call card;
+/// without it Windows shows this toast for longer than a message. Open brings up WhatsApp Web, where the
+/// call is answered or declined; Silence only stops the ringing. Silent, because the page itself rings.
+/// `remove_message` takes it away when the call ends.
+pub fn show_call(session: &str, id: u64, title: &str, body: &str) -> bool {
+    show(&call_xml(session, id, title, body), &format!("m{id}"), "wa")
 }
 
 /// "Saved <file>" with Open (not for programs), Show in folder (Cosmos Files) and Share (Cosmos Share, when
@@ -425,6 +455,24 @@ mod tests {
         assert_eq!(xml_escape("a\u{0}b\u{B}<&\n\"é😀"), "ab&lt;&amp;\n&quot;é😀");
         assert_eq!(shorten("äöü", 3), "äöü");
         assert_eq!(shorten("äöüß", 3), "äö…");
+    }
+    #[test]
+    fn calls_by_tag() {
+        assert!(is_call_tag("3A5F0C9B7D21E4468890ABCDEF012345"));
+        assert!(is_call_tag("00a1b2c3d4e5f60718293a4b5c6d7e8f"));
+        for t in ["", "1234", "4915100000000@c.us", "false_4915100000000@c.us_3EB0C0FFEE", "120363000000000000@g.us",
+            "missed_3A5F0C9B7D21E4468890ABCDEF012345", "screened_3A5F0C9B7D21E446", "call-link-joined:3A5F0C9B7D21E446"] {
+            assert!(!is_call_tag(t), "{t}");
+        }
+    }
+    #[test]
+    fn call_toast() {
+        assert_eq!(call_text(" \u{1F514}\u{1F4DE} Eingehender Anruf"), "Eingehender Anruf");
+        assert_eq!(call_text("\u{1F514}\u{1F4F9} "), "");
+        let x = call_xml("ab12", 7, "Tom & Ada", "");
+        assert!(x.starts_with("<toast launch=\"galaxymessenger:call?s=ab12&amp;id=7\" activationType=\"protocol\""));
+        assert!(x.contains("<text>Tom &amp; Ada</text><text>Incoming call</text>"));
+        assert!(x.contains("arguments=\"galaxymessenger:silence?s=ab12&amp;id=7\""));
     }
     #[test]
     fn actions() {

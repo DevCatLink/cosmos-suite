@@ -43,11 +43,19 @@ pub fn pick(acts: &[Activity], clock: impl Fn(i64) -> String) -> Shown {
         let text = match (a.text.is_empty(), a.playing) { (false, true) => a.text.clone(), (false, false) => format!("{} \u{b7} Paused", a.text), (true, true) => m.app_name.clone(), (true, false) => "Paused".into() };
         return Shown { title: a.title.clone(), text, art: m.art.clone(), waves: a.playing, color: crate::art::NEUTRAL, ..Default::default() };
     }
+    if let Some(r) = a.rec.as_ref().filter(|r| r.call) {
+        return Shown { title: "Call".into(), text: format!("Since {}", clock(r.at_ms - r.clock_ms)), color: GREEN, ..Default::default() };
+    }
     if let Some(r) = &a.rec {
         let text = if r.paused { format!("Paused at {}", crate::nowbar::clock_text(r.clock_ms)) } else { format!("Since {}", clock(r.at_ms - r.clock_ms)) };
         return Shown { title: if r.live { "Live stream" } else { "Recording" }.into(), text, color: RED, ..Default::default() };
     }
     let Source::App(app) = &a.source else { return Shown { title: "Nothing playing".into(), color: crate::art::NEUTRAL, ..Default::default() } };
+    // (its step can name a file or a window)
+    if a.agent() {
+        let text = if a.urgent { "Has a question" } else if a.stoppable() { "Working" } else { "Finished" };
+        return Shown { title: "Cosmos AI".into(), text: text.into(), color: BLUE, ..Default::default() };
+    }
     let percent = a.progress.map(|p| ((p * 20.0) as u8).min(20) * 5);
     Shown { title: crate::config::shown_name(&format!("Cosmos {app}")), text: percent.map_or("In progress".into(), |p| format!("{p} %")), percent, color: BLUE, ..Default::default() }
 }
@@ -197,7 +205,7 @@ mod tests {
 
     fn act(source: Source, title: &str, text: &str) -> Activity {
         Activity { id: title.into(), source, icon: String::new(), title: title.into(), text: text.into(), progress: None, accent: None, actions: vec![], urgent: false,
-            playing: false, expires_ms: None, low: false, media: None, rec: None, load: None }
+            playing: false, expires_ms: None, low: false, media: None, rec: None, load: None, busy: false }
     }
     fn song(title: &str, playing: bool) -> Activity { Activity { playing, media: Some(MediaInfo::default()), ..act(Source::WinMedia, title, "Artist") } }
     fn go(a: &[Activity]) -> Shown { pick(a, |ms| format!("t{ms}")) }
@@ -223,6 +231,8 @@ mod tests {
         assert_eq!((s.title.as_str(), s.text.as_str()), ("Recording", "Since t7"));
         let s = go(&[Activity { progress: Some(0.43), ..act(Source::App("Share".into()), "", "") }]);
         assert_eq!((s.title.as_str(), s.text.as_str(), s.percent), ("Cosmos Share", "40 %", Some(40)));
+        let s = go(&[Activity { actions: vec![("stop".into(), "Stop".into())], ..act(Source::App("Chat".into()), "Cosmos AI is working", "Reading secret.txt") }]);
+        assert_eq!((s.title.as_str(), s.text.as_str()), ("Cosmos AI", "Working"));
     }
 
     #[test]

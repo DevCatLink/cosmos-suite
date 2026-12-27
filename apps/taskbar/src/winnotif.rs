@@ -17,13 +17,15 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 use windows::core::{HSTRING, PCSTR, w};
 
+use crate::toast_logic::{Call, MESSENGER};
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct WinNotif { pub id: u32, pub app: String, pub aumid: String, pub title: String, pub text: String, pub time_100ns: i64 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Access { Unknown, Unavailable, Denied, Allowed }
 
-pub struct Shared { pub access: Access, pub list: Vec<WinNotif>, pub fresh: Vec<u32>, primed: bool, next_local: u32 }
+pub struct Shared { pub access: Access, pub list: Vec<WinNotif>, pub fresh: Vec<u32>, pub calls: Vec<(u32, Call)>, primed: bool, next_local: u32 }
 
 /// Ids from here on are our own entries (tray balloons in shell mode), unknown to Windows.
 const LOCAL: u32 = 0x8000_0000;
@@ -40,7 +42,7 @@ pub fn trigger() { if let Ok(t) = TRIGGER.lock() && let Some(t) = &*t { let _ = 
 
 impl WinNotifs {
     pub fn start(notify: HWND, msg: u32) -> Self {
-        let shared = Arc::new(Mutex::new(Shared { access: Access::Unknown, list: Vec::new(), fresh: Vec::new(), primed: false, next_local: LOCAL }));
+        let shared = Arc::new(Mutex::new(Shared { access: Access::Unknown, list: Vec::new(), fresh: Vec::new(), calls: Vec::new(), primed: false, next_local: LOCAL }));
         let (tx, rx) = channel::<Cmd>();
         *TRIGGER.lock().unwrap() = Some(tx.clone());
         let (sh, target, tx2) = (shared.clone(), notify.0 as isize, tx.clone());
@@ -80,13 +82,23 @@ impl WinNotifs {
                     Some(Cmd::Refresh) => again = true,
                     None => again = false,
                 }
+                // Windows makes its banner window for the first notification: hide it before it shows
+                crate::wintoast::look();
                 let v = match listener.GetNotificationsAsync(NotificationKinds::Toast).and_then(|op| op.join()) {
                     Ok(v) => { failed = false; v }
                     Err(e) => { if !std::mem::replace(&mut failed, true) { crate::modules::log(&format!("notifications: reading failed ({e})")); } continue; }
                 };
                 let mut list: Vec<WinNotif> = v.into_iter().filter_map(|n| read(&n)).collect();
+                // (looked up without the lock: the bar may be waiting for it)
+                let new: Vec<WinNotif> = {
+                    let s = sh.lock().unwrap();
+                    list.iter().filter(|n| s.primed && n.aumid.eq_ignore_ascii_case(MESSENGER) && !s.list.iter().any(|o| o.id == n.id)).cloned().collect()
+                };
+                let calls: Vec<(u32, Call)> = new.iter().filter_map(|n| Some((n.id, ringing(n)?))).collect();
                 let changed = {
                     let mut s = sh.lock().unwrap();
+                    s.calls.retain(|c| list.iter().any(|n| n.id == c.0));
+                    s.calls.extend(calls);
                     let fresh: Vec<u32> = list.iter().filter(|n| !s.list.iter().any(|o| o.id == n.id)).map(|n| n.id).collect();
                     list.extend(s.list.iter().filter(|n| n.id >= LOCAL).cloned());
                     list.sort_by_key(|n| -n.time_100ns);
@@ -163,6 +175,17 @@ fn subscribe_wnf() -> bool {
         any |= unsafe { f(&mut sub, name, 0, on_wnf, std::ptr::null(), std::ptr::null(), 0, 0) } >= 0;
     }
     any
+}
+
+/// Is this one of Messenger's a ringing call? Windows' database can have it a moment later than the
+/// list; if it never does, it is shown like a message.
+fn ringing(n: &WinNotif) -> Option<Call> {
+    for wait in [0, 60, 120, 200] {
+        if wait > 0 { std::thread::sleep(Duration::from_millis(wait)); }
+        if let Some(x) = toast_xml(&n.aumid).into_iter().find(|x| crate::toast_logic::is_toast(x, &n.title, &n.text)) { return crate::toast_logic::call(&x); }
+    }
+    crate::modules::log("notifications: a Messenger notification isn't in Windows' database; shown as a message");
+    None
 }
 
 // ---- opening a clicked notification

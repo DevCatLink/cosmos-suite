@@ -419,7 +419,7 @@ impl Session {
             None if on => {
                 if let Some(mx) = &self.mixer {
                     let m = &self.spec.mic;
-                    self.sources.push(audio::spawn(audio::Endpoint::Mic(m.device.clone()), mx.clone(), self.mic_track, audio::Voice { denoise: m.denoise, gate_db: m.gate_db, gain: m.gain }));
+                    self.sources.push(audio::spawn(audio::Endpoint::Mic(m.device.clone()), mx.clone(), self.mic_track, audio::Voice { denoise: m.denoise, gate_db: m.gate_db, gain: m.gain, ..Default::default() }));
                     self.mic = Some(self.sources.len() - 1);
                 }
             }

@@ -101,7 +101,7 @@ pub fn watch_dir() -> Option<std::path::PathBuf> {
 pub fn activity(i: &Arc<MusicInfo>, bar: windows::Win32::Foundation::HWND, msg: u32, actions: Vec<(String, String)>) -> crate::nowbar::Activity {
     use crate::nowbar::{Activity, Caps, MediaInfo, Source};
     Activity { id: format!("music:{}", i.title), source: Source::Music, icon: "\u{E8D6}".into(), title: i.title.clone(), text: i.artist.clone(),
-        progress: None, accent: None, actions, urgent: false, playing: i.playing, expires_ms: None, low: false, rec: None, load: None,
+        progress: None, busy: false, accent: None, actions, urgent: false, playing: i.playing, expires_ms: None, low: false, rec: None, load: None,
         media: Some(MediaInfo { app: "GalaxyStudio.Music".into(), app_name: "Cosmos Music".into(), pos_ms: i.pos_ms, dur_ms: i.dur_ms, at: i.at,
             caps: Caps { play_pause: true, next: true, prev: true, shuffle: true, repeat: true, seek: i.dur_ms > 0 },
             art: i.cover.as_deref().and_then(|c| art(c, bar, msg)), music: Some(i.clone()), ..Default::default() }) }

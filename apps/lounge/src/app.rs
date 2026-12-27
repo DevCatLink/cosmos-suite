@@ -13,12 +13,13 @@ use windows::Win32::Graphics::Gdi::{ClientToScreen, GetMonitorInfoW, InvalidateR
 use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+use crate::call::{self, Calls, Press, Seen};
 use crate::check::Check;
 use crate::config::{self, Settings, ZOOM_MAX, ZOOM_MIN};
 use crate::events::{Cmd, Ev};
 use crate::notify::{self, Badge, Tray};
 use crate::perf::Perf;
-use crate::policy::HOME;
+use crate::policy;
 use crate::recover::Recover;
 use crate::sheet::{self, Act};
 use crate::titlebar::{self, Hit, Renderer, TITLE_H, View};
@@ -43,8 +44,17 @@ const ENV_TRIES: u32 = 20;
 
 /// The tray icon couldn't be added (right after signing in, Explorer may still be busy): try again.
 const TIMER_TRAY: usize = 9;
+/// A mention came in the background: Discord's notification for it should have arrived by now.
+const TIMER_NOTIF: usize = 10;
+const NOTIF_WAIT_MS: u32 = 3_000;
+/// Right after loading, the page counts up to the mentions that were already there: those send no notification.
+const TITLE_SETTLE: Duration = Duration::from_secs(30);
+/// We say at most this often (and once per run) that Discord's own switch looks off.
+const NOTIF_HINTS: u32 = 3;
 /// `--check`: the page has had time to draw itself, or nothing came at all.
 const TIMER_CHECK: usize = 8;
+/// The next look at Discord's call buttons.
+const TIMER_CALL: usize = 11;
 const CHECK_DRAW_MS: u32 = 8_000;
 pub const CHECK_LIMIT_MS: u32 = 60_000;
 
@@ -106,6 +116,10 @@ pub struct App {
     unread: u32,
     /// The page plays sound (a call, a stream, a video).
     audio: bool,
+    /// A call in the Now Bar (call.rs).
+    calls: Calls,
+    /// The camera was to be switched on for the Now Bar: the next look says whether it is.
+    camera_asked: bool,
     /// Full screen was entered by the page (a stream or video), not with F11.
     page_fullscreen: bool,
     hover: Hit,
@@ -121,6 +135,9 @@ pub struct App {
     badge: Badge,
     notifs: VecDeque<Notif>,
     next_id: u64,
+    /// When the page was loaded last.
+    loaded_at: Option<Instant>,
+    notif_hinted: bool,
     downloads: VecDeque<(u64, PathBuf)>,
     confirm_logout: bool,
     sheet_closed_at: Option<Instant>,
@@ -144,9 +161,9 @@ impl App {
             hwnd, ws, cfg, session,
             upd: galaxy_update::Controller::new(util::APP, env!("CARGO_PKG_VERSION")),
             env: None, web: None, native_notifs: false, look_ok: true, env_tries: 0, page_shown: false, pending_clear: false, offline: None, browser_restarts: Vec::new(), recover: Recover::default(),
-            renderer, dpi, visible, minimized: false, active: visible, fullscreen: None, unread: 0, audio: false, page_fullscreen: false,
+            renderer, dpi, visible, minimized: false, active: visible, fullscreen: None, unread: 0, audio: false, calls: Calls::new(), camera_asked: false, page_fullscreen: false,
             hover: Hit::None, pressed: Hit::None, tracking: false, tracking_nc: false, start_max, hint: None,
-            tray: Tray::new(), tray_tries: 0, badge: Badge::new(), notifs: VecDeque::new(), next_id: 1, downloads: VecDeque::new(),
+            tray: Tray::new(), tray_tries: 0, badge: Badge::new(), notifs: VecDeque::new(), next_id: 1, loaded_at: None, notif_hinted: false, downloads: VecDeque::new(),
             confirm_logout: false, sheet_closed_at: None, perf: perf.then(Perf::default), quitting: false,
             check: None, trim_waiting: false, trimmed: false,
         };
@@ -271,6 +288,7 @@ impl App {
         if self.quitting { return; }
         self.quitting = true;
         sheet::close();
+        self.calls.end();
         if self.fullscreen.is_some() && self.visible { self.toggle_fullscreen(); }
         config::save(&self.cfg);
         self.save_window();
@@ -282,6 +300,7 @@ impl App {
 
     /// Session end: keep what we know, the process is about to be ended.
     pub fn end_session(&mut self) {
+        self.calls.end();
         config::save(&self.cfg);
         self.save_window();
     }
@@ -375,6 +394,7 @@ impl App {
             autostart: config::autostart_enabled(),
             notifications: self.cfg.notifications,
             native_notifications: self.native_notifs || self.web.is_none(),
+            notif_setup: self.notif_setup(),
             galaxy_look: self.cfg.galaxy_look,
             look_ok: self.look_ok,
             zoom: self.cfg.zoom_pct,
@@ -428,6 +448,11 @@ impl App {
                 self.cfg.notifications = !self.cfg.notifications;
                 self.apply_notifications();
                 config::save(&self.cfg);
+            }
+            Act::NotifSettings => {
+                sheet::close();
+                self.open_notif_settings();
+                return None;
             }
             Act::GalaxyLook => {
                 self.cfg.galaxy_look = !self.cfg.galaxy_look;
@@ -484,6 +509,7 @@ impl App {
                         Err(e) => return Some(self.engine_error(&e.to_string())),
                     }
                     self.env_tries = 0;
+                    if policy::own_page() && let Some(c) = &self.check { w.serve_check_page(&c.page_dir()); }
                     self.web = Some(w);
                     self.open_home();
                     self.apply_layout();
@@ -494,6 +520,7 @@ impl App {
             Ev::Title(t) => {
                 let n = util::unread_from_title(&t);
                 if n != self.unread {
+                    if n > self.unread { self.mentioned(); }
                     self.unread = n;
                     self.badge.set(self.hwnd, n);
                     self.update_tray();
@@ -501,6 +528,7 @@ impl App {
                 }
             }
             Ev::NavDone(offline) => {
+                self.loaded_at = Some(Instant::now());
                 if let Some(c) = self.check.as_mut() {
                     if c.first_page_ms.is_none() && !offline { c.first_page_ms = Some(c.started.elapsed().as_millis()); }
                     self.page_shown = true;
@@ -512,7 +540,7 @@ impl App {
                     self.pending_clear = false;
                     if !self.web.as_ref().is_some_and(|w| w.clear_profile()) {
                         self.show_hint("Couldn't sign out: WebView2 is too old".into());
-                        if let Some(w) = &self.web { w.navigate(HOME); }
+                        if let Some(w) = &self.web { w.navigate(policy::home()); }
                     }
                 } else if offline {
                     let n = self.offline.unwrap_or(0);
@@ -560,12 +588,14 @@ impl App {
             Ev::Hint(t) => self.show_hint(t),
             Ev::Audio(on) => {
                 self.audio = on;
+                if on { self.watch_calls(call::LOOK_MS); }
                 // a call starts while trimmed: no trimming until it is quiet again
                 if on && self.trimmed {
                     self.stop_trim();
                     self.apply_layout();
                 }
             }
+            Ev::Call { seen, press } => self.call_seen(seen, press),
             Ev::PageFullscreen(on) => {
                 // a stream or video fills the screen; leaving it goes back unless F11 was on before
                 if on && self.fullscreen.is_none() { self.page_fullscreen = true; self.toggle_fullscreen(); }
@@ -588,6 +618,11 @@ impl App {
                 self.notifs.clear();
                 notify::clear_all();
                 self.unread = 0;
+                // Discord's own switch went with its data
+                self.cfg.discord_notified = false;
+                self.cfg.notif_hints = 0;
+                self.notif_hinted = false;
+                config::save(&self.cfg);
                 self.badge.set(self.hwnd, 0);
                 self.update_tray();
                 self.open_home();
@@ -646,6 +681,7 @@ impl App {
         if self.browser_restarts.len() >= 3 { return Some(self.engine_error("the browser process keeps stopping")); }
         self.browser_restarts.push(Instant::now());
         if let Some(w) = self.web.take() { w.close(); }
+        self.calls.end();
         self.env = None;
         self.stop_retry();
         self.page_shown = false;
@@ -660,7 +696,34 @@ impl App {
         None
     }
 
+    /// Notifications are on here, but Discord never sent one: its own switch is probably still off.
+    fn notif_setup(&self) -> bool { self.cfg.notifications && !self.cfg.discord_notified && self.web.as_ref().is_some_and(|w| w.signed_in()) }
+
+    fn may_hint_notifs(&self) -> bool { !self.notif_hinted && self.cfg.notif_hints < NOTIF_HINTS && self.check.is_none() && self.notif_setup() }
+
+    /// The number of mentions went up. In the background Discord also sends a notification then, unless they
+    /// are switched off there; the page can't be asked, so wait a moment and see.
+    fn mentioned(&self) {
+        let away = !self.visible || self.minimized || !self.active;
+        if away && self.loaded_at.is_some_and(|t| t.elapsed() > TITLE_SETTLE) && self.may_hint_notifs() {
+            unsafe { SetTimer(Some(self.hwnd), TIMER_NOTIF, NOTIF_WAIT_MS, None); }
+        }
+    }
+
+    /// Discord's page with the switch "Desktop Notifications". Loading it would end a call.
+    fn open_notif_settings(&mut self) {
+        match &self.web {
+            Some(w) if !self.audio && !self.calls.on() => { w.navigate(policy::NOTIF_SETTINGS); self.focus_page(); }
+            _ => self.show_hint("In Discord: User Settings > Notifications > Desktop Notifications".into()),
+        }
+    }
+
     fn on_notification(&mut self, n: ICoreWebView2Notification) {
+        if !self.cfg.discord_notified && self.check.is_none() {
+            self.cfg.discord_notified = true;
+            config::save(&self.cfg);
+            self.refresh_sheet();
+        }
         if !self.cfg.notifications {
             unsafe { let _ = n.ReportClosed(); }
             return;
@@ -675,6 +738,7 @@ impl App {
         web::on_notification_closed(&n, id);
         let shown = notify::show_message(&self.session, id, &title, &body, silent)
             || self.tray.balloon(self.hwnd, &title, &body); // toasts unavailable: at least a tray balloon
+        if let Some(c) = self.check.as_mut() { c.toast = Some(shown); }
         if shown {
             unsafe { let _ = n.ReportShown(); }
             self.notifs.push_back(Notif { id, tag, n });
@@ -700,8 +764,48 @@ impl App {
         None
     }
 
+    /// Looks for a call from now on, first after `ms`.
+    fn watch_calls(&mut self, ms: u32) {
+        if self.check.is_some() { return; }
+        self.calls.heard();
+        unsafe { SetTimer(Some(self.hwnd), TIMER_CALL, ms, None); }
+    }
+
+    /// A button of the call in the Now Bar.
+    fn live_action(&mut self, action: &str) {
+        let press = Press::from_action(action);
+        // what to share is picked in Lounge's window, and the browser asks only while it can be seen
+        if let Some(Press::Screen(_)) = press { self.show_window(); }
+        match (press, &self.web) {
+            (Some(p), Some(w)) if w.on_discord() => w.call_buttons(Some(p)),
+            _ => self.show_window(),
+        }
+    }
+
+    /// What Discord's call buttons say. `press`: one was to be pressed for the Now Bar.
+    fn call_seen(&mut self, seen: Option<Seen>, press: Option<Press>) {
+        let Some(press) = press else {
+            // Discord wants to show a preview of the camera first: that is confirmed in its window
+            if std::mem::take(&mut self.camera_asked) && seen.as_ref().is_some_and(|s| s.camera == Some(false)) { self.show_window(); }
+            return self.calls.look(seen);
+        };
+        // Discord redraws its buttons a moment after the click
+        self.watch_calls(call::SOON_MS);
+        self.camera_asked = press == Press::Camera(true);
+        if seen.is_some_and(|s| s.pressed) {
+            if press == Press::HangUp { self.calls.hung_up(); }
+        } else {
+            self.show_window();
+            self.show_hint("Discord's button wasn't there. Please use it here".into());
+        }
+    }
+
     /// A second launch: toast clicks (`galaxylounge:` URLs) or just starting the app again.
     pub fn handle_args(&mut self, args: &[String]) {
+        if let [flag, id, action, ..] = args && flag == call::FLAG {
+            if id == call::ID { self.live_action(action); }
+            return;
+        }
         let mut acted = false;
         for a in args {
             if a == notify::TEST_FLAG {
@@ -719,6 +823,7 @@ impl App {
                     self.show_window();
                     if let Some(x) = self.notifs.iter().find(|x| x.id == id) { unsafe { let _ = x.n.ReportClicked(); } }
                 }
+                "notif-settings" => { self.show_window(); self.open_notif_settings(); }
                 "open" => {
                     // only files this run downloaded, and never programs
                     if let Some((_, p)) = self.downloads.iter().find(|(i, _)| *i == id)
@@ -739,7 +844,7 @@ impl App {
             TIMER_HINT => { unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_HINT); } self.hint = None; self.invalidate(); }
             TIMER_RETRY => {
                 unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_RETRY); }
-                if let Some(w) = &self.web { w.navigate(HOME); }
+                if let Some(w) = &self.web { w.navigate(policy::home()); }
             }
             TIMER_HOME => {
                 unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_HOME); }
@@ -749,17 +854,33 @@ impl App {
                 unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_ENV); }
                 if let Err(e) = web::create_env(self.env_tries <= ENV_TRIES) { web::post_start_error(e); }
             }
+            TIMER_NOTIF => {
+                unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_NOTIF); }
+                if self.may_hint_notifs() && notify::show_switch_hint(&self.session) {
+                    self.notif_hinted = true;
+                    self.cfg.notif_hints += 1;
+                    config::save(&self.cfg);
+                }
+            }
             TIMER_TRAY => {
                 unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_TRAY); }
                 self.update_tray();
             }
             TIMER_TRIM => {
                 // the timer goes on while a call or stream is heard, and tries again later
-                if let (false, Some(w)) = (self.audio, &self.web) {
+                if let (false, Some(w)) = (self.audio || self.calls.on(), &self.web) {
                     w.set_low_memory(true);
                     self.trimmed = true;
                     self.trim_waiting = false;
                     unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_TRIM); }
+                }
+            }
+            TIMER_CALL => {
+                if self.audio { self.calls.heard(); }
+                if self.calls.watching() { unsafe { SetTimer(Some(self.hwnd), TIMER_CALL, call::LOOK_MS, None); } } else { unsafe { let _ = KillTimer(Some(self.hwnd), TIMER_CALL); } }
+                match &self.web {
+                    Some(w) if w.on_discord() => w.call_buttons(None),
+                    _ => self.calls.look(None),
                 }
             }
             TIMER_CHECK => {

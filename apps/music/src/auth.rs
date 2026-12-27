@@ -24,7 +24,9 @@ user-follow-modify playlist-read-private playlist-read-collaborative playlist-mo
 pub struct Tokens { pub client_id: String, pub access: String, refresh: String, expires_unix: i64 }
 
 impl Tokens {
-    pub fn expired(&self) -> bool { now_unix() >= self.expires_unix }
+    /// Still valid for so many seconds?
+    pub fn lasts(&self, s: i64) -> bool { now_unix() + s < self.expires_unix }
+    pub fn minutes_left(&self) -> i64 { (self.expires_unix - now_unix()) / 60 }
     pub fn same_sign_in(&self, o: &Tokens) -> bool { self.refresh == o.refresh }
 }
 

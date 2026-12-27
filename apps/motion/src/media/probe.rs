@@ -19,6 +19,7 @@ pub const ALL_STREAMS: u32 = MF_SOURCE_READER_ALL_STREAMS.0 as u32;
 pub struct Probe {
     pub duration: f64,
     pub has_video: bool,
+    pub has_audio: bool,
     pub w: u32,
     pub h: u32,
     pub fps: f64,
@@ -73,6 +74,7 @@ pub fn probe(path: &Path) -> Result<Probe> {
             }
             if let Ok(rot) = t.GetUINT32(&MF_MT_VIDEO_ROTATION) { p.rotation = (rot / 90) % 4; }
         }
+        p.has_audio = r.GetNativeMediaType(MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32, 0).is_ok();
     }
     if p.has_video {
         let start = super::mp4::starts_of(path).video;

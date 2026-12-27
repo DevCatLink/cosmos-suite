@@ -1,0 +1,7 @@
+GalaxyAIEngineLarge.exe loads ggml-hexagon.dll from Qualcomm's GenieX 0.14.0 (llama_cpp folder of its Windows ARM64 package).
+That file and the signed libggml-htp-*.so beside it are used as they are. They share C structures with our ggml-base.dll, so
+both have to come from the same llama.cpp:
+
+https://github.com/ggml-org/llama.cpp commit 223a76a1f31bb95728a96ea5278a11c5f469a9c3 (ggml 1.3.0), plus expert-cache.patch here.
+
+With another GenieX version: take the commit from third-party/llama.cpp of that version's tag, and port the patch.

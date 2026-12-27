@@ -295,6 +295,14 @@ def g_notes(small):
     return [S(page), FS(pen, 1.1), S("M8.2,8 H13.8", 1.6), S("M8.2,11.8 H12.4", 1.6)]
 
 
+def g_trade(small):
+    # two candles of a price chart, and the line going up over them
+    if small:
+        return [F(rrect(4.4, 12.6, 8.6, 20.6, 1.2)), F(rrect(12.2, 9.6, 16.4, 17.6, 1.2)), S("M4.4,8.4 L10.2,4.6"), S("M18.8,3.6 V13")]
+    return [S("M6.4,11 V20.8", 1.6), F(rrect(4.2, 13, 8.6, 18.6, 1.2)), S("M12,8.4 V18.4", 1.6), F(rrect(9.8, 10.4, 14.2, 16, 1.2)),
+            S("M17.6,3.4 V14.4", 1.6), F(rrect(15.4, 5.4, 19.8, 11.6, 1.2))]
+
+
 AI = ("#7C5CFF", "#3E91FF")   # Cosmos AI gradient (top-left -> bottom-right)
 APPS = [
     # key, display name, colour (or gradient), glyph
@@ -322,6 +330,7 @@ APPS = [
     ("relay", "Relay", "#14B8A6", g_relay),
     ("lock", "Lock", "#3E91FF", g_lock),
     ("notes", "Notes", ("#FF9A3D", "#FF5470"), g_notes),
+    ("trade", "Trade", ("#19C3B2", "#2F6BFF"), g_trade),
 ]
 
 # ---------------------------------------------------------------------------------------------

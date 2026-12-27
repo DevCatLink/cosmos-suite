@@ -4,7 +4,13 @@
 //   GalaxyAIEngineNPU <model.gguf> --sdk <folder with geniex.dll> [--device npu|hybrid|gpu|cpu] [--ctx N]
 //                     [--ubatch N] [--power 0..7] [--file requests.jsonl] [--log] [--limit seconds]
 // With --file it answers the requests in that file and ends (for measuring), and --limit ends it after that time or
-// when memory runs out. Otherwise it ends when stdin closes.
+// when memory runs out. Otherwise it ends when stdin closes. For measuring there are also, per request: "raw" (the whole
+// prompt with its control tokens), "piece" (reads the prompt in pieces of that many characters, with "pause" ms between
+// them) and "keep" (goes on from what it has read). --journal <file> writes every step to the disk before it begins,
+// so that it is still there after a sudden restart of the PC.
+//
+// The agent's requests ("parts", "until", "max":0, see engine.cpp) work here too. "state" is not needed: reading the
+// fixed part again takes the NPU two seconds.
 #define NOMINMAX
 #include <windows.h>
 #include <psapi.h>
@@ -35,6 +41,15 @@ static void send(const json & j) {
     fflush(stdout);
 }
 
+static HANDLE g_journal = INVALID_HANDLE_VALUE;
+static void note(const json & j) {
+    if (g_journal == INVALID_HANDLE_VALUE) return;
+    const std::string s = j.dump(-1, ' ', false, json::error_handler_t::replace) + "\r\n";
+    DWORD n = 0;
+    WriteFile(g_journal, s.data(), (DWORD) s.size(), &n, nullptr);
+    FlushFileBuffers(g_journal);
+}
+
 static std::string utf8(const wchar_t * w) {
     const int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
     std::string s(n > 0 ? n - 1 : 0, 0);
@@ -46,6 +61,15 @@ static std::string utf8(const wchar_t * w) {
 static std::string plain(std::string s) {
     for (const char * mark : {"<|", "|>"})
         for (size_t p = 0; (p = s.find(mark, p)) != std::string::npos; p += 3) s.insert(p + 1, " ");
+    return s;
+}
+
+/// The same for the agent's texts, which may be programs: only what the model really takes for a mark is broken up.
+/// These are all control and user-defined tokens of Gemma 4.
+static std::string unmarked(std::string s) {
+    for (const char * mark : {"<pad>", "<eos>", "<bos>", "<unk>", "<mask>", "<|tool>", "<tool|>", "<|think|>", "<|turn>", "<turn|>", "<|image>", "<|audio>",
+        "<|image|>", "<|audio|>", "<image|>", "<audio|>", "<|video|>", "<|tool_call>", "<tool_call|>", "<|tool_response>", "<tool_response|>", "<|\"|>", "<|channel>", "<channel|>"})
+        for (size_t p = 0; (p = s.find(mark, p)) != std::string::npos; p += 2) s.insert(p + 1, " ");
     return s;
 }
 
@@ -124,7 +148,7 @@ static size_t whole(const std::string & s) {
     return s.size();
 }
 
-struct Answer { long long id; Clock::time_point start; double first = 0; int pieces = 0; std::string text; bool stopped = false; };
+struct Answer { long long id; Clock::time_point start; double first = 0; int pieces = 0; std::string text; bool stopped = false; std::string until, all; bool ended = false; bool quiet = false; };
 static bool on_token(const char * t, void * p) {
     auto * a = (Answer *) p;
     g_patience = 40;
@@ -132,9 +156,12 @@ static bool on_token(const char * t, void * p) {
     if (g_cancel >= a->id) a->stopped = true;
     if (a->stopped) return false;
     if (!a->pieces++) a->first = since(a->start);
+    if (a->quiet) return true;
+    a->all += t;
     a->text += t;
     if (const size_t w = whole(a->text)) { send({{"id", a->id}, {"t", a->text.substr(0, w)}}); a->text.erase(0, w); }
-    return true;
+    if (!a->until.empty() && a->all.size() >= a->until.size() && a->all.find(a->until, a->all.size() - std::min(a->all.size(), a->until.size() + strlen(t))) != std::string::npos) a->ended = true;
+    return !a->ended;
 }
 
 int wmain(int argc, wchar_t ** argv) {
@@ -163,8 +190,9 @@ int wmain(int argc, wchar_t ** argv) {
         if (o == L"--ubatch") n_ubatch = _wtoi(v);
         if (o == L"--power") power = _wtoi(v);
         if (o == L"--limit") limit = _wtoi(v);
+        if (o == L"--journal") g_journal = CreateFileW(v, FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_FLAG_WRITE_THROUGH, nullptr);
     }
-    auto fail = [](const char * what, int code, const char * why = "") { send({{"fatal", what}, {"code", code}, {"why", why ? why : ""}}); return 1; };
+    auto fail = [](const char * what, int code, const char * why = "") { const json j = {{"fatal", what}, {"code", code}, {"why", why ? why : ""}}; send(j); note(j); return 1; };
 
     std::ifstream f;
     if (file.empty()) {
@@ -232,8 +260,10 @@ int wmain(int argc, wchar_t ** argv) {
     json ready = {{"ready", true}, {"load_ms", (int) (since(t0) * 1000)}, {"device", device}, {"device_id", ro.device_id ? ro.device_id : ""}, {"ngl", ro.ngl}};
     ready.update(use());
     send(ready);
+    note(ready);
 
     g_patience = 0;
+    std::string before; // the last request of the agent and its answer: what the model has read
     while (true) {
         json q;
         {
@@ -243,7 +273,11 @@ int wmain(int argc, wchar_t ** argv) {
             q = std::move(g_queue.front());
             g_queue.pop_front();
         }
-        const std::string prompt = "<|turn>system\n" + plain(q.value("system", "")) + "<turn|>\n<|turn>user\n" + plain(q.value("user", "")) + "<turn|>\n<|turn>model\n";
+        const bool parts = q.contains("parts") && q["parts"].is_array();
+        std::string joined;
+        if (parts) for (const auto & p : q["parts"]) if (p.is_array() && p.size() == 2 && p[0].is_string() && p[1].is_boolean())
+            joined += p[1].get<bool>() ? p[0].get<std::string>() : unmarked(p[0].get<std::string>());
+        const std::string prompt = parts ? joined : q.contains("raw") ? q.value("raw", "") : "<|turn>system\n" + plain(q.value("system", "")) + "<turn|>\n<|turn>user\n" + plain(q.value("user", "")) + "<turn|>\n<|turn>model\n";
         geniex_SamplerConfig sc{};
         sc.temperature = q.value("temp", 0.0f);
         sc.top_k = 64;
@@ -251,13 +285,50 @@ int wmain(int argc, wchar_t ** argv) {
         sc.seed = q.value("seed", 1);
         sc.set_fields = GENIEX_SAMPLER_FIELD_TEMPERATURE;
         geniex_GenerationConfig gc{};
-        gc.max_tokens = q.value("max", 800);
+        const int max_new = q.value("max", 800);
+        gc.max_tokens = std::max(1, max_new);
         gc.sampler_config = &sc;
         const char * ends[] = {"<turn|>"};
         gc.stop = ends; gc.stop_count = 1;
-        p_llm_reset(llm);
+        bool keep = q.value("keep", false);
+        if (parts) {
+            // Gemma remembers the nearest words in more detail and forgets those details further back. After dropping more than a
+            // few words of what it has read, it has to read everything again.
+            size_t same = 0;
+            while (same < before.size() && same < prompt.size() && before[same] == prompt[same]) same++;
+            keep = same > 0 && before.size() - same < 600;
+        }
+        if (!keep) p_llm_reset(llm);
+        before.clear();
+        note({{"begin", q.value("id", 0LL)}, {"name", q.value("name", "")}});
+        // a long prompt in pieces: each time a longer beginning of it, of which GenieX reads only the new part
+        const auto t1 = Clock::now();
+        double paused = 0;
+        long long ahead = 0;
+        if (const size_t piece = q.value("piece", 0); piece > 0) for (size_t n = piece; n < prompt.size(); n += piece) {
+            while (n < prompt.size() && ((unsigned char) prompt[n] & 0xC0) == 0x80) n++;
+            const std::string part = prompt.substr(0, n);
+            geniex_GenerationConfig g1{};
+            g1.max_tokens = 1; g1.sampler_config = &sc;
+            geniex_LlmGenerateInput i1{};
+            i1.prompt_utf8 = part.c_str(); i1.config = &g1; i1.on_token = [](const char *, void *) { return true; };
+            geniex_LlmGenerateOutput o1{};
+            g_patience = 60;
+            r = p_llm_generate(llm, &i1, &o1);
+            g_patience = 0;
+            if (o1.full_text) p_free(o1.full_text);
+            if (r) { note({{"piece", n}, {"error", r}}); break; }
+            ahead += o1.profile_data.prompt_tokens;
+            const int ms = q.value("pause", 0);
+            Sleep(ms);
+            paused += ms / 1000.0;
+        }
+        const double pieces = since(t1);
         Answer a{q.value("id", 0LL), Clock::now()};
-        g_patience = 60;
+        a.until = q.value("until", "");
+        a.quiet = max_new == 0;
+        if (g_cancel >= a.id) { send({{"id", a.id}, {"done", "cancel"}}); continue; }
+        g_patience = parts ? 180 : 60; // the agent's chats are much longer
         geniex_LlmGenerateInput gi{};
         gi.prompt_utf8 = prompt.c_str(); gi.config = &gc; gi.on_token = on_token; gi.user_data = &a;
         geniex_LlmGenerateOutput go{};
@@ -266,14 +337,18 @@ int wmain(int argc, wchar_t ** argv) {
         const double all = since(a.start);
         g_patience = 0;
         const auto & d = go.profile_data;
-        const char * end = a.stopped ? "cancel" : r == GENIEX_ERROR_LLM_GENERATION_PROMPT_TOO_LONG ? "long"
+        const char * end = a.stopped ? "cancel" : a.ended || (a.quiet && !r) ? "stop" : (r == GENIEX_ERROR_LLM_TOKENIZATION_CONTEXT_LENGTH && !a.pieces) || r == GENIEX_ERROR_LLM_GENERATION_PROMPT_TOO_LONG ? "long"
             : r == GENIEX_ERROR_LLM_TOKENIZATION_CONTEXT_LENGTH || (!r && d.generated_tokens >= gc.max_tokens) ? "length" : r ? "error" : "stop";
         json done = {{"id", a.id}, {"done", end}, {"in", d.prompt_tokens}, {"in_s", a.first}, {"out", d.generated_tokens}, {"out_s", all - a.first}, {"in_per_s", d.prefill_speed}, {"out_per_s", d.decoding_speed}};
-        if (r) done["why"] = why(r);
+        if (r && !a.ended && !a.stopped) done["why"] = why(r);
+        if (parts && (!r || a.ended || a.stopped)) before = prompt + a.all;
         done.update(use());
         done["cpu_s"] = (double) done["cpu_s"] - cpu; // processor seconds for this answer: what the NPU takes over
         if (limit > 0) done["low_mb"] = g_low.exchange(~0ULL);
+        if (pieces > 0.01) { done["pieces_in"] = ahead; done["pieces_s"] = pieces; done["paused_s"] = paused; }
         send(done);
+        done["name"] = q.value("name", ""); done["total_in"] = d.total_prompt_tokens; done["answer"] = go.full_text ? go.full_text : "";
+        note(done);
         if (go.full_text) p_free(go.full_text);
     }
     fflush(stdout);

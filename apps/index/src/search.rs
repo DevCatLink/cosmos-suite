@@ -30,8 +30,28 @@ impl Hit {
 
 fn file_name(p: &Path) -> String { crate::lang::fold(&p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()) }
 
-/// Share of `terms` found in `s`.
-fn share(s: &str, terms: &[Finder]) -> f32 { terms.iter().filter(|t| t.find(s.as_bytes()).is_some()).count() as f32 / terms.len() as f32 }
+/// How well `t` is found in the folded text `s`: 1 as a word of its own, 0.9 at the beginning of a
+/// longer word ("cat" in "cats"), 0.7 inside one ("cat" in "education"), 0 not at all.
+fn found(s: &str, t: &Finder) -> f32 {
+    let (b, n) = (s.as_bytes(), t.needle().len());
+    let word = |c: u8| c.is_ascii_alphanumeric() || c >= 0x80;
+    let mut best = 0.0f32;
+    // a short term can be in thousands of places in a book: the first ones are enough to tell
+    for i in t.find_iter(b).take(200) {
+        let start = i == 0 || !word(b[i - 1]);
+        let end = b.get(i + n).is_none_or(|c| !word(*c));
+        best = best.max(match (start, end) { (true, true) => return 1.0, (true, false) => 0.9, _ => 0.7 });
+    }
+    best
+}
+
+/// Share of `terms` found in `s`, whole words counting most.
+fn share(s: &str, terms: &[Finder]) -> f32 { terms.iter().map(|t| found(s, t)).sum::<f32>() / terms.len() as f32 }
+
+/// Best first; equal ones always in the same order (by name, then folder), not in a new one each time.
+fn order(hits: &mut [Hit]) {
+    hits.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| file_name(&a.path).cmp(&file_name(&b.path))).then_with(|| a.path.cmp(&b.path)));
+}
 
 impl Core {
     pub fn open() -> Core {
@@ -74,7 +94,7 @@ impl Core {
             }
             hits.extend(self.search_docs(q, &terms)?.into_iter().filter(|h| want(h.kind)));
         }
-        hits.sort_by(|a, b| b.score.total_cmp(&a.score));
+        order(&mut hits);
         hits.truncate(limit.max(1));
         for h in &mut hits { self.add_snippet(h, &terms); }
         Ok(hits)
@@ -203,4 +223,30 @@ pub fn hits_json(hits: &[Hit]) -> Value {
         if !h.why.is_empty() { v["why"] = json!(h.why.join("+")); }
         v
     }).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whole_words_first() {
+        let f = |s: &str, t: &str| found(s, &Finder::new(t.as_bytes()));
+        assert_eq!(f("education of a cat", "cat"), 1.0);
+        assert_eq!(f("cats and dogs", "cat"), 0.9);
+        assert_eq!(f("education", "cat"), 0.7);
+        assert_eq!(f("stromrechnung mai", "rechnung"), 0.7);
+        assert_eq!(f("my_cat-2024.jpg", "cat"), 1.0);
+        assert_eq!(f("dogs", "cat"), 0.0);
+        assert_eq!(share("a cat", &[Finder::new("cat"), Finder::new("dog")]), 0.5);
+    }
+
+    #[test]
+    fn equal_hits_keep_their_order() {
+        let hit = |p: &str, score| Hit { score, ..Hit::new(Path::new(p), "file") };
+        let mut v = vec![hit("C:\\b\\x.txt", 0.7), hit("C:\\a\\z.txt", 0.7), hit("C:\\a\\x.txt", 0.7), hit("C:\\a\\last.txt", 0.9)];
+        order(&mut v);
+        let names: Vec<_> = v.iter().map(|h| h.path.to_string_lossy().to_string()).collect();
+        assert_eq!(names, ["C:\\a\\last.txt", "C:\\a\\x.txt", "C:\\b\\x.txt", "C:\\a\\z.txt"]);
+    }
 }

@@ -18,7 +18,7 @@ enum Do {
     Run(&'static str),
     OpenNewTab, OpenNewWindow, OpenWith, Sibling(&'static str, Vec<String>), Share, Email, Compress, CompressRar, Extract, ExtractSelected, OpenInsideWith,
     Pin(PathBuf), Unpin(PathBuf), Terminal(PathBuf), Explorer(PathBuf, bool), Native, Restore, EmptyBin,
-    View(ViewMode), Sort(SortBy), Group(GroupBy), New(chrome::NewFile), Shortcut, PasteLink, Admin, Background, OpenLocation(PathBuf),
+    View(ViewMode), Sort(SortBy), Group(GroupBy), New(chrome::NewFile), Shortcut, PasteLink, Scan(crate::fs::scan::Kind), Admin, Background, OpenLocation(PathBuf),
 }
 
 thread_local! {
@@ -161,11 +161,14 @@ fn item_menu(ui: &mut Ui, app: &mut App, k: usize, items: &[u32], todo: &mut Opt
         if n == 1 && kinds[0] == Kind::Image && row(ui, ic::PHOTO, "Set as desktop background", "", TEXT) { *todo = Some(Do::Background); }
         if row(ui, ic::LINK, if n == 1 { "Create shortcut" } else { "Create shortcuts" }, "", TEXT) { *todo = Some(Do::Shortcut); }
         if row(ui, ic::LINK, "Copy as path", "Ctrl+Shift+C", TEXT) { *todo = Some(Do::Run("copy_path")); }
+        if n == 1 && kinds[0] != Kind::Folder && row(ui, ic::CHECK, "Checksum (SHA-256)", "", TEXT) { *todo = Some(Do::Run("checksum")); }
         if one_dir {
             let pinned = app.settings.pinned.contains(&paths[0]);
             if row(ui, if pinned { ic::UNPIN } else { ic::PIN }, if pinned { "Unpin from sidebar" } else { "Pin to sidebar" }, "", TEXT) {
                 *todo = Some(if pinned { Do::Unpin(paths[0].clone()) } else { Do::Pin(paths[0].clone()) });
             }
+            if row(ui, ic::COPY, "Find copies in it", "", TEXT) { *todo = Some(Do::Scan(crate::fs::scan::Kind::Copies)); }
+            if row(ui, ic::SEARCH, "Biggest files in it", "", TEXT) { *todo = Some(Do::Scan(crate::fs::scan::Kind::Biggest)); }
             if row(ui, ic::NEW_WINDOW, "Open in new window", "", TEXT) { *todo = Some(Do::OpenNewWindow); }
             if terminal().is_some() && row(ui, ic::TERMINAL, "Open in Terminal", "", TEXT) { *todo = Some(Do::Terminal(paths[0].clone())); }
         }
@@ -217,6 +220,8 @@ fn background_menu(ui: &mut Ui, app: &mut App, k: usize, todo: &mut Option<Do>) 
             for f in chrome::new_files() { if row(ui, ic::EDIT, &format!("New {}", short(&f.label)), "", TEXT) { *todo = Some(Do::New(f)); } }
             if row(ui, ic::SELECT_ALL, "Select all", "Ctrl+A", TEXT) { *todo = Some(Do::Run("select_all")); }
             if row(ui, "", "Invert selection", "", TEXT) { *todo = Some(Do::Run("invert")); }
+            if row(ui, ic::COPY, "Find copies in here", "", TEXT) { *todo = Some(Do::Scan(crate::fs::scan::Kind::Copies)); }
+            if row(ui, ic::SEARCH, "Biggest files in here", "", TEXT) { *todo = Some(Do::Scan(crate::fs::scan::Kind::Biggest)); }
             let pinned = app.settings.pinned.contains(&dir);
             if row(ui, if pinned { ic::UNPIN } else { ic::PIN }, if pinned { "Unpin this folder" } else { "Pin this folder" }, "", TEXT) {
                 *todo = Some(if pinned { Do::Unpin(dir.clone()) } else { Do::Pin(dir.clone()) });
@@ -292,6 +297,11 @@ fn run(app: &mut App, k: usize, items: &[u32], d: Do, pos: egui::Pos2) {
         Do::Group(g) => app.set_group(g),
         Do::New(f) => chrome::new_file(app, &f),
         Do::Shortcut => app.create_shortcuts(),
+        Do::Scan(kind) => {
+            if let Some(p) = paths.first() { app.open_location(Loc::Folder(p.clone())); }
+            let hidden = app.settings.show_hidden;
+            app.pane_mut().start_scan(kind, hidden);
+        }
         Do::PasteLink => app.paste_link(),
         Do::Admin => if let Some(p) = paths.first() { crate::shell::extra::run_as_admin(app.hwnd, p.clone()); },
         Do::Background => if let Some(p) = paths.first() { crate::shell::extra::set_background(p.clone()); app.toast("Set as desktop background"); },

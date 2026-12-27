@@ -705,11 +705,13 @@ fn a_recorded_backup_copy_is_corrected() {
 #[test]
 fn galaxy_ai_brings_its_helper_programs() {
     assert_eq!(galaxy_update::suite::display_name("Chat"), "Cosmos AI");
-    for f in ["GalaxyChat.exe", "GalaxyAI.exe", "GalaxyAIEngine.exe", "GalaxyAIEngineNPU.exe", "LICENSES.txt", "WebView2Loader.dll", "HOW TO USE.md"] {
+    for f in ["GalaxyChat.exe", "GalaxyAI.exe", "GalaxyAIEngine.exe", "GalaxyAIEngineNPU.exe", "GalaxyAIEngineGPU.exe", "GalaxyAIEngineDraw.exe", "GalaxyAIEngineDrawGPU.exe",
+        "csharp/csc.exe", "csharp/csc.exe.config", "csharp/System.Memory.dll", "csharp/Support.cs", "csharp/app.manifest", "csharp/ThirdPartyNotices.rtf", "LICENSES.txt", "WebView2Loader.dll", "HOW TO USE.md"] {
         assert!(publish::is_release_file(f, "Chat"), "{f}");
     }
-    for f in ["GalaxyAI.exe.old", "GalaxyAI.new.exe", "chattest.exe"] { assert!(!publish::is_release_file(f, "Chat"), "{f}"); }
+    for f in ["GalaxyAI.exe.old", "GalaxyAI.new.exe", "chattest.exe", "csharp/other.exe", "npu/geniex.dll", "npu-large/ggml-hexagon.dll"] { assert!(!publish::is_release_file(f, "Chat"), "{f}"); }
     assert!(!publish::is_release_file("GalaxyAI.exe", "Photo"));
+    assert!(publish::is_release_file("GalaxyFind.exe", "Index") && !publish::is_release_file("GalaxyFind.exe", "Files"));
 }
 
 /// Windows signs in with GalaxyShellGuard.exe while Cosmos Shell is on: it comes with the taskbar and

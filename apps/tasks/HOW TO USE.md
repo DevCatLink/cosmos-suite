@@ -88,3 +88,7 @@ Cosmos Settings does this at every start (its `sys/taskmgr.rs`):
    - Otherwise, delete the value with its own elevated helper. If `GalaxyTasksPreviousDebugger` exists, put that value back instead and delete `GalaxyTasksPreviousDebugger`.
 
 Cosmos Tasks opens Cosmos Settings with `GalaxySettings.exe --page diet` for Process diet.
+
+## What's new in 0.4.4
+
+- **Cosmos Camera** and **Cosmos Trade** are counted among the Cosmos apps.

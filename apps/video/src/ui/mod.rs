@@ -418,6 +418,7 @@ fn top_bar(ui: &mut Ui, app: &mut App) {
 /// "Save changes?" before closing or opening another project. Enter saves, Esc goes back.
 fn save_question(ctx: &egui::Context, app: &mut App) {
     let Some(to) = app.leaving.clone() else { return };
+    if app.leaving_export { export_question(ctx, app, to); return; }
     let (mut save, mut discard, mut cancel) = (false, false, false);
     let frame = egui::Frame::new().fill(bg(3)).corner_radius(R_CARD).inner_margin(sp::XL);
     let modal = egui::Modal::new(egui::Id::NULL.with("save-question")).frame(frame).show(ctx, |ui| {
@@ -453,6 +454,30 @@ fn save_question(ctx: &egui::Context, app: &mut App) {
     } else if cancel || modal.should_close() {
         app.leaving = None;
     }
+}
+
+/// The project is saved, but closing would throw away the running export. Enter and Esc keep it.
+fn export_question(ctx: &egui::Context, app: &mut App, to: crate::app::Leave) {
+    let Some((done, ..)) = app.export_progress else { app.leaving = None; return }; // finished meanwhile
+    let (mut stop, mut stay) = (false, false);
+    let frame = egui::Frame::new().fill(bg(3)).corner_radius(R_CARD).inner_margin(sp::XL);
+    let modal = egui::Modal::new(egui::Id::NULL.with("export-question")).frame(frame).show(ctx, |ui| {
+        ui.set_width(380.0);
+        ui.spacing_mut().item_spacing.y = sp::S;
+        ui.add(egui::Label::new(bold("Stop the export?", 17.0)).wrap());
+        ui.add(egui::Label::new(RichText::new(format!("The video is {:.0}% exported. If you close Cosmos Studio now, the export is cancelled.", done * 100.0)).color(MUTED).size(13.0)).wrap());
+        ui.add_space(sp::S);
+        let w = (ui.available_width() - sp::S) / 2.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = sp::S;
+            stop = ui.add_sized(vec2(w, CTRL_H), egui::Button::new(RichText::new("Stop and close").size(14.0)).fill(bg(4)).corner_radius(255)).clicked();
+            let r = accent_button(ui, "Keep exporting", vec2(w, CTRL_H));
+            if app.leaving_new { r.request_focus(); }
+            stay = r.clicked();
+        });
+    });
+    app.leaving_new = false;
+    if stop { app.leave_now(to); } else if stay || modal.should_close() { app.leaving = None; }
 }
 
 /// After a crash: "Restore unsaved changes?". Esc leaves the question for the next start.

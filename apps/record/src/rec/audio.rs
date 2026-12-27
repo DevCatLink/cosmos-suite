@@ -8,7 +8,7 @@
 //! the source's own cursor.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
@@ -78,6 +78,8 @@ struct SrcBuf {
     /// Interleaved stereo.
     data: VecDeque<f32>,
     cursor: Option<i64>,
+    /// Its source has ended: the next one takes the place.
+    free: bool,
 }
 
 struct MixState { srcs: Vec<SrcBuf>, emitted: i64, tracks: usize }
@@ -100,9 +102,20 @@ impl Mixer {
     pub fn add_source(&self, track: usize) -> usize {
         let mut st = self.st.lock().unwrap();
         let track = track.min(st.tracks - 1);
-        st.srcs.push(SrcBuf { track, start: 0, data: VecDeque::new(), cursor: None });
+        let new = SrcBuf { track, start: 0, data: VecDeque::new(), cursor: None, free: false };
+        if let Some(i) = st.srcs.iter().position(|s| s.free && s.data.is_empty()) { st.srcs[i] = new; return i; }
+        st.srcs.push(new);
         st.srcs.len() - 1
     }
+
+    /// `src` has ended and pushes nothing any more. What it left is still played.
+    pub fn remove_source(&self, src: usize) { self.st.lock().unwrap().srcs[src].free = true; }
+
+    /// Drop what `src` has pushed ahead.
+    pub fn silence(&self, src: usize) { let s = &mut self.st.lock().unwrap().srcs[src]; s.data.clear(); s.cursor = None; }
+
+    /// The next packet lands exactly at its own time.
+    fn resync(&self, src: usize) { self.st.lock().unwrap().srcs[src].cursor = None; }
 
     /// Place `frames` (interleaved stereo) captured at QPC `qpc`.
     pub fn push(&self, src: usize, qpc: i64, frames: &[f32]) {
@@ -196,6 +209,78 @@ impl Gate {
     }
 }
 
+// ---------- loudness ----------
+
+/// Never louder than `top`: a peak is turned down at once, then the loudness comes back slowly.
+/// Without it, two loud sounds together crackle.
+pub struct Limiter { top: f32, gain: f32 }
+
+impl Limiter {
+    pub fn new(top: f32) -> Self { Limiter { top, gain: 1.0 } }
+    pub fn process(&mut self, st: &mut [f32]) {
+        const BACK: f32 = 1.0 / (0.1 * RATE as f32); // 100 ms
+        for f in st.chunks_exact_mut(2) {
+            let x = f[0].abs().max(f[1].abs());
+            self.gain += (1.0 - self.gain) * BACK;
+            if x * self.gain > self.top { self.gain = self.top / x; }
+            f[0] *= self.gain;
+            f[1] *= self.gain;
+        }
+    }
+}
+
+/// Brings quiet and loud words closer together (a compressor): above -24 dB three times louder
+/// becomes less than one and a half times, then everything is lifted by 10 dB.
+pub struct Leveler { env: f32, limit: Limiter }
+
+impl Leveler {
+    pub fn new() -> Self { Leveler { env: 0.0, limit: Limiter::new(0.89) } }
+    pub fn process(&mut self, st: &mut [f32]) {
+        const ATTACK: f32 = 1.0 / (0.005 * RATE as f32);
+        const RELEASE: f32 = 1.0 / (0.150 * RATE as f32);
+        const FROM: f32 = 0.0631; // -24 dB
+        const LIFT: f32 = 3.162; // 10 dB
+        for f in st.chunks_exact_mut(2) {
+            let x = f[0].abs().max(f[1].abs());
+            self.env += (x - self.env) * if x > self.env { ATTACK } else { RELEASE };
+            let g = LIFT * if self.env > FROM { (self.env / FROM).powf(1.0 / 3.0 - 1.0) } else { 1.0 };
+            f[0] *= g;
+            f[1] *= g;
+        }
+        self.limit.process(st);
+    }
+}
+impl Default for Leveler { fn default() -> Self { Leveler::new() } }
+
+/// A gain that moves smoothly between two values, so nothing clicks.
+pub struct Ramp { gain: f32, hold: u32 }
+
+impl Ramp {
+    pub fn new(gain: f32) -> Self { Ramp { gain, hold: 0 } }
+    /// Push to talk: silent unless `on`, and a little longer after it.
+    pub fn talk(&mut self, on: bool, st: &mut [f32]) {
+        const STEP: f32 = 1.0 / (0.005 * RATE as f32);
+        for f in st.chunks_exact_mut(2) {
+            if on { self.hold = RATE / 5; } else { self.hold = self.hold.saturating_sub(1); }
+            self.gain = if self.hold > 0 { (self.gain + STEP).min(1.0) } else { (self.gain - STEP).max(0.0) };
+            f[0] *= self.gain;
+            f[1] *= self.gain;
+        }
+    }
+    /// `st` gets 12 dB quieter while there is a voice.
+    pub fn duck(&mut self, voice: &[f32], st: &mut [f32]) {
+        const LOW: f32 = 0.25;
+        const DOWN: f32 = (1.0 - LOW) / (0.04 * RATE as f32);
+        const UP: f32 = (1.0 - LOW) / (0.6 * RATE as f32);
+        for (v, f) in voice.chunks_exact(2).zip(st.chunks_exact_mut(2)) {
+            if v[0].abs().max(v[1].abs()) > 0.02 { self.hold = RATE * 2 / 5; } else { self.hold = self.hold.saturating_sub(1); }
+            self.gain = if self.hold > 0 { (self.gain - DOWN).max(LOW) } else { (self.gain + UP).min(1.0) };
+            f[0] *= self.gain;
+            f[1] *= self.gain;
+        }
+    }
+}
+
 // ---------- capture sources ----------
 
 #[derive(Clone, Debug)]
@@ -210,13 +295,23 @@ pub enum Endpoint {
 
 /// What is done to a microphone. Other sound stays as it is.
 #[derive(Clone, Copy)]
-pub struct Voice { pub denoise: bool, pub gate_db: Option<f32>, pub gain: f32 }
-impl Default for Voice { fn default() -> Self { Voice { denoise: false, gate_db: None, gain: 1.0 } } }
+pub struct Voice { pub denoise: bool, pub gate_db: Option<f32>, pub gain: f32, pub level: bool }
+impl Default for Voice { fn default() -> Self { Voice { denoise: false, gate_db: None, gain: 1.0, level: false } } }
+
+/// What can be changed while a source runs.
+pub struct Dials { gain: AtomicU32, delay: AtomicI64 }
+impl Dials {
+    pub fn set_gain(&self, g: f32) { self.gain.store(g.to_bits(), Ordering::Relaxed); }
+    /// Later by this much (ms), so it fits a picture that comes late.
+    pub fn set_delay(&self, ms: u32) { self.delay.store(ms as i64 * 10_000, Ordering::Relaxed); }
+    fn gain(&self) -> f32 { f32::from_bits(self.gain.load(Ordering::Relaxed)) }
+}
 
 /// A running capture thread.
 pub struct Source {
     stop: Arc<AtomicBool>,
     pub muted: Arc<AtomicBool>,
+    pub dials: Arc<Dials>,
     thread: Option<JoinHandle<()>>,
     pub what: String,
     pub error: Arc<Mutex<Option<String>>>,
@@ -235,15 +330,17 @@ pub fn spawn(ep: Endpoint, mixer: Arc<Mixer>, track: usize, voice: Voice) -> Sou
     let error = Arc::new(Mutex::new(None));
     let src = mixer.add_source(track);
     let what = match &ep { Endpoint::Loopback => "system audio", Endpoint::Process(_) => "app audio", Endpoint::Mic(_) => "microphone" }.to_string();
-    let (s2, m2, e2) = (stop.clone(), muted.clone(), error.clone());
+    let dials = Arc::new(Dials { gain: AtomicU32::new(voice.gain.to_bits()), delay: AtomicI64::new(0) });
+    let (s2, m2, e2, d2) = (stop.clone(), muted.clone(), error.clone(), dials.clone());
     let thread = std::thread::Builder::new().name(format!("audio-{what}")).spawn(move || {
         unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
         crate::sys::mmcss_audio();
         crate::sys::high_qos_current_thread();
         let report = |err: String| *e2.lock().unwrap() = Some(err);
-        if let Err(err) = run(&ep, &mixer, src, voice, &s2, &m2, &report) { report(err); }
+        if let Err(err) = run(&ep, &mixer, src, (voice, &d2), &s2, &m2, &report) { report(err); }
+        mixer.remove_source(src);
     }).ok();
-    Source { stop, muted, thread, what, error }
+    Source { stop, muted, dials, thread, what, error }
 }
 
 #[implement(IActivateAudioInterfaceCompletionHandler)]
@@ -316,10 +413,14 @@ fn parse_fmt(w: *const WAVEFORMATEX) -> Option<Fmt> {
 
 /// Linear-interpolating resampler with state across packets (only used when Windows did not
 /// convert the device rate for us).
-struct Resampler { ratio: f64, pos: f64, last: [f32; 2] }
+pub struct Resampler { ratio: f64, pos: f64, last: [f32; 2] }
 
 impl Resampler {
-    fn run(&mut self, input: &[f32], out: &mut Vec<f32>) {
+    /// From `rate` to ours.
+    pub fn new(rate: u32) -> Self { Resampler { ratio: rate as f64 / RATE as f64, pos: 0.0, last: [0.0; 2] } }
+    /// The rate it converts from.
+    pub fn from(&self) -> i64 { (self.ratio * RATE as f64).round() as i64 }
+    pub fn run(&mut self, input: &[f32], out: &mut Vec<f32>) {
         let n = input.len() / 2;
         if n == 0 { return; }
         let get = |i: isize, c: usize, last: &[f32; 2]| if i < 0 { last[c] } else { input[i as usize * 2 + c] };
@@ -353,7 +454,7 @@ enum End { Stopped, DeviceChanged }
 /// the gap stays silent, because sources are placed by timestamp. `report` gets the reason once: at
 /// once if no device worked yet, else if there is still none after a few seconds. It keeps trying,
 /// a device may be plugged in later.
-fn run(ep: &Endpoint, mixer: &Mixer, src: usize, voice: Voice, stop: &AtomicBool, muted: &AtomicBool, report: &dyn Fn(String)) -> Result<(), String> {
+fn run(ep: &Endpoint, mixer: &Mixer, src: usize, voice: (Voice, &Dials), stop: &AtomicBool, muted: &AtomicBool, report: &dyn Fn(String)) -> Result<(), String> {
     const TRIES: u32 = 5;
     let mut failed = 0;
     let mut opened = false;
@@ -377,7 +478,7 @@ fn run(ep: &Endpoint, mixer: &Mixer, src: usize, voice: Voice, stop: &AtomicBool
 struct Event(HANDLE);
 impl Drop for Event { fn drop(&mut self) { unsafe { let _ = CloseHandle(self.0); } } }
 
-fn capture(ep: &Endpoint, mixer: &Mixer, src: usize, voice: Voice, stop: &AtomicBool, muted: &AtomicBool, opened: &mut bool) -> Result<End, String> {
+fn capture(ep: &Endpoint, mixer: &Mixer, src: usize, voice: (Voice, &Dials), stop: &AtomicBool, muted: &AtomicBool, opened: &mut bool) -> Result<End, String> {
     let e = |r: windows::core::Error| format!("{} (0x{:08X})", r.message(), r.code().0);
     unsafe {
         // `follow`: we use Windows' default device (its flow and id) and move along when it changes
@@ -426,10 +527,13 @@ fn capture(ep: &Endpoint, mixer: &Mixer, src: usize, voice: Voice, stop: &Atomic
         *opened = true;
         let mut end = End::Stopped;
         let mut checked = std::time::Instant::now();
+        let (voice, dials) = voice;
+        let mut delay = dials.delay.load(Ordering::Relaxed);
+        let mut level = (voice.level && !loopback).then(Leveler::new);
         let mut gate = voice.gate_db.map(Gate::new);
         let mut denoise = (voice.denoise && !loopback).then(super::denoise::Denoise::new);
         let mut clean: Vec<f32> = Vec::new();
-        let mut resampler = (fmt.rate != RATE).then(|| Resampler { ratio: fmt.rate as f64 / RATE as f64, pos: 0.0, last: [0.0; 2] });
+        let mut resampler = (fmt.rate != RATE).then(|| Resampler::new(fmt.rate));
         let mut stereo: Vec<f32> = Vec::new();
         let mut out: Vec<f32> = Vec::new();
         'capture: while !stop.load(Ordering::Relaxed) {
@@ -483,11 +587,14 @@ fn capture(ep: &Endpoint, mixer: &Mixer, src: usize, voice: Voice, stop: &Atomic
                 };
                 if samples.is_empty() { continue; }
                 if !loopback {
-                    let gain = voice.gain;
+                    let gain = dials.gain();
                     if (gain - 1.0).abs() > 0.01 { for s in samples.iter_mut() { *s *= gain; } }
                     if let Some(gate) = gate.as_mut() { gate.process(samples); }
+                    if let Some(l) = level.as_mut() { l.process(samples); }
                 }
-                mixer.push(src, at, samples);
+                let d = dials.delay.load(Ordering::Relaxed);
+                if d != delay { delay = d; mixer.resync(src); }
+                mixer.push(src, at + d, samples);
             }
         }
         let _ = client.Stop();
@@ -570,6 +677,48 @@ mod tests {
         clock.pause(20 * MS);
         clock.resume(night + 20 * MS);
         assert_eq!(clock.rel(night + 30 * MS), Some(30 * MS));
+    }
+
+    fn db(v: f32) -> f32 { 20.0 * v.abs().max(1e-6).log10() }
+    fn wave(peak: f32, ms: usize) -> Vec<f32> { (0..ms * 48).flat_map(|i| { let v = peak * (i as f32 * 0.05).sin(); [v, v] }).collect() }
+    fn top(b: &[f32]) -> f32 { b[b.len() / 2..].iter().fold(0f32, |m, v| m.max(v.abs())) }
+
+    #[test]
+    fn loudness() {
+        // too loud: held at the limit; quiet again: as it was
+        let mut l = Limiter::new(0.95);
+        let mut b = wave(1.9, 200);
+        l.process(&mut b);
+        assert!(b.iter().all(|v| v.abs() <= 0.9501) && top(&b) > 0.9);
+        let mut b = wave(0.5, 1500);
+        l.process(&mut b);
+        assert!((top(&b) - 0.5).abs() < 0.01);
+        // 30 dB between two voices become less than 20, the quiet one gets 10 dB louder
+        let run = |peak: f32| { let mut b = wave(peak, 800); Leveler::new().process(&mut b); db(top(&b)) };
+        let (quiet, loud) = (run(0.0158), run(0.5));
+        assert!((quiet + 26.0).abs() < 0.5 && loud < -5.0 && loud > -12.0, "{quiet} {loud}");
+    }
+
+    #[test]
+    fn talk_and_duck() {
+        let mut r = Ramp::new(0.0);
+        let mut b = tone(0.5, 100);
+        r.talk(false, &mut b);
+        assert!(b.iter().all(|v| *v == 0.0));
+        let mut b = tone(0.5, 100);
+        r.talk(true, &mut b);
+        assert_eq!(b[100 * 48 * 2 - 1], 0.5);
+        // a word's end isn't cut off
+        let mut b = tone(0.5, 400);
+        r.talk(false, &mut b);
+        assert_eq!((b[100 * 48 * 2], b[300 * 48 * 2]), (0.5, 0.0));
+        let mut r = Ramp::new(1.0);
+        let mut b = tone(0.4, 200);
+        r.duck(&tone(0.3, 200), &mut b);
+        assert!((b[199 * 48 * 2] - 0.1).abs() < 1e-3);
+        let mut b = tone(0.4, 1500);
+        r.duck(&tone(0.0, 1500), &mut b);
+        assert!((b[200 * 48 * 2] - 0.1).abs() < 1e-3 && (b[1400 * 48 * 2] - 0.4).abs() < 1e-3);
     }
 
     #[test]

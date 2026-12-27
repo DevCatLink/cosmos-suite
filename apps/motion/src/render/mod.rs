@@ -467,6 +467,7 @@ impl Compositor {
                 let ft = f.media.get(*id).filter(|ft| ft.ready)?;
                 let size = [ft.w as f32, ft.h as f32];
                 match ft.kind {
+                    Kind::Sound => return None, // nothing to see
                     Kind::Image => Src::Picture { srv: ft.image.as_ref()?.srv.clone(), uv: [0.0, 0.0, 1.0, 1.0], rot: 0, opaque: false, size },
                     Kind::Video => {
                         let st = lt.clamp(0.0, (ft.duration - 0.5 / ft.fps.max(1.0)).max(0.0));

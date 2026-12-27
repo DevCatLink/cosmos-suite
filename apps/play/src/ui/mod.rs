@@ -28,6 +28,7 @@ pub mod ic {
     pub const LOCK: &str = "\u{E72E}";
     pub const DELETE: &str = "\u{E74D}";
     pub const CLOSE: &str = "\u{E711}";
+    pub const PASTE: &str = "\u{E77F}";
     pub const KEYBOARD: &str = "\u{E765}";
     pub const MOUSE: &str = "\u{E962}";
     pub const FULLSCREEN: &str = "\u{E740}";

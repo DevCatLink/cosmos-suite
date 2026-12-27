@@ -1,6 +1,7 @@
 //! UI: theme (Windows 11 × One UI: true black, cards, pills, chunky sliders), shared widgets and
 //! the top-level layout (library grid or viewer, settings, dialogs, toasts).
 
+pub mod develop;
 pub mod grid;
 mod rows;
 pub mod settings;
@@ -320,6 +321,8 @@ pub fn draw(ui: &mut Ui, app: &mut App) {
     if app.viewer.is_some() { viewer::ui(ui, app); } else { grid::ui(ui, app); }
     settings::window(ui.ctx(), app);
     dialogs(ui.ctx(), app);
+    develop::window(ui.ctx(), app);
+    develop::progress(ui.ctx(), app);
     album_dialogs(ui.ctx(), app);
     if let Some(p) = &mut app.picker {
         if let Some(paths) = p.show(ui.ctx()) {
@@ -428,6 +431,15 @@ fn album_dialogs(ctx: &egui::Context, app: &mut App) {
                 ask_buttons(ui, "Delete album", true, true)
             });
             if m.inner.0 { app.delete_album(id); None } else if m.inner.1 || m.should_close() { None } else { Some(Ask::DeleteAlbum(id)) }
+        }
+        Ask::Note { title, text } => {
+            let m = ask_modal(ctx, "note", &title, |ui| {
+                ui.label(RichText::new(&text).size(13.0).color(MUTED));
+                ui.add_space(24.0);
+                let ok = ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| accent_pill(ui, "OK").clicked()).inner;
+                ok || ui.input(|i| i.key_pressed(egui::Key::Enter))
+            });
+            if m.inner || m.should_close() { None } else { Some(Ask::Note { title, text }) }
         }
     };
 }

@@ -137,6 +137,7 @@ impl Runtime {
             _ => return Err("not a Win32 window".into()),
         };
         if ws.place(hwnd, true) { window.set_maximized(true); }
+        galaxy_signout::watch(hwnd);
         window.set_visible(true);
         ui::shortcuts::OWNER.store(hwnd.0 as isize, std::sync::atomic::Ordering::Relaxed);
         let size = window.inner_size();
@@ -245,8 +246,25 @@ impl Runtime {
         self.app.quit = true;
     }
 
+    /// Closing cancels a running export: don't leave its unfinished file behind.
+    fn drop_export(&mut self) {
+        if let Some(e) = self.export.take() { let path = e.settings.path.clone(); drop(e); let _ = std::fs::remove_file(path); }
+    }
+
+    /// Windows is about to end the session. The copy written here is offered at the next start.
+    fn session_ends(&mut self, a: galaxy_signout::Ask) {
+        self.save_placement();
+        self.view.tick(&self.app, true);
+        self.app.autosave(true);
+        match a {
+            galaxy_signout::Ask::MayEnd => if self.export.is_some() || self.app.export_request.is_some() { galaxy_signout::hold("A video is still being exported."); }
+            galaxy_signout::Ask::Ends => { self.drop_export(); self.live.finish(); }
+        }
+    }
+
     fn frame(&mut self) {
         let frame_t0 = Instant::now();
+        if self.export.is_none() { galaxy_signout::done(); }
         let first = self.applied_backdrop.is_none();
         // --perf-play: loop playback once every clip's media is ready
         if self.perf.play && !self.app.playing && !self.app.proj.clips.is_empty() && self.app.lib.items.iter().all(|m| m.ready) { self.app.play(1.0); }
@@ -305,7 +323,7 @@ impl Runtime {
             self.audio_epoch = (f64::NAN, Instant::now());
         }
         hang::at(hang::At::Sound);
-        if let Some(a) = &mut self.audio { a.pump(&app.proj, &app.lib); }
+        if let Some(a) = &mut self.audio { a.pump(|t, n, out| audio::mix(&app.proj, &app.lib, t, n, out)); }
         // sound device lost (standby, unplugged): go on by the wall clock and try a new one every 2 s
         if self.audio.as_ref().is_some_and(|a| a.lost) {
             media::log("the sound device was lost");
@@ -321,7 +339,7 @@ impl Runtime {
         // audio scrub while skimming (optional): a short blip of the sound under the mouse
         let skim = app.skim.filter(|_| !app.playing);
         if app.skim_audio && skim.is_some() && skim != self.last_skim
-            && let (Some(a), Some(t)) = (&mut self.audio, skim) { a.blip(&app.proj, &app.lib, t); }
+            && let (Some(a), Some(t)) = (&mut self.audio, skim) { a.blip(|t, n, out| audio::mix(&app.proj, &app.lib, t, n, out), t); }
         self.last_skim = skim;
 
         // ---- export (runs inside the frame loop with a time budget so the UI stays responsive)
@@ -568,6 +586,7 @@ impl ApplicationHandler for Handler {
         let resp = rt.state.on_window_event(&rt.window, &event);
         if matches!(event, WindowEvent::KeyboardInput { .. } | WindowEvent::MouseInput { .. } | WindowEvent::Touch(_) | WindowEvent::DroppedFile(_) | WindowEvent::Ime(_)) { rt.app.autosave.touched(); }
         match event {
+            WindowEvent::CloseRequested if let Some(a) = galaxy_signout::asked() => rt.session_ends(a),
             // asks first if there are unsaved changes; about_to_wait closes when `quit` is set
             WindowEvent::CloseRequested => {
                 rt.app.leave(app::Leave::Close);
@@ -588,8 +607,7 @@ impl ApplicationHandler for Handler {
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         let Some(rt) = &mut self.rt else { return };
         if rt.app.quit {
-            // closing cancels a running export: don't leave its unfinished file behind
-            if let Some(e) = rt.export.take() { let path = e.settings.path.clone(); drop(e); let _ = std::fs::remove_file(path); }
+            rt.drop_export();
             rt.save_placement();
             rt.view.tick(&rt.app, true);
             // winit looks at exit() only after its next wait: without Poll the window stays open until

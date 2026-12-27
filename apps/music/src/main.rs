@@ -127,6 +127,7 @@ impl Runtime {
         let w3 = wake.clone();
         *notify::WAKE.lock().unwrap() = Some(Box::new(move || w3()));
         notify::install(hwnd);
+        galaxy_signout::watch(hwnd);
         sys::register_runtime();
         let w4 = wake.clone();
         sys::on_network_change(move || { NET_CHANGED.store(true, Ordering::Relaxed); w4(); });
@@ -275,6 +276,7 @@ impl Runtime {
         self.app.frame_no += 1;
         let more = self.app.images.frame(&self.egui);
         let raw = self.state.take_egui_input(&self.window);
+        if raw.events.iter().any(|e| matches!(e, egui::Event::PointerMoved(_) | egui::Event::Key { .. } | egui::Event::Touch { .. })) { self.app.api.warm(); }
         let app = &mut self.app;
         let mut out = self.egui.run_ui(raw, |ui| ui::draw(ui, app));
         self.state.handle_platform_output(&self.window, out.platform_output);
@@ -320,6 +322,8 @@ impl ApplicationHandler for Handler {
         if matches!(event, WindowEvent::RedrawRequested) { rt.frame(); return; }
         let resp = rt.state.on_window_event(&rt.window, &event);
         match event {
+            // Windows signs out or shuts down: keep the volume and where the song was
+            WindowEvent::CloseRequested if galaxy_signout::asked().is_some() => { rt.save_placement(); rt.app.save(); }
             WindowEvent::CloseRequested => {
                 rt.save_placement();
                 if rt.app.s.play_closed && rt.app.here && rt.app.now.playing { rt.hide(); } else { rt.quit(el); }

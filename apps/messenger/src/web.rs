@@ -140,7 +140,8 @@ pub fn create_env(extensions: bool) -> windows::core::Result<()> {
     unsafe {
         // Spell checking follows the accept languages: German first, English second (Windows' own spell
         // checker does the work). The UI language of WebView2 itself stays the Windows one.
-        options.set_additional_browser_arguments("--accept-lang=de-DE,de,en-US,en".to_string());
+        // Autoplay: without it a call or message makes no sound before the first click after a start in the tray.
+        options.set_additional_browser_arguments("--accept-lang=de-DE,de,en-US,en --autoplay-policy=no-user-gesture-required".to_string());
         // Minimum runtime we need (profiles, memory target). The SDK default would demand 145+.
         options.set_target_compatible_browser_version("110.0.0.0".to_string());
         options.set_are_browser_extensions_enabled(extensions);
@@ -260,6 +261,8 @@ pub fn setup(web: &Web, zoom: u32) -> windows::core::Result<bool> {
             let uri = take_pwstr(p);
             if policy::new_window_in_app(&uri) {
                 if let Some(s) = sender { let _ = s.Navigate(&HSTRING::from(uri.as_str())); }
+            } else if policy::is_call_window(&uri) {
+                post(Ev::Hint("The call stays in this window".into()));
             } else if uri.starts_with("blob:") || uri.starts_with("data:") {
                 post(Ev::Hint("Use Download to open this file".into()));
             } else {

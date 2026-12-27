@@ -8,17 +8,23 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 
 use super::Entry;
+use super::scan::Kind;
 
 pub const MAX_RESULTS: usize = 20_000;
 
-pub struct Batch { pub dirs: Vec<PathBuf>, pub entries: Vec<Entry> }
+/// `group`: which copies belong together (scan.rs), else 0.
+#[derive(Default)]
+pub struct Batch { pub dirs: Vec<PathBuf>, pub entries: Vec<Entry>, pub group: u32 }
 
 pub struct Search {
     pub query: String,
+    pub kind: Kind,
+    /// Files looked at so far (only the scans count).
+    pub seen: Arc<AtomicU64>,
     rx: Receiver<Batch>,
     cancel: Arc<AtomicBool>,
     pub done: Arc<AtomicBool>,
@@ -42,7 +48,7 @@ impl Search {
             let mut queue: VecDeque<PathBuf> = VecDeque::from([r]);
             let mut found = 0usize;
             let mut dir_base = 0u32;
-            let mut pending = Batch { dirs: Vec::new(), entries: Vec::new() };
+            let mut pending = Batch::default();
             let mut last = std::time::Instant::now();
             while let Some(dir) = queue.pop_front() {
                 if c.load(Ordering::Relaxed) || found >= MAX_RESULTS { break; }
@@ -71,7 +77,7 @@ impl Search {
                 queue.extend(subdirs);
                 if last.elapsed().as_millis() > 120 && !pending.entries.is_empty() {
                     dir_base += pending.dirs.len() as u32;
-                    if tx.send(std::mem::replace(&mut pending, Batch { dirs: Vec::new(), entries: Vec::new() })).is_err() { return; }
+                    if tx.send(std::mem::replace(&mut pending, Batch::default())).is_err() { return; }
                     crate::wake();
                     last = std::time::Instant::now();
                 }
@@ -80,7 +86,20 @@ impl Search {
             d.store(true, Ordering::Relaxed);
             crate::wake();
         });
-        Search { query: query.to_string(), rx, cancel, done }
+        Search { query: query.to_string(), kind: Kind::Name, seen: Default::default(), rx, cancel, done }
+    }
+
+    /// Copies or the biggest files instead of names.
+    pub fn scan(root: PathBuf, kind: Kind, hidden: bool) -> Search {
+        let (tx, rx) = channel();
+        let (cancel, done, seen) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)), Arc::new(AtomicU64::new(0)));
+        let (c, d, n) = (cancel.clone(), done.clone(), seen.clone());
+        let _ = std::thread::Builder::new().name("scan".into()).stack_size(8 << 20).spawn(move || {
+            super::scan::run(&root, kind, hidden, &c, &n, |b| { let ok = tx.send(b).is_ok(); crate::wake(); ok });
+            d.store(true, Ordering::Relaxed);
+            crate::wake();
+        });
+        Search { query: String::new(), kind, seen, rx, cancel, done }
     }
 
     pub fn poll(&self) -> Vec<Batch> { self.rx.try_iter().collect() }
@@ -97,7 +116,7 @@ impl Drop for Search {
 fn from_index(paths: impl Iterator<Item = PathBuf>, hidden: bool, cancel: &AtomicBool, mut send: impl FnMut(Batch) -> bool) -> Option<()> {
     use std::os::windows::fs::MetadataExt;
     let mut known: HashMap<PathBuf, u32> = HashMap::new();
-    let mut batch = Batch { dirs: Vec::new(), entries: Vec::new() };
+    let mut batch = Batch::default();
     let mut last = std::time::Instant::now();
     for p in paths {
         if cancel.load(Ordering::Relaxed) { return None; }
@@ -110,14 +129,14 @@ fn from_index(paths: impl Iterator<Item = PathBuf>, hidden: bool, cancel: &Atomi
         let e = Entry::new(name.to_string_lossy().into_owned(), m.file_attributes(), if m.is_dir() { 0 } else { m.file_size() }, m.last_write_time(), at);
         if hidden || !e.is_hidden() { batch.entries.push(e); }
         if last.elapsed().as_millis() > 120 {
-            if !send(std::mem::replace(&mut batch, Batch { dirs: Vec::new(), entries: Vec::new() })) { return None; }
+            if !send(std::mem::replace(&mut batch, Batch::default())) { return None; }
             last = std::time::Instant::now();
         }
     }
     send(batch).then_some(())
 }
 
-fn skip_dir(key: &str) -> bool {
+pub(super) fn skip_dir(key: &str) -> bool {
     matches!(key, "$recycle.bin" | "system volume information" | "winsxs" | "$windows.~bt" | "$windows.~ws" | "$sysreset" | "config.msi" | "node_modules" | ".git" | "__pycache__")
 }
 

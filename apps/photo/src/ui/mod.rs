@@ -337,6 +337,7 @@ pub fn draw(ui: &mut Ui, app: &mut App, engine: &mut Engine) {
     pick(ui.ctx(), app);
     settings::window(ui.ctx(), app);
     export::window(ui.ctx(), app);
+    export::leaving(ui.ctx(), app);
     app.ppp = ui.ctx().pixels_per_point();
 
     // Until a photo is open there is nothing to develop, paint or layer: only the command bar

@@ -1,10 +1,10 @@
 //! WebView2 plumbing: the environment, the one controller that shows Discord, and its event wiring.
 //!
 //! What this app does with the page:
-//! * no script injection, no host objects, no web-message channel, no DevTools;
+//! * no script injection except the few lines that look at and press Discord's five call buttons and read the call's channel name (call.rs), no host objects, no web-message channel, no DevTools;
 //! * the Cosmos look (look.rs, can be switched off) adds one style sheet and nothing else;
 //! * microphone, camera and screen sharing are for discord.com only, and WebView2 asks the user first;
-//! * read from the browser, never from the page: the document title (only for the number of mentions),
+//! * otherwise read from the browser, never from the page: the document title (only for the number of mentions),
 //!   navigation URLs (for the link policy), download paths, and notifications the page itself asked to
 //!   show (title/body go straight into a Windows toast; nothing is stored or logged).
 use std::cell::Cell;
@@ -13,7 +13,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::*;
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Foundation::HWND;
-use windows::core::{HSTRING, Interface, PCWSTR, PWSTR};
+use windows::core::{HSTRING, Interface, PCWSTR, PWSTR, w};
 
 use crate::events::{Ev, post, shortcut};
 use crate::look;
@@ -49,7 +49,7 @@ impl Web {
     pub fn focus(&self) { unsafe { let _ = self.ctl.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); } }
     /// Loads the page again; Discord itself if something else is shown (the window has no back button).
     pub fn reload(&self) {
-        if policy::is_discord(&self.address()) { unsafe { let _ = self.wv.Reload(); } } else { self.navigate(policy::HOME); }
+        if policy::is_discord(&self.address()) { unsafe { let _ = self.wv.Reload(); } } else { self.navigate(policy::home()); }
     }
     pub fn set_zoom(&self, pct: u32) { unsafe { let _ = self.ctl.SetZoomFactor(pct as f64 / 100.0); } }
     pub fn parent_moved(&self) { unsafe { let _ = self.ctl.NotifyParentWindowPositionChanged(); } }
@@ -69,6 +69,32 @@ impl Web {
         let mut p = PWSTR::null();
         let u = if unsafe { self.wv.Source(&mut p) }.is_ok() { take_pwstr(p) } else { String::new() };
         u.split(['?', '#']).next().unwrap_or("").to_string()
+    }
+    /// The page is Discord's app with somebody signed in, not its sign-in.
+    pub fn signed_in(&self) -> bool { self.address().starts_with("https://discord.com/channels/") }
+    pub fn on_discord(&self) -> bool { policy::is_discord(&self.address()) }
+    /// Looks at Discord's call buttons and presses at most one (call.rs).
+    pub fn call_buttons(&self, press: Option<crate::call::Press>) {
+        use crate::call::{click_params, clicked, script, seen};
+        let sent = if let Some(p) = press {
+            let h = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |hr, json| {
+                post(Ev::Call { seen: hr.ok().and_then(|_| clicked(&json)), press });
+                Ok(())
+            }));
+            unsafe { self.wv.CallDevToolsProtocolMethod(w!("Runtime.evaluate"), &HSTRING::from(click_params(p)), &h) }
+        } else {
+            let h = ExecuteScriptCompletedHandler::create(Box::new(move |hr, json| {
+                post(Ev::Call { seen: hr.ok().and_then(|_| seen(&json)), press });
+                Ok(())
+            }));
+            unsafe { self.wv.ExecuteScript(&HSTRING::from(script(None)), &h) }
+        };
+        if sent.is_err() { post(Ev::Call { seen: None, press }); }
+    }
+    /// Serves our own check page (`--check-notification` only) from `dir`.
+    pub fn serve_check_page(&self, dir: &std::path::Path) -> bool {
+        let Ok(w3) = self.wv.cast::<ICoreWebView2_3>() else { return false };
+        unsafe { w3.SetVirtualHostNameToFolderMapping(&HSTRING::from(policy::CHECK_HOST), &HSTRING::from(dir.as_os_str()), COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY).is_ok() }
     }
     pub fn can_share_screen(&self) -> bool { self.wv.cast::<ICoreWebView2_27>().is_ok() }
 
@@ -107,7 +133,7 @@ impl Web {
             let wv = web.wv.clone();
             let go = move || {
                 HOME_SENT.with(|h| h.set(true));
-                unsafe { let _ = wv.Navigate(&HSTRING::from(policy::HOME)); }
+                unsafe { let _ = wv.Navigate(&HSTRING::from(policy::home())); }
             };
             let then = go.clone();
             if !web.set_notification_permission(then) { go(); }
@@ -116,7 +142,7 @@ impl Web {
 
     /// The profile didn't answer `open_home`: load the page as it is.
     pub fn open_home_now(&self) {
-        if !HOME_SENT.with(|h| h.replace(true)) { self.navigate(policy::HOME); }
+        if !HOME_SENT.with(|h| h.replace(true)) { self.navigate(policy::home()); }
     }
 
     /// The switch in the settings: the page is loaded again, because styles are added while it loads.
@@ -135,7 +161,7 @@ impl Web {
         let on = NOTIFS_ON.with(|n| n.get()) || NATIVE_NOTIFS.with(|n| n.get());
         let state = if on { COREWEBVIEW2_PERMISSION_STATE_ALLOW } else { COREWEBVIEW2_PERMISSION_STATE_DENY };
         let h = SetPermissionStateCompletedHandler::create(Box::new(move |_| { done(); Ok(()) }));
-        let origin = HSTRING::from(policy::ORIGIN);
+        let origin = HSTRING::from(policy::origin());
         unsafe { p4.SetPermissionState(COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS, &origin, state, &h).is_ok() }
     }
 
@@ -256,7 +282,7 @@ pub fn setup(web: &Web, zoom: u32) -> windows::core::Result<bool> {
             let uri = nav_uri(&args);
             if policy::home_instead(&uri) {
                 args.SetCancel(true)?;
-                if let Some(s) = sender { s.Navigate(&HSTRING::from(policy::HOME))?; }
+                if let Some(s) = sender { s.Navigate(&HSTRING::from(policy::home()))?; }
             } else if !policy::allowed_in_window(&uri) {
                 args.SetCancel(true)?;
                 opened_outside(&uri);

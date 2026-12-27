@@ -107,7 +107,8 @@ pub fn draw(ui: &mut Ui, card: Rect, w: &WidgetCfg, d: &Data, out: &mut Vec<Acti
             let (uw, uh) = ((cw / s / iw).min(1.0), (ch / s / ih).min(1.0));
             let uv = Rect::from_center_size(pos2(0.5, 0.5), vec2(uw, uh));
             egui::Image::new((t.id, card.size())).uv(uv).corner_radius(theme::CARD_RADIUS as u8).paint_at(ui, card);
-            if resp.hovered() {
+            // not `hovered`: over the button the picture itself isn't, and the button would go away under the pointer
+            if resp.contains_pointer() {
                 let b = super::round_button(ui, card.right_top() + vec2(-24.0, 24.0), 15.0, "\u{E72C}", false);
                 if b.clicked() { out.push(Action::NextPhoto(w.id)); }
                 b.on_hover_text("Next photo");

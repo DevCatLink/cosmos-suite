@@ -160,7 +160,7 @@ pub enum ToastAction { Undo { ops: Vec<i64>, ids: Vec<i64> }, Reveal(PathBuf), O
 
 pub struct Toast { pub text: String, pub at: Instant, pub action: Option<(String, ToastAction)> }
 
-pub enum Confirm { DeleteForever(Vec<Msg>), RemoveAccount(String), EmptyFolder(i64) }
+pub enum Confirm { DeleteForever(Vec<Msg>), RemoveAccount(String), /** The folder's name and what is deleted. */ EmptyFolder(String, Vec<Msg>) }
 
 pub struct App {
     /// Cosmos Update: chip, Updates card, install on exit.
@@ -196,6 +196,10 @@ pub struct App {
     pub selected: HashSet<String>,
     /// Row key with keyboard focus (also the open conversation).
     pub cursor: Option<String>,
+    /// Its place in the list. The row itself may have left it (read, with "Unread" shown): the next one is there now.
+    cursor_at: Option<usize>,
+    /// What the rows were read for.
+    rows_of: (Scope, ListFilter, bool),
     pub open: Option<Open>,
     pub compose: Option<Box<Compose>>,
     pub settings: Option<SettingsState>,
@@ -242,7 +246,7 @@ impl App {
             scope: Scope::Unified, filter: ListFilter::All, folders: Vec::new(), counts: HashMap::new(),
             outbox: (0, 0), show_outbox: false, rows: Vec::new(), rows_stamp: 0, layout: Default::default(), list_dirty: true, folders_dirty: true, list_limit: 2000,
             search: String::new(), search_on: false, server_hits: None, search_token: 0, server_searching: 0,
-            selected: HashSet::new(), cursor: None, open: None, compose: None, settings: None, toast: None, confirm: None, move_ids: None,
+            selected: HashSet::new(), cursor: None, cursor_at: None, rows_of: (Scope::Unified, ListFilter::All, false), open: None, compose: None, settings: None, toast: None, confirm: None, move_ids: None,
             siblings: Siblings::detect(), perf_hud: false, perf, hud: (0.0, 0.0, 0.0), metered, focus_search: false, narrow: false, drawer_docked: true, drawer: false,
             upd: galaxy_update::ui::Updater::new("Mail", env!("CARGO_PKG_VERSION")),
             visible: true, quit: false, tray_menu: false, hide_request: false, kick_at: None, key_listen: None, status: HashMap::new(), open_started: None,
@@ -445,6 +449,11 @@ impl App {
                 }
             }
         }
+        let place = |rows: &[Row]| self.cursor.as_ref().and_then(|k| rows.iter().position(|r| &r.key == k));
+        let view = (self.scope, self.filter, searching);
+        let kept = if view == self.rows_of { place(&self.rows).or(self.cursor_at) } else { None };
+        self.cursor_at = place(&rows).or(kept);
+        self.rows_of = view;
         self.rows = rows;
         self.rows_stamp += 1;
         let keys: HashSet<&String> = self.rows.iter().map(|r| &r.key).collect();
@@ -458,6 +467,13 @@ impl App {
 
     pub fn row(&self, key: &str) -> Option<&Row> { self.rows.iter().find(|r| r.key == key) }
 
+    /// The row `d` steps from the cursor. If the cursor's row has left the list, the one after it took its place.
+    pub fn step_to(&self, d: i32) -> Option<String> {
+        let last = self.rows.len().checked_sub(1)? as i32;
+        let here = self.cursor.as_ref().and_then(|k| self.rows.iter().position(|r| &r.key == k));
+        Some(self.rows[step_index(here, self.cursor_at, d).clamp(0, last) as usize].key.clone())
+    }
+
     /// Open a conversation in the reading pane.
     pub fn open_row(&mut self, key: &str) {
         let Some(row) = self.row(key).cloned() else { return };
@@ -469,7 +485,8 @@ impl App {
             v
         } else { vec![row.latest.clone()] };
         self.open_started = Some((Instant::now(), row.latest.id, false));
-        let open = Open::new(key.to_string(), msgs, self);
+        self.cursor_at = self.rows.iter().position(|r| r.key == key);
+        let open = Open::new(key.to_string(), row.ids.clone(), msgs, self);
         // timing ends when the first frame showing the body is painted (see main.rs)
         if let Some(s) = &mut self.open_started { s.2 = open.msgs.last().is_some_and(|m| m.body.is_none()); }
         self.open = Some(open);
@@ -498,7 +515,9 @@ impl App {
         for k in keys {
             match self.row(&k) {
                 Some(r) => out.extend(r.ids.iter().filter_map(|id| self.db.msg(*id))),
-                None => if let Some(o) = self.open.as_ref().filter(|o| o.key == k) { out.extend(o.msgs.iter().map(|m| m.msg.clone())); },
+                // Read, with "Unread" shown: its row is gone. The reading pane also shows mails of the conversation
+                // from other folders (your own answers), so take only what the row stood for.
+                None => if let Some(o) = self.open.as_ref().filter(|o| o.key == k) { out.extend(o.ids.iter().filter_map(|id| self.db.msg(*id))); },
             }
         }
         out
@@ -592,15 +611,18 @@ impl App {
     fn after_remove(&mut self, ids: &[i64]) {
         self.db.hide(ids);
         let ids: HashSet<&i64> = ids.iter().collect();
-        let open_gone = self.open.as_ref().is_some_and(|o| o.msgs.iter().all(|m| ids.contains(&m.msg.id) || self.row(&o.key).is_none_or(|r| !r.ids.contains(&m.msg.id))));
+        let open_gone = self.open.as_ref().is_some_and(|o| self.row(&o.key).map_or(&o.ids, |r| &r.ids).iter().all(|id| ids.contains(id)));
         let next = self.open.as_ref().and_then(|o| {
-            let i = self.rows.iter().position(|r| r.key == o.key)?;
-            self.rows[i + 1..].iter().chain(self.rows[..i].iter().rev()).find(|r| !r.ids.iter().all(|id| ids.contains(id))).map(|r| r.key.clone())
+            let (i, after) = match self.rows.iter().position(|r| r.key == o.key) {
+                Some(i) => (i, i + 1),
+                None => { let i = self.cursor_at?.min(self.rows.len()); (i, i) }
+            };
+            self.rows[after..].iter().chain(self.rows[..i].iter().rev()).find(|r| !r.ids.iter().all(|id| ids.contains(id))).map(|r| r.key.clone())
         });
         self.selected.clear();
         self.reload_list();
         self.folders_dirty = true;
-        if open_gone || self.open.as_ref().is_some_and(|o| self.row(&o.key).is_none()) {
+        if open_gone {
             self.open = None;
             if !self.narrow && let Some(k) = next { self.open_row(&k); }
         }
@@ -748,4 +770,25 @@ pub fn folder_label(f: &FolderRow) -> String {
 
 pub fn first_name(m: &Msg) -> String {
     if !m.from_name.is_empty() { m.from_name.split_whitespace().next().unwrap_or(&m.from_name).to_string() } else { m.from_addr.split('@').next().unwrap_or("").to_string() }
+}
+
+fn step_index(here: Option<usize>, was_at: Option<usize>, d: i32) -> i32 {
+    match (here, was_at) {
+        (Some(i), _) => i as i32 + d,
+        (None, Some(i)) => i as i32 + if d > 0 { d - 1 } else { d },
+        (None, None) => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::step_index;
+
+    #[test]
+    fn a_row_that_left_the_list_is_not_skipped_over() {
+        assert_eq!((step_index(Some(3), Some(3), 1), step_index(Some(3), Some(3), -1)), (4, 2));
+        // row 3 was read and is gone: the old row 4 is at 3 now
+        assert_eq!((step_index(None, Some(3), 1), step_index(None, Some(3), -1)), (3, 2));
+        assert_eq!(step_index(None, None, 1), 0);
+    }
 }

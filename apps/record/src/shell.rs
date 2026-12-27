@@ -17,6 +17,8 @@ pub const FOF_SILENT: u16 = 0x4;
 pub const FOF_NOCONFIRMATION: u16 = 0x10;
 pub const FOF_ALLOWUNDO: u16 = 0x40;
 pub const FOF_NOERRORUI: u16 = 0x400;
+/// Ask before something is deleted for good because it doesn't fit into the recycle bin.
+pub const FOF_WANTNUKEWARNING: u16 = 0x4000;
 
 #[repr(C)]
 pub struct SHFILEOPSTRUCTW {
@@ -101,6 +103,15 @@ unsafe extern "system" {
 #[link(name = "kernel32")]
 unsafe extern "system" {
     pub fn LocalFree(mem: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+}
+
+// ---------- files dropped on a window (shellapi.h) ----------
+
+#[link(name = "shell32")]
+unsafe extern "system" {
+    pub fn DragAcceptFiles(hwnd: HWND, accept: BOOL);
+    pub fn DragQueryFileW(drop: isize, file: u32, out: *mut u16, size: u32) -> u32;
+    pub fn DragFinish(drop: isize);
 }
 
 // ---------- comdlg32: the "open a picture" window (commdlg.h) ----------

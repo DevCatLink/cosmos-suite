@@ -48,6 +48,30 @@ pub fn write_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
+/// The text on this device's clipboard.
+pub fn clipboard_text() -> Option<String> {
+    use windows::Win32::Foundation::HGLOBAL;
+    use windows::Win32::System::DataExchange::*;
+    use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+    const CF_UNICODETEXT: u32 = 13;
+    unsafe {
+        // another program may hold the clipboard for a moment
+        if !(0..5).any(|i| { if i > 0 { std::thread::sleep(std::time::Duration::from_millis(10)); } OpenClipboard(None).is_ok() }) { return None; }
+        let text = GetClipboardData(CF_UNICODETEXT).ok().and_then(|h| {
+            let h = HGLOBAL(h.0);
+            let p = GlobalLock(h) as *const u16;
+            if p.is_null() { return None; }
+            let all = std::slice::from_raw_parts(p, GlobalSize(h) / 2);
+            let end = all.iter().position(|c| *c == 0).unwrap_or(all.len());
+            let s = String::from_utf16_lossy(&all[..end]);
+            let _ = GlobalUnlock(h);
+            Some(s)
+        });
+        let _ = CloseClipboard();
+        text
+    }
+}
+
 pub fn message(text: &str, error: bool) {
     use windows::Win32::UI::WindowsAndMessaging::*;
     let t = HSTRING::from(text);

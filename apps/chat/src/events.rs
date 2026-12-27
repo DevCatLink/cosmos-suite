@@ -3,6 +3,7 @@
 //! directly: they push an `Ev` here and the queue is drained from a posted window message.
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::sync::Mutex;
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
@@ -15,7 +16,7 @@ pub const WM_QUEUE: u32 = WM_APP + 1;
 pub enum Ev {
     EnvReady(u32, windows::core::Result<ICoreWebView2Environment>),
     CtlReady { generation: u32, tab: TabId, res: windows::core::Result<ICoreWebView2Controller> },
-    SettingsCtlReady { generation: u32, res: windows::core::Result<ICoreWebView2Controller> },
+    PageCtlReady { generation: u32, res: windows::core::Result<ICoreWebView2Controller> },
     WipeCtlReady { profile: String, res: windows::core::Result<ICoreWebView2Controller> },
     WipeCleared { profile: String, ctl: ICoreWebView2Controller, cleared: bool },
     Title(TabId, String),
@@ -33,7 +34,16 @@ pub enum Ev {
     Slept(TabId, bool),
     Cmd(Cmd),
     Menu { id: u32, tab: Option<TabId> },
-    SettingsMsg(serde_json::Value),
+    /// From our own page (Settings or the agent).
+    PageMsg(serde_json::Value),
+    AgentNews,
+    AgentPress(crate::agent::panel::Press),
+    /// Something came from another PC.
+    Synced,
+    /// A message for the local AI's page.
+    Page(String),
+    /// A folder was picked for this project or chat.
+    Folder(String, Result<std::path::PathBuf, String>),
     Toast(String),
     /// A download finished (final path): toast with "Show".
     Downloaded(String),
@@ -58,12 +68,24 @@ pub enum Cmd {
     CopyUrl,
     ToggleSplit,
     Settings,
+    /// The local AI's page.
+    Agent,
 }
 
 thread_local! {
     static QUEUE: RefCell<VecDeque<Ev>> = const { RefCell::new(VecDeque::new()) };
     static POSTED: Cell<bool> = const { Cell::new(false) };
     static TARGET: Cell<isize> = const { Cell::new(0) };
+}
+
+/// What other threads send: the queue above belongs to the UI thread, theirs would never be read.
+pub enum Far { Folder(String, Result<std::path::PathBuf, String>), Synced, Page(String) }
+static FAR: Mutex<VecDeque<Far>> = Mutex::new(VecDeque::new());
+
+/// `post` for every thread but the UI's.
+pub fn post_far(hwnd: isize, far: Far) {
+    FAR.lock().unwrap_or_else(|e| e.into_inner()).push_back(far);
+    unsafe { let _ = PostMessageW(Some(HWND(hwnd as _)), WM_QUEUE, WPARAM(0), LPARAM(0)); }
 }
 
 /// Set once the App exists; events queued before that are delivered right after.
@@ -74,6 +96,7 @@ pub fn set_target(hwnd: HWND) {
     }
 }
 
+/// Only on the UI thread, others use `post_far`.
 pub fn post(ev: Ev) {
     QUEUE.with(|q| q.borrow_mut().push_back(ev));
     if TARGET.with(|t| t.get()) == 0 { return; }
@@ -86,6 +109,7 @@ pub fn post(ev: Ev) {
 /// Called on WM_QUEUE: takes events one at a time (new ones may be queued while handling).
 pub fn pop() -> Option<Ev> {
     QUEUE.with(|q| q.borrow_mut().pop_front())
+        .or_else(|| FAR.lock().unwrap_or_else(|e| e.into_inner()).pop_front().map(|f| match f { Far::Folder(key, folder) => Ev::Folder(key, folder), Far::Synced => Ev::Synced, Far::Page(json) => Ev::Page(json) }))
 }
 pub fn queue_drained() { POSTED.with(|p| p.set(false)); }
 
@@ -120,6 +144,7 @@ pub fn shortcut(vk: u32, repeat: bool) -> Option<Cmd> {
         VK_R if !shift => Cmd::Reload,
         VK_L if !shift => Cmd::CopyUrl,
         VK_S if shift => Cmd::ToggleSplit,
+        VK_A if shift => Cmd::Agent,
         VK_OEM_COMMA if !shift => Cmd::Settings,
         k if !shift && (0x31..=0x38).contains(&k.0) => Cmd::GoTo((k.0 - 0x31) as usize),
         k if !shift && k.0 == 0x39 => Cmd::LastTab,
@@ -128,4 +153,16 @@ pub fn shortcut(vk: u32, repeat: bool) -> Option<Cmd> {
         _ => return None,
     };
     Some(cmd)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_arrives_from_another_thread() {
+        std::thread::spawn(|| post_far(0, Far::Folder("chat".into(), Ok("C:\\work".into())))).join().unwrap();
+        assert!(matches!(pop(), Some(Ev::Folder(k, Ok(p))) if k == "chat" && p == std::path::Path::new("C:\\work")));
+        assert!(pop().is_none());
+    }
 }

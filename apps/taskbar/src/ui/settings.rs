@@ -69,7 +69,7 @@ fn pill_button(ui: &mut Ui, text: &str) -> egui::Response {
 }
 
 pub struct Ctx {
-    pub autostart: bool, pub translucent: bool, pub select_installed: bool, pub key_log: bool,
+    pub autostart: bool, pub translucent: bool, pub select_installed: bool, pub key_log: bool, pub picking: bool,
     pub hotkey: &'static str, pub listener: bool,
     pub shell_enabled: bool, pub shell_active: bool,
     pub trays_hidden: bool,
@@ -156,6 +156,16 @@ fn more_settings(ui: &mut Ui, cfg: &mut Config, look: &mut SuiteLook, c: &Ctx, o
         });
         if c.select_installed {
             row(ui, "Print key opens Cosmos Select", Some("Instead of Windows' Snipping Tool, which stays on Win + Shift + S"), |ui| { if switch(ui, &mut cfg.print_select).changed() { out.push(Cmd::Changed); } });
+            let hint = match (c.picking, cfg.select_key) {
+                (true, _) if let Some(k) = crate::keys::refused() => format!("Windows received \"{k}\". That key can't be used, or it is part of a combination"),
+                (true, _) => "Press the key now, or Esc. Keys for typing can't be used".to_string(),
+                (_, Some(k)) => format!("{} opens it. The key doesn't do anything else any more", k.name()),
+                _ => "For laptops where Print needs Fn: choose what the key sends without it".into(),
+            };
+            row(ui, "Another key for Cosmos Select", Some(&hint), |ui| {
+                if pill_button(ui, if c.picking { "Cancel" } else { "Choose" }).clicked() { crate::keys::pick(!c.picking); out.push(Cmd::Changed); }
+                if !c.picking && cfg.select_key.is_some() && pill_button(ui, "Remove").clicked() { cfg.select_key = None; out.push(Cmd::Changed); }
+            });
             row(ui, "Right Ctrl opens Cosmos Select", None, |ui| { if switch(ui, &mut cfg.rctrl_select).changed() { out.push(Cmd::Changed); } });
         }
         row(ui, "Battery", Some("Like One UI 9: a pill with the number in it, or only the number"), |ui| {

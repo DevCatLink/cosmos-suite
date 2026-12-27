@@ -59,6 +59,9 @@ pub static TEST_LOST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 #[cfg(feature = "selftest")]
 pub static TEST_FAIL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// The longest command, in bytes. The test build also gets whole player states.
+const MAX: u32 = if cfg!(feature = "selftest") { 8192 } else { 512 };
+
 static COMMANDS: Mutex<Vec<Cmd>> = Mutex::new(Vec::new());
 pub fn take() -> Vec<Cmd> { std::mem::take(&mut *COMMANDS.lock().unwrap()) }
 
@@ -66,7 +69,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
     unsafe {
         if msg != WM_COPYDATA { return DefWindowProcW(h, msg, wp, lp); }
         let c = &*(lp.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT);
-        if c.dwData != COPYDATA_ID || c.lpData.is_null() || c.cbData > 512 { return LRESULT(0); }
+        if c.dwData != COPYDATA_ID || c.lpData.is_null() || c.cbData > MAX { return LRESULT(0); }
         let bytes = std::slice::from_raw_parts(c.lpData as *const u8, c.cbData as usize);
         // test build: "lost:<n>" = the graphics device is gone, and the next n tries to make a new one fail
         #[cfg(feature = "selftest")]
@@ -74,6 +77,12 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             TEST_FAIL.store(n, std::sync::atomic::Ordering::Relaxed);
             TEST_LOST.store(true, std::sync::atomic::Ordering::Relaxed);
             crate::notify::wake();
+            return LRESULT(1);
+        }
+        // test build: "sdk:<json>" = a message from Spotify's player
+        #[cfg(feature = "selftest")]
+        if let Some(v) = std::str::from_utf8(bytes).ok().and_then(|s| serde_json::from_str(s.trim_end_matches('\0').strip_prefix("sdk:")?).ok()) {
+            crate::player::test_event(v);
             return LRESULT(1);
         }
         let Some(cmd) = std::str::from_utf8(bytes).ok().and_then(|s| parse(s.trim_end_matches('\0'))) else { return LRESULT(0) };

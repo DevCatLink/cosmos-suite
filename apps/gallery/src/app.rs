@@ -38,8 +38,8 @@ impl Sort {
 pub enum Filter { #[default] All, Photos, Videos, Raw }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize, Default)]
-/// What the grid shows. `Ai` = Cosmos Index results for a query ("cat on a tree"), `Album` = one of `App::marks`.
-pub enum Source { #[default] All, Folder(PathBuf), Camera(String), Hidden, Ai(String), Favourites, Album(u64) }
+/// What the grid shows. `Ai` = Cosmos Index results for a query ("cat on a tree"), `Copies` = files that exist more than once, `Album` = one of `App::marks`.
+pub enum Source { #[default] All, Folder(PathBuf), Camera(String), Hidden, Ai(String), Favourites, Album(u64), Copies }
 
 /// A question on top of the gallery.
 pub enum Ask {
@@ -48,6 +48,8 @@ pub enum Ask {
     /// Which album do these go into?
     AddTo(Vec<u32>),
     DeleteAlbum(u64),
+    /// Something to read, with an OK button.
+    Note { title: String, text: String },
 }
 
 /// Per-user settings: %LOCALAPPDATA%\GalaxyStudio\Gallery\settings.json
@@ -64,10 +66,14 @@ pub struct Settings {
     /// Disk budget for the thumbnail cache (MB); older thumbnails are trimmed at start-up.
     #[serde(default = "cache_mb")] pub cache_mb: u32,
     #[serde(default)] pub sort: Sort,
+    /// A RAW file and the JPEG of the same shot are one tile (the JPEG).
+    #[serde(default)] pub raw_with_jpeg: bool,
     #[serde(default = "volume")] pub volume: f32,
     #[serde(default)] pub muted: bool,
     #[serde(default)] pub loop_video: bool,
     #[serde(default = "slide")] pub slide_secs: f32,
+    /// Look used last for developing raw photos.
+    #[serde(default)] pub look: Option<crate::develop::Look>,
 }
 fn yes() -> bool { true }
 fn tile() -> f32 { 150.0 }
@@ -168,6 +174,8 @@ pub struct View {
     pub ids: Vec<u32>,
     /// (index into ids where the group starts, label)
     pub groups: Vec<(usize, String)>,
+    /// Photos that stand for their RAW file too.
+    pub with_raw: std::collections::HashSet<u32>,
     pub generation: u64,
 }
 
@@ -294,6 +302,7 @@ pub struct App {
     pub settings_msg: String,
     pub confirm_delete: Option<Vec<u32>>,
     pub ask: Option<Ask>,
+    pub develop: crate::develop::Develop,
     pub picker: Option<galaxy_picker::Picker>,
     pub toast: Option<(String, Instant)>,
     pub focus_search: bool,
@@ -309,6 +318,7 @@ pub struct App {
     pub ai_results: Vec<PathBuf>,
     pub ai_busy: bool,
     pub ai_error: Option<String>,
+    pub copies: crate::copies::Copies,
     pub wake: crate::work::Wake,
 }
 
@@ -329,7 +339,7 @@ impl App {
             player: None, video_tex: None, player_failed: false, resume_at: None, screen_px: (1920, 1080),
             fullscreen: false, settings_open: false, settings_page: 0, key_listen: None, settings_msg: String::new(),
             upd: galaxy_update::ui::Updater::new("Gallery", env!("CARGO_PKG_VERSION")), quit: false,
-            confirm_delete: None, ask: None, picker: None, toast: None, focus_search: false, perf_hud: false, perf: (0.0, 0.0),
+            confirm_delete: None, copies: Default::default(), ask: None, develop: Default::default(), picker: None, toast: None, focus_search: false, perf_hud: false, perf: (0.0, 0.0),
             sib: sys::Siblings::detect(),
             known: index::known_folders(),
             ai_slot: Default::default(), ai_serial: 0, ai_results: Vec::new(), ai_busy: false, ai_error: None, wake,
@@ -424,7 +434,7 @@ impl App {
             Source::Folder(_) => under_lower(&it.lower, folder),
             Source::Camera(c) => e.camera == *c,
             // `rebuild_view` only asks about their members
-            Source::Favourites | Source::Album(_) => true,
+            Source::Favourites | Source::Album(_) | Source::Copies => true,
         };
         src_ok && (q.is_empty() || {
             it.lower.contains(q) || e.camera.to_lowercase().contains(q) || index::day_label(e.taken).to_lowercase().contains(q)
@@ -435,6 +445,7 @@ impl App {
     pub fn rebuild_view(&mut self) {
         self.view_dirty = false;
         self.view_built = Instant::now();
+        self.view.with_raw.clear();
         self.sync_marks();
         let q = self.search.to_lowercase();
         let folder = match &self.source { Source::Folder(d) => d.to_string_lossy().to_lowercase().trim_end_matches('\\').to_string(), _ => String::new() };
@@ -445,6 +456,23 @@ impl App {
             self.view.groups = if ids.is_empty() { Vec::new() } else { vec![(0, format!("Best matches for “{query}”"))] };
             self.view.ids = ids;
             self.view.generation += 1;
+            self.trim_selection();
+            self.rebuild_places();
+            return;
+        }
+        if self.source == Source::Copies {
+            // whole groups: a photo without its copies would say nothing
+            let all = self.copy_groups();
+            (self.view.ids, self.view.groups) = Default::default();
+            for g in all {
+                if !g.iter().any(|&i| self.admits(&self.items[i as usize], &q, "")) { continue; }
+                let e = &self.items[g[0] as usize].e;
+                let name = e.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                self.view.groups.push((self.view.ids.len(), format!("{name} · {} times, {} each", g.len(), crate::ui::viewer::human_size(e.size))));
+                self.view.ids.extend(g);
+            }
+            self.view.generation += 1;
+            self.trim_selection();
             self.rebuild_places();
             return;
         }
@@ -455,6 +483,12 @@ impl App {
         };
         ids.sort_unstable();
         ids.retain(|&i| self.admits(&self.items[i as usize], &q, &folder));
+        // the RAW chip is there to see the RAW files, favourites and albums show what was put in
+        if self.settings.raw_with_jpeg && self.filter != Filter::Raw && !matches!(self.source, Source::Favourites | Source::Album(_)) {
+            let (raw, with) = raw_beside(ids.iter().map(|&i| { let it = &self.items[i as usize]; (i, &*it.lower, it.e.kind) }));
+            ids.retain(|i| !raw.contains(i));
+            self.view.with_raw = with;
+        }
         let it = &self.items;
         match self.settings.sort {
             Sort::Newest => ids.sort_by(|a, b| it[*b as usize].e.taken.cmp(&it[*a as usize].e.taken)),
@@ -485,7 +519,15 @@ impl App {
         self.view.ids = ids;
         self.view.groups = groups;
         self.view.generation += 1;
+        self.trim_selection();
         self.rebuild_places();
+    }
+
+    /// Photos hidden by a filter or a search don't stay selected: Delete would still reach them.
+    fn trim_selection(&mut self) {
+        if self.selected.is_empty() { return; }
+        let shown: std::collections::HashSet<u32> = self.view.ids.iter().copied().collect();
+        self.selected.retain(|i| shown.contains(i));
     }
 
     fn rebuild_places(&mut self) {
@@ -563,7 +605,7 @@ impl App {
     }
 
     pub fn set_source(&mut self, s: Source) {
-        if !matches!(s, Source::Hidden | Source::Ai(_)) { self.home = s.clone(); }
+        if !matches!(s, Source::Hidden | Source::Ai(_) | Source::Copies) { self.home = s.clone(); }
         if self.source != s { self.source = s; self.view_dirty = true; self.scroll_to_top = true; self.selected.clear(); }
     }
 
@@ -696,6 +738,7 @@ impl App {
         self.video_tex = None;
         self.to_free.clear();
         if let Some(p) = &mut self.picker { p.forget_textures(); }
+        self.develop.forget_texture();
         if let Some(v) = &mut self.viewer { v.hover.clear(); }
         if let Some(p) = self.player.take() { if p.path.is_some() { self.resume_at = Some((p.time(), p.playing())); } }
     }
@@ -797,6 +840,43 @@ impl App {
         }
         if !msgs.is_empty() { self.toast(msgs.join("\n")); }
         else if let Some(p) = &mut self.player { p.pause(); }
+    }
+
+    /// The raw photos among these (what Develop works on).
+    pub fn raws(&self, ids: &[u32]) -> Vec<u32> { ids.iter().copied().filter(|i| self.items[*i as usize].e.kind == Kind::Raw).collect() }
+
+    /// Open the Develop window for the raw photos among these.
+    pub fn develop(&mut self, ids: &[u32]) {
+        if !self.sib.develop { return; }
+        let ids = self.raws(ids);
+        let photos = self.paths(&ids);
+        if let Err(e) = self.develop.open(photos, self.settings.look.clone(), self.wake.clone()) { self.toast(e); }
+    }
+
+    pub fn close_develop(&mut self) {
+        if let Some(d) = &self.develop.dialog {
+            let look = Some(d.look.clone());
+            if self.settings.look != look { self.settings.look = look; self.save_settings(); }
+        }
+        if let Some(t) = self.develop.close() { self.to_free.extend(user_tex(t.tex)); }
+    }
+
+    pub fn on_developed(&mut self, f: crate::develop::Finished) {
+        let n = f.saved.len();
+        if n > 0 {
+            let mut dirs: Vec<PathBuf> = f.saved.iter().filter_map(|p| p.parent().map(Path::to_path_buf)).collect();
+            dirs.sort();
+            dirs.dedup();
+            let _ = self.scanner.tx.send(scan::Cmd::Rescan { roots: Some(dirs), urgent: true });
+        }
+        let photos = if n == 1 { "1 developed photo".to_string() } else { format!("{n} developed photos") };
+        let done = if f.cancelled { format!("Stopped. {photos} saved before that.") } else { format!("{photos} saved next to the RAW files.") };
+        let mut problems: Vec<String> = f.errors.into_iter().chain(f.notes).collect();
+        if problems.is_empty() { self.toast(done); return; }
+        let more = problems.len().saturating_sub(8);
+        problems.truncate(8);
+        if more > 0 { problems.push(format!("and {more} more")); }
+        self.ask = Some(Ask::Note { title: "Not everything worked".into(), text: format!("{done}\n\n{}", problems.join("\n")) });
     }
 
     /// Reveal in Cosmos Files when installed, else in Explorer.
@@ -1038,9 +1118,29 @@ fn next_video(videos: &[bool], pos: usize, forward: bool) -> Option<i32> {
     (1..n).find(|d| videos[(pos + if forward { *d } else { n - d }) % n]).map(|d| if forward { d as i32 } else { -(d as i32) })
 }
 
+/// RAW files with a picture of the same name in the same folder, and those pictures.
+fn raw_beside<'a>(items: impl Iterator<Item = (u32, &'a str, Kind)>) -> (std::collections::HashSet<u32>, std::collections::HashSet<u32>) {
+    let mut shots: HashMap<&str, (Vec<u32>, Vec<u32>)> = HashMap::new();
+    for (id, path, kind) in items {
+        let shot = path.rsplit_once('.').map_or(path, |x| x.0);
+        match kind { Kind::Raw => shots.entry(shot).or_default().0.push(id), Kind::Image => shots.entry(shot).or_default().1.push(id), Kind::Video => {} }
+    }
+    let (mut raw, mut with) = (std::collections::HashSet::new(), std::collections::HashSet::new());
+    for (r, p) in shots.into_values().filter(|(r, p)| !r.is_empty() && !p.is_empty()) { raw.extend(r); with.extend(p); }
+    (raw, with)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::next_video;
+    use super::*;
+
+    #[test]
+    fn a_raw_file_goes_with_the_jpeg_of_its_shot() {
+        let l = [(0, r"c:\a\sam_1.srw", Kind::Raw), (1, r"c:\a\sam_1.jpg", Kind::Image), (2, r"c:\b\sam_1.srw", Kind::Raw), (3, r"c:\a\sam_1.mp4", Kind::Video),
+            (4, r"c:\a\sam_2.srw", Kind::Raw), (5, r"c:\a\sam_2.mp4", Kind::Video), (6, r"c:\a\sam_1-edit.jpg", Kind::Image)];
+        let (raw, with) = raw_beside(l.into_iter());
+        assert_eq!((raw, with), ([0].into(), [1].into()));
+    }
 
     #[test]
     fn next_and_previous_skip_photos() {

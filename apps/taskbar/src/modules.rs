@@ -111,6 +111,7 @@ pub mod select {
             TOASTS.lock().unwrap().push((title.to_string(), text.to_string()));
             post(WM_MODULE_TOAST, 0);
         }));
+        let _ = galaxy_select::HOST_LOG.set(Box::new(log));
         std::thread::Builder::new().name("module:select".into()).spawn(|| {
             let start = std::time::Instant::now();
             let r = std::panic::catch_unwind(|| galaxy_select::run(vec!["--now".into()], true, start));

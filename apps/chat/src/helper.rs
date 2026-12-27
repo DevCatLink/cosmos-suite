@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::Registry::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -21,6 +22,17 @@ pub const WM_RELOAD: u32 = WM_APP + 21;
 pub const WM_STATUS: u32 = WM_APP + 22;
 /// Delete the downloaded model.
 pub const WM_FORGET_MODEL: u32 = WM_APP + 23;
+/// Sent both ways between the helper and the main window: the other one is loading the model, so give the memory
+/// back if there is nothing to do right now.
+pub const WM_FREE: u32 = WM_APP + 24;
+/// To the helper: chats, projects or notes have changed here, or there is a wish for `local::sync`.
+pub const WM_SYNC: u32 = WM_APP + 25;
+/// To the main window: something came from another PC, or the state of the connection changed.
+pub const WM_SYNCED: u32 = WM_APP + 26;
+
+/// From Cosmos Trade: the race was switched on or off there.
+#[allow(dead_code)]
+pub const WM_RACE: u32 = WM_APP + 27;
 
 #[allow(dead_code)] // only the helper sets it
 pub const STATUS_RUNNING: usize = 1;
@@ -50,8 +62,10 @@ pub const HOTKEYS: [(&str, HOT_KEY_MODIFIERS, VIRTUAL_KEY); 3] = [
 #[serde(default)]
 pub struct Config {
     pub enabled: bool,
-    /// The Copilot key opens the helper too.
+    /// The helper listens for the Copilot key.
     pub copilot_key: bool,
+    /// It opens the small window that asks the local AI. Off: the writing helper.
+    pub copilot_asks: bool,
     pub hotkey: String,
     /// Use the NPU where there is one and Qualcomm's files for it are in place.
     pub npu: bool,
@@ -59,7 +73,7 @@ pub struct Config {
     pub npu_restarted: bool,
 }
 impl Default for Config {
-    fn default() -> Self { Config { enabled: true, copilot_key: true, hotkey: HOTKEYS[0].0.into(), npu: true, npu_restarted: false } }
+    fn default() -> Self { Config { enabled: true, copilot_key: true, copilot_asks: true, hotkey: HOTKEYS[0].0.into(), npu: true, npu_restarted: false } }
 }
 impl Config {
     /// Position in HOTKEYS (an unknown name counts as the first).
@@ -77,13 +91,25 @@ pub fn save(c: &Config) {
     if std::fs::write(&tmp, serde_json::to_string_pretty(c).unwrap_or_default()).is_ok() { let _ = std::fs::rename(&tmp, path()); }
 }
 
-fn exe() -> Option<PathBuf> { Some(std::env::current_exe().ok()?.with_file_name("GalaxyAI.exe")).filter(|p| p.is_file()) }
+/// The main window, and how a second start hands its arguments over to it.
+pub const MAIN: PCWSTR = w!("GalaxyStudio.Chat");
+pub const COPYDATA_ARGS: usize = 0x4743_4854; // "GCHT"
 
-/// The engine for the NPU and the folder with Qualcomm's GenieX, if both are there (Snapdragon X only).
-pub fn npu_files() -> Option<(PathBuf, PathBuf)> {
-    let (exe, sdk) = (exe()?.with_file_name("GalaxyAIEngineNPU.exe"), exe()?.with_file_name("npu"));
-    (exe.is_file() && sdk.join("geniex.dll").is_file()).then_some((exe, sdk))
+/// Hands a text to the main window and lets it come to the front. False: it is not running or hangs.
+pub fn hand_over(kind: usize, text: &str) -> bool {
+    unsafe {
+        let Ok(h) = FindWindowW(MAIN, None) else { return false };
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        let _ = AllowSetForegroundWindow(pid);
+        let payload: Vec<u16> = text.encode_utf16().collect();
+        let cds = COPYDATASTRUCT { dwData: kind, cbData: (payload.len() * 2) as u32, lpData: payload.as_ptr() as _ };
+        // with a time limit: if the running window hangs, this process must not hang with it
+        SendMessageTimeoutW(h, WM_COPYDATA, WPARAM(0), LPARAM(&cds as *const _ as isize), SMTO_ABORTIFHUNG, 5000, None).0 != 0
+    }
 }
+
+fn exe() -> Option<PathBuf> { Some(std::env::current_exe().ok()?.with_file_name("GalaxyAI.exe")).filter(|p| p.is_file()) }
 
 pub fn installed() -> bool { exe().is_some() }
 

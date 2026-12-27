@@ -183,6 +183,9 @@ pub struct ExportUi {
 /// What the export runner should do (handled by the runtime, which owns the GPU).
 pub enum ExportRequest { Current(export::Settings), Batch(Vec<PathBuf>, export::Settings, bool) }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Leaving { Exporting, Unsaved }
+
 pub struct App {
     pub path: Option<PathBuf>,
     pub doc: Doc,
@@ -261,6 +264,12 @@ pub struct App {
     pub upd: galaxy_update::ui::Updater,
     /// Close the app at the end of this frame (restart to update / roll back).
     pub quit: bool,
+    /// Closing was asked for while something would be lost: the question on screen.
+    pub leaving: Option<Leaving>,
+    /// "Close when finished" was chosen.
+    pub quit_after_export: bool,
+    /// The last export had a problem worth reading.
+    pub export_failed: bool,
 
     pub backdrop: Backdrop,
     pub translucent_ok: bool,
@@ -295,12 +304,29 @@ impl App {
             copied: None, user_presets: user_presets(), preset_name: String::new(),
             export: ExportUi { open: false, settings: s.export.clone(), message: String::new(), last: None, batch_same_edits: false },
             export_request: None, picker: None, place_request: None, pending_send: None, export_progress: None, cancel_export: false, histogram: None, hist_mesh: None,
-            upd: galaxy_update::ui::Updater::new("Photo", env!("CARGO_PKG_VERSION")), quit: false,
+            upd: galaxy_update::ui::Updater::new("Photo", env!("CARGO_PKG_VERSION")), quit: false, leaving: None, quit_after_export: false, export_failed: false,
             backdrop: s.backdrop, translucent_ok: true, palette: s.palette, quality: s.quality, fast_drag: s.fast_drag,
             keymap: crate::keymap::Keymap::from_overrides(&s.keys), settings_open: false, settings_page: 0, key_listen: None, settings_msg: String::new(),
             perf_hud: false, perf: (0.0, 0.0, 0.0, 0.0), gpu_name, status: String::new(), interacting: false,
             canvas_px: egui::Rect::NOTHING, ppp: 1.0,
         }
+    }
+
+    /// The window's X. Asks first when an export runs or edits couldn't be written to the disk.
+    pub fn close(&mut self) {
+        self.flush_save();
+        self.save_settings();
+        self.leaving = if self.export_progress.is_some() || self.export_request.is_some() { Some(Leaving::Exporting) }
+            else if self.has_unsaved() { Some(Leaving::Unsaved) } else { None };
+        self.quit = self.leaving.is_none();
+    }
+
+    /// Every frame: the export that closing waited for is over.
+    pub fn close_when_finished(&mut self) {
+        if self.export_progress.is_some() || self.export_request.is_some() { return; }
+        if self.leaving == Some(Leaving::Exporting) { self.leaving = None; }
+        // after a failed export stay open: the message says why
+        if std::mem::take(&mut self.quit_after_export) && !self.export_failed { self.close(); }
     }
 
     /// The updater wants to restart the app: save the edits first, and never while exporting.
@@ -478,6 +504,9 @@ impl App {
     /// Edits of this photo that are newer than its sidecar, because they couldn't be written yet.
     pub fn unsaved_edits(&self, photo: &Path) -> Option<Doc> { self.unsaved.iter().find(|u| u.0 == photo).map(|u| u.1.clone()) }
 
+    /// Some edits couldn't be written yet (no space, a card that was pulled out).
+    pub fn has_unsaved(&self) -> bool { !self.unsaved.is_empty() }
+
     /// Ctrl+S: write the sidecar now (edits are also saved automatically).
     pub fn flush_save_now(&mut self) {
         if self.path.is_none() { return; }
@@ -521,7 +550,7 @@ impl App {
                 t.temp = tt;
                 t.tint = tk;
             }
-            _ => p.apply(&mut self.doc.develop),
+            _ => p.apply(&mut self.doc.develop, self.neutral.tone.temp),
         }
         self.changed(&format!("Preset: {}", p.name));
     }

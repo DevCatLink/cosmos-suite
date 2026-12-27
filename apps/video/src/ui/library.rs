@@ -73,6 +73,11 @@ fn media(ui: &mut Ui, app: &mut App) {
     let h = w * 0.56 + 38.0;
     let n = app.lib.items.len();
     let mut append = None;
+    let mut lost = None;
+    if app.lib.items.iter().any(|m| m.error.is_some()) {
+        ui.label(RichText::new("Some files can't be opened. Click one to say where it is now.").color(WARNING).size(12.0));
+        ui.add_space(sp::S);
+    }
     // how often each media item is used on the timeline (linked audio halves don't count twice)
     let mut uses = vec![0u32; n];
     for c in &app.proj.clips {
@@ -133,12 +138,14 @@ fn media(ui: &mut Ui, app: &mut App) {
                     p.galley(br.min + vec2(3.0, 1.0), g, Color32::WHITE);
                 }
             });
-            let r = r.on_hover_text(err.clone().unwrap_or_else(|| if used > 0 { format!("On the timeline {used}×{}\nDrag to the timeline · double-click to add at the end", if has_proxy { "\nOPT: the viewer uses optimized media (exports always use the original)" } else { "" }) } else if has_proxy { "Drag to the timeline · double-click to add at the end\nOPT: the viewer uses optimized media (exports always use the original)".into() } else { "Drag to the timeline · double-click to add at the end".into() }));
-            if r.double_clicked() { append = Some(i); }
+            let r = r.on_hover_text(err.as_ref().map(|e| format!("{e}\n{}\nClick to look for it", app.lib.items[i].path.display())).unwrap_or_else(|| if used > 0 { format!("On the timeline {used}×{}\nDrag to the timeline · double-click to add at the end", if has_proxy { "\nOPT: the viewer uses optimized media (exports always use the original)" } else { "" }) } else if has_proxy { "Drag to the timeline · double-click to add at the end\nOPT: the viewer uses optimized media (exports always use the original)".into() } else { "Drag to the timeline · double-click to add at the end".into() }));
+            if err.is_some() { if r.clicked() { lost = Some(i); } }
+            else if r.double_clicked() { append = Some(i); }
             if (i + 1) % cols == 0 { ui.end_row(); }
         }
     });
     if let Some(i) = append { app.append_media(i); }
+    if let Some(i) = lost { let name = app.lib.items[i].name.clone(); if let Some(p) = super::shortcuts::find_file(&name) { app.found_media(i, p); } }
     if n == 0 {
         ui.add_space(30.0);
         ui.vertical_centered(|ui| ui.label(RichText::new("No media yet").color(MUTED)));

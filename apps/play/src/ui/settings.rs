@@ -55,13 +55,15 @@ pub fn host_page(ui: &mut Ui, app: &mut App, i: usize) {
                 if let Some(k) = segmented(ui, &labels, cur) { s.width = res[k].0; s.height = res[k].1; }
             });
             row_below(ui, "Frame rate", &format!("Your screen runs at {} Hz.", (app.refresh_x100 + 50) / 100), |ui| {
-                let f = [30, 60, 90, 120];
-                if let Some(k) = segmented(ui, &["30", "60", "90", "120"], f.iter().position(|x| *x == s.fps)) { s.fps = f[k]; }
+                let f = crate::config::frame_rates(app.refresh_x100, s.fps);
+                let names: Vec<String> = f.iter().map(|x| x.to_string()).collect();
+                let names: Vec<&str> = names.iter().map(|x| x.as_str()).collect();
+                if let Some(k) = segmented(ui, &names, f.iter().position(|x| *x == s.fps)) { s.fps = f[k]; }
             });
             let mut mbps = s.bitrate_kbps as f32 / 1000.0;
             row_below(ui, "Bitrate", &format!("About {:.1} GB per hour", s.gb_per_hour()), |ui| {
                 ui.spacing_mut().slider_width = (ui.available_width() - 120.0).clamp(160.0, 420.0);
-                if ui.add(egui::Slider::new(&mut mbps, 2.0..=100.0).step_by(1.0).clamping(egui::SliderClamping::Edits).suffix(" Mbit/s")).changed() { s.bitrate_kbps = (mbps * 1000.0) as u32; }
+                if ui.add(egui::Slider::new(&mut mbps, 2.0..=150.0).step_by(1.0).clamping(egui::SliderClamping::Edits).suffix(" Mbit/s")).changed() { s.bitrate_kbps = (mbps * 1000.0) as u32; }
             });
             let hint = codec_hint(crate::stream::video::av1_ok(), s.codec, host_av1, hevc_ok != Some(false));
             row_below(ui, "Codec", hint, |ui| {
@@ -164,6 +166,7 @@ pub fn app_page(ui: &mut Ui, app: &mut App) {
         egui::CollapsingHeader::new(RichText::new("Keyboard shortcuts").size(15.0).color(pal().accent_text)).id_salt("keys").show(ui, |ui| {
             for (k, t) in [("Ctrl+Alt+Shift+Q", "Disconnect"), ("Ctrl+Alt+Shift+S", "Stats"), ("Ctrl+Alt+Shift+Z", "System keys to PC on/off"),
                 ("Ctrl+Alt+Shift+X", "Full screen"), ("Ctrl+Alt+Shift+M", "Mouse: games / desktop"), ("Ctrl+Alt+Shift+D", "Minimise"),
+                ("Ctrl+Alt+Shift+V", "Type the copied text on the PC"),
                 ("Start+Select+L+R", "Disconnect (controller)"), ("Three-finger tap", "Stats (touch)")] {
                 ui.horizontal(|ui| { ui.add_sized([200.0, 24.0], egui::Label::new(RichText::new(k).strong())); ui.label(muted(t)); });
             }

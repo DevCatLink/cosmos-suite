@@ -37,6 +37,8 @@ pub enum Img { Loading, Ready(egui::TextureHandle, [f32; 2]), Failed }
 
 pub struct Open {
     pub key: String,
+    /// The mails its row in the list stood for; `msgs` also has the ones from other folders.
+    pub ids: Vec<i64>,
     pub msgs: Vec<OpenMsg>,
     pub images: HashMap<String, Img>,
 }
@@ -53,7 +55,7 @@ fn render(raw: &[u8]) -> Rendered {
 }
 
 impl Open {
-    pub fn new(key: String, msgs: Vec<Msg>, app: &mut App) -> Open {
+    pub fn new(key: String, ids: Vec<i64>, msgs: Vec<Msg>, app: &mut App) -> Open {
         let n = msgs.len();
         let trusted = |m: &Msg| app.s.trusted_senders.contains(&m.from_addr.to_lowercase());
         let mut out: Vec<OpenMsg> = msgs.into_iter().enumerate().map(|(i, m)| OpenMsg {
@@ -62,7 +64,7 @@ impl Open {
             msg: m, body: None, loading: false, error: None, show_quote: false, details: false,
         }).collect();
         for m in out.iter_mut().filter(|m| m.expanded) { load(m, app); }
-        Open { key, msgs: out, images: HashMap::new() }
+        Open { key, ids, msgs: out, images: HashMap::new() }
     }
 
     /// The engine stored a body we were waiting for.
@@ -494,6 +496,7 @@ fn write_attachment(app: &App, i: usize, idx: usize, to_downloads: bool) -> Opti
     let _ = std::fs::create_dir_all(&dir);
     let p = if to_downloads { crate::sys::unique_path(&dir, &a.name) } else { dir.join(&a.name) };
     std::fs::write(&p, &a.data).ok()?;
+    crate::sys::mark_from_internet(&p);
     Some(p)
 }
 
@@ -503,7 +506,7 @@ fn attachment(app: &mut App, i: usize, idx: usize, act: AttAct) {
         let name = app.open.as_ref().and_then(|o| o.msgs.get(i)).and_then(|m| m.body.as_ref()).and_then(|b| b.body.attachments.get(idx)).map(|a| a.name.clone()).unwrap_or_default();
         let Some(dest) = crate::sys::save_dialog(&name) else { return };
         let data = app.open.as_ref().and_then(|o| o.msgs.get(i)).and_then(|m| m.body.as_ref()).and_then(|b| b.body.attachments.get(idx)).map(|a| a.data.clone()).unwrap_or_default();
-        match std::fs::write(&dest, data) { Ok(()) => app.toast_action(format!("Saved {name}"), "Show", crate::app::ToastAction::Reveal(dest)), Err(e) => app.toast(format!("Couldn't save: {e}")) }
+        match std::fs::write(&dest, data) { Ok(()) => { crate::sys::mark_from_internet(&dest); app.toast_action(format!("Saved {name}"), "Show", crate::app::ToastAction::Reveal(dest)) } Err(e) => app.toast(format!("Couldn't save: {e}")) }
         return;
     }
     let Some(p) = write_attachment(app, i, idx, downloads) else { app.toast("Couldn't write the attachment."); return };

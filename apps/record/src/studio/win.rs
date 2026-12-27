@@ -4,6 +4,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -20,17 +21,19 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::RemoteDesktop::{NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification};
 use windows::Win32::System::Threading::{CreateMutexW, INFINITE};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, HOT_KEY_MODIFIERS, MOD_NOREPEAT, RegisterHotKey, UnregisterHotKey, VIRTUAL_KEY, VK_CONTROL, VK_ESCAPE, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, PWSTR, w};
 
 use super::engine::{Cmd, Engine, News, RecPhase, chip};
 use super::model::{Kind, Scene, Studio, first_rect};
 use super::rtmp::Phase;
-use super::ui::{self, Act, Lists, View};
-use super::{find, secret};
+use super::ui::{self, Act, KeyId, Lists, Pick, View};
+use super::{find, pictures, programs, secret};
 use galaxy_gfx::Device;
 use crate::surface::Surface;
 use crate::live::{Live, Look, Mode, Who};
+use crate::config::Hotkey;
 use crate::{config, shell, sys};
 
 const CLASS: PCWSTR = w!("GalaxyStudio.Record.Studio");
@@ -57,7 +60,9 @@ struct Win {
     undo: Vec<(Vec<Scene>, usize)>,
     redo: Vec<(Vec<Scene>, usize)>,
     tex: HashMap<u64, ID3D11ShaderResourceView>,
-    preview: Option<(isize, u32, u32)>,
+    preview: [Option<(isize, u32, u32)>; 2],
+    /// The shortcuts that are asked of Windows.
+    keys: Vec<(KeyId, Hotkey)>,
     asked: (u32, u32),
     lists: (Sender<Lists>, Receiver<Lists>),
     live: Option<Live>,
@@ -161,9 +166,10 @@ fn create() -> Result<(), String> {
         view.edit_app = sys::sibling("GalaxyVideo").is_some();
         view.has_key = secret::has(set.service);
         let base = (set.scenes.clone(), set.current);
+        shell::DragAcceptFiles(hwnd, true.into());
         let _ = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
         let win = Win {
-            hwnd, dev, surf, view, engine, sent: set, save_at: None, base, undo: Vec::new(), redo: Vec::new(), tex: HashMap::new(), preview: None, asked: (0, 0),
+            hwnd, dev, surf, view, engine, sent: set, save_at: None, base, undo: Vec::new(), redo: Vec::new(), tex: HashMap::new(), preview: [None; 2], keys: Vec::new(), asked: (0, 0),
             lists: channel(), live: None, cursor: egui::CursorIcon::Default, before_full: None, hidden: None,
         };
         win.look_around();
@@ -199,27 +205,60 @@ fn pump() {
     }
 }
 
-/// Windows' "open a picture" window.
-fn pick_image(owner: HWND) -> Option<PathBuf> {
+/// Windows' "open" window. A slideshow's folder is chosen by one of its pictures: this way they are seen.
+fn pick(owner: HWND, what: Pick) -> Option<PathBuf> {
+    const PICTURES: &str = "Pictures\0*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff;*.heic;*.heif\0All files\0*.*\0\0";
+    let (filter, title) = match what {
+        Pick::Image => (PICTURES, "Choose a picture"),
+        Pick::Video => ("Videos\0*.mp4;*.mov;*.m4v;*.mkv;*.webm;*.avi;*.wmv;*.ts;*.3gp\0All files\0*.*\0\0", "Choose a video"),
+        Pick::Folder => (PICTURES, "Choose any picture in the folder for the slideshow"),
+    };
     let mut buf = vec![0u16; 4096];
-    let filter: Vec<u16> = "Pictures\0*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.tif;*.tiff;*.heic\0All files\0*.*\0\0".encode_utf16().collect();
+    let filter: Vec<u16> = filter.encode_utf16().collect();
+    let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
     let mut o: shell::OPENFILENAMEW = unsafe { std::mem::zeroed() };
     o.lStructSize = std::mem::size_of::<shell::OPENFILENAMEW>() as u32;
     o.hwndOwner = owner;
     o.lpstrFilter = PCWSTR(filter.as_ptr());
+    o.lpstrTitle = PCWSTR(title.as_ptr());
     o.lpstrFile = PWSTR(buf.as_mut_ptr());
     o.nMaxFile = buf.len() as u32;
     o.Flags = shell::OFN_FILEMUSTEXIST | shell::OFN_NOCHANGEDIR | shell::OFN_HIDEREADONLY;
     if !unsafe { shell::GetOpenFileNameW(&mut o) }.as_bool() { return None; }
     let n = buf.iter().position(|c| *c == 0)?;
-    Some(PathBuf::from(String::from_utf16_lossy(&buf[..n])))
+    let file = PathBuf::from(std::ffi::OsString::from_wide(&buf[..n]));
+    if what == Pick::Folder { file.parent().map(|p| p.to_path_buf()) } else { Some(file) }
+}
+
+/// A new source out of a file or folder: its name and what it is. None: nothing we can show.
+fn from_file(path: PathBuf, what: Option<Pick>) -> Option<(String, Kind)> {
+    let what = what.or_else(|| if path.is_dir() { Some(Pick::Folder) } else if pictures::is_picture(&path) { Some(Pick::Image) } else if pictures::is_video(&path) { Some(Pick::Video) } else { None })?;
+    let name = if what == Pick::Folder { path.file_name() } else { path.file_stem() }.map(|n| n.to_string_lossy().into_owned());
+    Some(match what {
+        Pick::Image => (name.unwrap_or("Picture".into()), Kind::Image { path }),
+        Pick::Video => (name.unwrap_or("Video".into()), Kind::Video { path, looped: true, volume: 1.0 }),
+        Pick::Folder => (name.unwrap_or("Slideshow".into()), Kind::Slides { folder: path, secs: 5, shuffle: false }),
+    })
+}
+
+/// The files that were dropped on the window.
+fn dropped(drop: isize) -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    unsafe {
+        for i in 0..shell::DragQueryFileW(drop, u32::MAX, std::ptr::null_mut(), 0) {
+            let mut b = vec![0u16; shell::DragQueryFileW(drop, i, std::ptr::null_mut(), 0) as usize + 1];
+            let n = shell::DragQueryFileW(drop, i, b.as_mut_ptr(), b.len() as u32) as usize;
+            v.push(PathBuf::from(std::ffi::OsString::from_wide(&b[..n])));
+        }
+        shell::DragFinish(drop);
+    }
+    v
 }
 
 fn outside(a: Act) {
     let Some(hwnd) = with(|w| w.hwnd) else { return };
-    let replace = match a {
-        Act::PickImage => None,
-        Act::ReplaceImage(id) => Some(id),
+    let (what, replace) = match a {
+        Act::Pick(what, id) => (what, id),
         Act::Fullscreen => { fullscreen(hwnd); return; }
         Act::Small => {
             if open_small() { unsafe { let _ = DestroyWindow(hwnd); } } else { with(|w| w.trouble("The small recorder could not be started.")); }
@@ -228,14 +267,18 @@ fn outside(a: Act) {
         Act::Close => { unsafe { let _ = DestroyWindow(hwnd); } return; }
         _ => return,
     };
-    let Some(path) = pick_image(hwnd) else { return };
+    let Some((name, new)) = pick(hwnd, what).and_then(|p| from_file(p, Some(what))) else { return };
     with(|w| {
         match replace {
-            Some(id) => if let Some(s) = w.view.set.source_mut(id) { s.kind = Kind::Image { path }; },
-            None => {
-                let name = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Picture".into());
-                w.view.sel = Some(w.view.set.add_source(name, Kind::Image { path }));
-            }
+            Some(id) => if let Some(s) = w.view.set.source_mut(id) {
+                // the settings stay
+                match (&mut s.kind, new) {
+                    (Kind::Video { path, .. }, Kind::Video { path: p, .. }) => *path = p,
+                    (Kind::Slides { folder, .. }, Kind::Slides { folder: f, .. }) => *folder = f,
+                    (k, n) => *k = n,
+                }
+            },
+            None => w.view.sel = Some(w.view.set.add_source(name, new)),
         }
         w.surf.request();
     });
@@ -270,7 +313,8 @@ impl Win {
         let (tx, h) = (self.lists.0.clone(), self.hwnd.0 as isize);
         std::thread::spawn(move || {
             unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); }
-            let _ = tx.send(Lists { displays: find::displays(), windows: find::windows(), cams: crate::rec::cameras(), mics: crate::rec::audio::microphones() });
+            let windows = find::windows();
+            let _ = tx.send(Lists { apps: programs::list(&windows), displays: find::displays(), windows, cams: crate::rec::cameras(), mics: crate::rec::audio::microphones() });
             unsafe { let _ = PostMessageW(Some(HWND(h as _)), WM_LISTS, WPARAM(0), LPARAM(0)); }
         });
     }
@@ -304,31 +348,34 @@ impl Win {
         self.dev = dev;
         self.tex.clear();
         // the engine makes a new shared picture as well
-        self.preview = None;
+        self.preview = [None; 2];
     }
 
     fn take_status(&mut self) {
         let news = std::mem::take(&mut self.engine.status.lock().unwrap().news);
         self.view.st = self.engine.status();
         for n in news { self.view.toast = Some((n, Instant::now())); }
-        if self.view.st.preview != self.preview {
-            self.preview = self.view.st.preview;
-            self.tex.remove(&ui::PREVIEW);
-            if let Some((h, _, _)) = self.preview {
-                let v = unsafe {
-                    let mut t: Option<ID3D11Texture2D> = None;
-                    self.dev.device.OpenSharedResource(HANDLE(h as _), &mut t).ok().and(t).and_then(|t| {
-                        let mut v = None;
-                        self.dev.device.CreateShaderResourceView(&t, None, Some(&mut v)).ok().and(v)
-                    })
-                };
-                match v { Some(v) => { self.tex.insert(ui::PREVIEW, v); } None => self.view.st.preview = None }
+        for i in 0..2 {
+            let id = ui::PREVIEW + i as u64;
+            if self.view.st.preview[i] != self.preview[i] {
+                self.preview[i] = self.view.st.preview[i];
+                self.tex.remove(&id);
+                if let Some((h, _, _)) = self.preview[i] {
+                    let v = unsafe {
+                        let mut t: Option<ID3D11Texture2D> = None;
+                        self.dev.device.OpenSharedResource(HANDLE(h as _), &mut t).ok().and(t).and_then(|t| {
+                            let mut v = None;
+                            self.dev.device.CreateShaderResourceView(&t, None, Some(&mut v)).ok().and(v)
+                        })
+                    };
+                    if let Some(v) = v { self.tex.insert(id, v); }
+                }
             }
+            if !self.tex.contains_key(&id) { self.view.st.preview[i] = None; }
         }
-        if !self.tex.contains_key(&ui::PREVIEW) { self.view.st.preview = None; }
         // a new source gets its place once its real size is known; that isn't a step to undo
         let canvas = self.view.set.size.px();
-        for list in [&mut self.view.set.scenes, &mut self.base.0] {
+        for list in [&mut self.view.set.scenes[..], &mut self.base.0[..], self.view.set.air.as_mut_slice()] {
             for s in list.iter_mut().flat_map(|s| s.sources.iter_mut()).filter(|s| !s.placed) {
                 if let Some(px) = self.view.st.sizes.get(&s.id) { s.rect = first_rect(&s.kind, *px, canvas); s.placed = true; }
             }
@@ -377,7 +424,73 @@ impl Win {
         let k = self.surf.scale;
         let want = ((r.width() * k).round().max(0.0) as u32, (r.height() * k).round().max(0.0) as u32);
         if want != self.asked { self.asked = want; self.engine.send(Cmd::Preview(want.0, want.1)); }
+        self.register_keys();
         self.now_bar();
+    }
+
+    /// Ask Windows for the shortcuts that are wanted now. None while one is being chosen, so its
+    /// keys arrive here.
+    fn register_keys(&mut self) {
+        let mut want = Vec::new();
+        if self.view.asking.is_none() {
+            let s = &self.sent;
+            let mut add = |k: KeyId| if let Some(h) = ui::key_of(s, k) { want.push((k, h)); };
+            if self.view.st.keep.is_some() { add(KeyId::Replay); }
+            add(KeyId::Mic);
+            add(KeyId::Shot);
+            if s.prepare { add(KeyId::Take); }
+            for x in &s.scenes { add(KeyId::Scene(x.id)); }
+        }
+        if want == self.keys { return; }
+        unsafe {
+            for i in 0..self.keys.len() { let _ = UnregisterHotKey(Some(self.hwnd), i as i32 + 1); }
+            if self.view.asking.is_none() { self.view.key_notes.clear(); }
+            for (i, (k, h)) in want.iter().enumerate() {
+                if RegisterHotKey(Some(self.hwnd), i as i32 + 1, HOT_KEY_MODIFIERS(h.mods) | MOD_NOREPEAT, h.vk).is_err() { self.view.key_notes.push((*k, "Something else uses these keys")); }
+            }
+        }
+        self.keys = want;
+        self.surf.request();
+    }
+
+    fn hotkey(&mut self, i: usize) {
+        let Some((k, _)) = i.checked_sub(1).and_then(|i| self.keys.get(i)).copied() else { return };
+        let s = &mut self.view.set;
+        match k {
+            KeyId::Replay => self.engine.send(Cmd::SaveReplay),
+            KeyId::Shot => self.engine.send(Cmd::Shot),
+            KeyId::Mic => s.mic.muted = !s.mic.muted,
+            KeyId::Take => s.take(),
+            KeyId::Talk => {}
+            // the scene goes on air at once, also in studio mode
+            KeyId::Scene(id) => if let Some(i) = s.scenes.iter().position(|x| x.id == id) {
+                s.current = i;
+                s.take();
+                self.view.sel = None;
+            },
+        }
+        // also without a frame (minimized) the engine hears about it
+        self.changed();
+        self.surf.request();
+    }
+
+    /// A key or mouse button while a shortcut is being chosen.
+    fn choose_key(&mut self, vk: u32) {
+        let Some(k) = self.view.asking else { return };
+        self.view.key_notes.retain(|n| n.0 != k);
+        let modifier = matches!(vk, 0x10 | 0x11 | 0x12 | 0x5B | 0x5C | 0xA0..=0xA5);
+        let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
+        let new = if vk == VK_ESCAPE.0 as u32 { None } else if k == KeyId::Talk { Some(Hotkey { mods: 0, vk }) } else {
+            if modifier { return; }
+            let mut mods = 0;
+            for (on, m) in [(down(VK_LWIN) || down(VK_RWIN), config::MOD_WIN), (down(VK_CONTROL), config::MOD_CONTROL), (down(VK_MENU), config::MOD_ALT), (down(VK_SHIFT), config::MOD_SHIFT)] { if on { mods |= m; } }
+            // a plain letter would stop that letter from typing anywhere
+            if mods & !config::MOD_SHIFT == 0 && !matches!(vk, 0x70..=0x87 | 0x2C) { self.view.key_notes.push((k, "Add Ctrl or Alt, or use an F key")); self.surf.request(); return; }
+            Some(Hotkey { mods, vk })
+        };
+        ui::set_key(&mut self.view.set, k, new);
+        self.view.asking = None;
+        self.surf.request();
     }
 
     /// What Cosmos Taskbar's Now Bar shows.
@@ -415,6 +528,10 @@ impl Win {
         match a {
             Act::Record(on) => self.engine.send(Cmd::Record(on)),
             Act::Pause(on) => self.engine.send(Cmd::Pause(on)),
+            Act::Keep(on) => self.engine.send(Cmd::Keep(on)),
+            Act::SaveReplay => self.engine.send(Cmd::SaveReplay),
+            Act::Shot => self.engine.send(Cmd::Shot),
+            Act::Again(id) => self.engine.send(Cmd::Again(id)),
             Act::Live(false) => self.engine.send(Cmd::Live(None)),
             Act::Live(true) => match secret::load(self.view.set.service) {
                 Some(k) => {
@@ -456,6 +573,20 @@ impl Win {
     }
 
     fn handle(&mut self, msg: u32, w: WPARAM, l: LPARAM) -> Option<LRESULT> {
+        if self.view.asking.is_some() {
+            match msg {
+                WM_KEYDOWN | WM_SYSKEYDOWN => { self.choose_key(w.0 as u32); return Some(LRESULT(0)); }
+                WM_KEYUP | WM_SYSKEYUP | WM_CHAR | WM_SYSCHAR => return Some(LRESULT(0)),
+                WM_MBUTTONDOWN if self.view.asking == Some(KeyId::Talk) => { self.choose_key(4); return Some(LRESULT(0)); }
+                WM_XBUTTONDOWN if self.view.asking == Some(KeyId::Talk) => { self.choose_key(4 + ((w.0 >> 16) & 3) as u32); return Some(LRESULT(1)); }
+                _ => {}
+            }
+        }
+        if msg == WM_KEYDOWN && matches!(w.0, 0x43 | 0x56) && unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0 && !self.surf.ctx.egui_wants_keyboard_input() && !self.view.closing {
+            if w.0 == 0x43 { self.view.copy(); } else { self.view.paste(); }
+            self.surf.request();
+            return Some(LRESULT(0));
+        }
         match msg {
             WM_ENGINE => {
                 self.engine.told.store(false, Ordering::SeqCst);
@@ -463,6 +594,18 @@ impl Win {
             }
             WM_LISTS => { while let Ok(x) = self.lists.1.try_recv() { self.view.lists = x; } self.surf.request(); }
             WM_TOGGLE => { let on = self.view.st.rec == RecPhase::Off; self.engine.send(Cmd::Record(on)); }
+            WM_HOTKEY => self.hotkey(w.0),
+            WM_DROPFILES => {
+                let files = dropped(w.0 as isize);
+                if self.view.closing { return Some(LRESULT(0)); }
+                let all = files.len();
+                let new: Vec<_> = files.into_iter().filter_map(|p| from_file(p, None)).collect();
+                if new.len() < all { self.trouble("Only pictures, videos and folders of pictures can be added."); }
+                for (name, k) in new { self.view.sel = Some(self.view.set.add_source(name, k)); }
+                self.surf.request();
+            }
+            // Alt is held for cutting an edge off; without this the next key would go to the window menu
+            WM_SYSCOMMAND if w.0 as u32 & 0xfff0 == SC_KEYMENU && l.0 == 0 => {}
             WM_TIMER if w.0 == TIMER_METER => self.meters(),
             WM_TIMER if w.0 == TIMER_SECOND => self.now_bar(),
             WM_COPYDATA => {

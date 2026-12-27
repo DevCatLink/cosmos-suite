@@ -1,6 +1,6 @@
 [package]
 name = "galaxy-mail"
-version = "0.2.6"
+version = "0.2.7"
 edition = "2024"
 license = "GPL-3.0-only"
 build = "build.rs"
@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 galaxy-window-state = { path = "../common/window_state" }
+galaxy-signout = { path = "../common/signout" }
 galaxy-gfx = { path = "../common/gfx" }
 galaxy-power = { path = "../common/power" }
 galaxy-picker = { path = "../common/picker" }

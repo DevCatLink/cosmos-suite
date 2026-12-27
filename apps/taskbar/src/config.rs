@@ -67,6 +67,8 @@ pub struct Config {
     #[serde(default = "yes")] pub rctrl_select: bool,
     /// Print on its own starts Cosmos Select instead of Windows' Snipping Tool.
     #[serde(default = "yes")] pub print_select: bool,
+    /// Another key that starts Cosmos Select (see `keys::Key`): Print without Fn on some laptops.
+    #[serde(default)] pub select_key: Option<crate::keys::Key>,
     /// Our own Alt+Tab instead of Windows'.
     #[serde(default = "yes")] pub alt_tab: bool,
     /// Bar buttons for Cosmos Select and the touch keyboard (off since 0.2.2: Right Ctrl and the
@@ -443,8 +445,8 @@ pub fn sibling_exe(stem: &str) -> Option<PathBuf> {
 /// The name an app is shown with: the suite was called Cosmos before, and exes, older shortcuts and
 /// saved pins still carry those names. Names of other makers ("Galaxy Buds") stay.
 pub fn shown_name(name: &str) -> String {
-    const OURS: &[&str] = &["AI", "Desktop", "Display", "Files", "Gallery", "Index", "Lounge", "Mail", "Messenger", "Motion", "Move", "Music", "Notes",
-        "Photo", "Play", "Record", "Select", "Settings", "Share", "Studio", "Taskbar", "Tasks", "Update", "Write"];
+    const OURS: &[&str] = &["AI", "Camera", "Desktop", "Display", "Files", "Gallery", "Index", "Lounge", "Mail", "Messenger", "Motion", "Move", "Music", "Notes",
+        "Photo", "Play", "Record", "Select", "Settings", "Share", "Studio", "Taskbar", "Tasks", "Trade", "Update", "Write"];
     let Some((suite, app)) = name.split_once(' ') else { return name.into() };
     if !suite.eq_ignore_ascii_case("Galaxy") && !suite.eq_ignore_ascii_case("Cosmos") { return name.into(); }
     let app = if app.eq_ignore_ascii_case("Video") { "Studio" } else if app.eq_ignore_ascii_case("Chat") { "AI" } else { app };

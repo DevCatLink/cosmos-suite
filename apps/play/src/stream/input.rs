@@ -6,6 +6,7 @@
 //!   Ctrl+Alt+Shift+Q  disconnect          Ctrl+Alt+Shift+Z  toggle capturing system keys
 //!   Ctrl+Alt+Shift+S  stats overlay       Ctrl+Alt+Shift+X  full screen / window
 //!   Ctrl+Alt+Shift+M  mouse mode          Ctrl+Alt+Shift+D  minimise
+//!   Ctrl+Alt+Shift+V  type this device's clipboard text on the host
 //! Touch: three-finger tap toggles the overlay in every touch mode.
 
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
@@ -24,7 +25,7 @@ use crate::config::{MouseMode, TouchMode};
 
 /// What the input layer asks the UI to do.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Action { Disconnect, QuitAndDisconnect, ToggleOverlay, ToggleFullscreen, ToggleMouseMode, Minimize, CaptureChanged(bool) }
+pub enum Action { Disconnect, QuitAndDisconnect, ToggleOverlay, ToggleFullscreen, ToggleMouseMode, Minimize, Paste, CaptureChanged(bool) }
 
 static NOTIFY: OnceLock<Box<dyn Fn(Action) + Send + Sync>> = OnceLock::new();
 fn notify(a: Action) { if let Some(f) = NOTIFY.get() { f(a); } }
@@ -125,6 +126,17 @@ pub fn set_video_rect(r: [f32; 4]) { with(|s| s.rect = r); }
 pub fn capture_system() -> bool { CAPTURE_SYSTEM.load(Ordering::Acquire) }
 pub fn set_capture_system(on: bool) { CAPTURE_SYSTEM.store(on, Ordering::Release); }
 
+/// Type `text` on the host. The keys it thinks are held go up first (Ctrl+Alt+Shift from the shortcut
+/// would turn the letters into shortcuts); false when the host can't take text.
+pub fn send_text(text: &str) -> bool {
+    with(|s| {
+        for vk in 0..256 {
+            if s.keys[vk] { unsafe { LiSendKeyboardEvent((0x8000 | vk) as i16, KEY_ACTION_UP, 0) }; s.keys[vk] = false; }
+        }
+        unsafe { LiSendUtf8TextEvent(text.as_ptr() as *const _, text.len() as u32) == 0 }
+    }).unwrap_or(false)
+}
+
 /// Focus lost: release everything the host thinks is held.
 pub fn release_all() {
     with(|s| {
@@ -212,6 +224,7 @@ fn key(vk: usize, down: bool) -> bool {
                 b'X' => Some(Action::ToggleFullscreen),
                 b'M' => Some(Action::ToggleMouseMode),
                 b'D' => Some(Action::Minimize),
+                b'V' => Some(Action::Paste),
                 b'Z' => {
                     let on = !CAPTURE_SYSTEM.load(Ordering::Acquire);
                     CAPTURE_SYSTEM.store(on, Ordering::Release);

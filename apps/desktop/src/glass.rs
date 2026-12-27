@@ -102,7 +102,9 @@ fn proc(dll: windows::core::PCWSTR, name: &[u8]) -> Option<usize> {
 struct Comp { c: Obj, c3: Obj, c5: Obj, c6: Obj, interop: Obj, _dq: Obj }
 
 thread_local! {
-    static COMP: RefCell<Option<Option<Comp>>> = const { RefCell::new(None) };
+    /// Never released: a thread_local is dropped while the process ends, when CoreMessaging has already cleaned up,
+    /// and releasing the compositor then crashes in there. Windows takes it back with the process.
+    static COMP: RefCell<Option<Option<std::mem::ManuallyDrop<Comp>>>> = const { RefCell::new(None) };
 }
 
 fn create_comp() -> Result<Comp, String> {
@@ -131,7 +133,7 @@ pub fn init() -> bool {
     COMP.with(|c| {
         let mut c = c.borrow_mut();
         if c.is_none() {
-            *c = Some(create_comp().ok());
+            *c = Some(create_comp().ok().map(std::mem::ManuallyDrop::new));
         }
         c.as_ref().is_some_and(|v| v.is_some())
     })

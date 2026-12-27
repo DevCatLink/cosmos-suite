@@ -5,7 +5,7 @@ use galaxy_picker::index::Kind;
 use crate::scan;
 
 pub fn handle(ctx: &egui::Context, app: &mut App) {
-    if app.key_listen.is_some() || app.picker.is_some() || app.confirm_delete.is_some() || app.ask.is_some() { return; }
+    if app.key_listen.is_some() || app.picker.is_some() || app.confirm_delete.is_some() || app.ask.is_some() || app.develop.dialog.is_some() { return; }
     let typing = ctx.egui_wants_keyboard_input();
     // while typing in a text box only global shortcuts apply
     for action in app.keymap.triggered(ctx, |a| !typing || matches!(a, "settings" | "open" | "perf_hud")) { run(action, app); }
@@ -34,19 +34,20 @@ pub fn run(action: &str, app: &mut App) {
             else if in_viewer { app.close_viewer(); }
             else if !app.selected.is_empty() { app.selected.clear(); }
             else if !app.search.is_empty() { app.search.clear(); app.view_dirty = true; }
-            else if matches!(app.source, Source::Hidden | Source::Ai(_)) { app.set_source(Source::All); }
+            else if matches!(app.source, Source::Hidden | Source::Ai(_) | Source::Copies) { app.set_source(Source::All); }
         }
         "zoom_in" | "zoom_out" if !in_viewer => {
             let f = if action == "zoom_in" { 1.2 } else { 1.0 / 1.2 };
             app.settings.tile = (app.settings.tile * f).clamp(90.0, 280.0);
             app.save_settings();
         }
-        "favourite" | "edit" | "show_in_folder" | "copy" | "share" | "delete" => {
+        "favourite" | "edit" | "develop" | "show_in_folder" | "copy" | "share" | "delete" => {
             let ids = app.targets();
             if ids.is_empty() { return; }
             match action {
                 "favourite" => app.toggle_fav(&ids),
                 "edit" => app.edit(&ids),
+                "develop" => app.develop(&ids),
                 "show_in_folder" => app.show_in_folder(&ids),
                 "copy" => app.copy(&ids),
                 "share" => app.share(&ids),

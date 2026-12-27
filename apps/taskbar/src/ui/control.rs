@@ -588,10 +588,23 @@ fn buds(ui: &mut egui::Ui, name: &str, b: &crate::buds::State, out: &mut Vec<Act
     ui.horizontal(|ui| {
         ui.label(RichText::new("Galaxy Buds").size(13.0).color(p.muted));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if crate::config::sibling_exe("GalaxySettings").is_some()
+            if !b.le && crate::config::sibling_exe("GalaxySettings").is_some()
                 && ui.add(egui::Button::new(RichText::new("More").size(13.0).color(p.accent_text)).frame(false)).on_hover_text("All Buds settings").clicked() { out.push(Act::BudsMore); }
         });
     });
+    let one = |n: &str, x: &Part| x.battery.map(|l| format!("{n} {l}%{}", if x.charging { " charging" } else { "" }));
+    let levels = |st: &crate::buds_proto::Status| [one("Left", &st.left), one("Right", &st.right), one("Case", &st.case)].into_iter().flatten().collect::<Vec<_>>().join("  \u{b7}  ");
+    if b.le {
+        // connected over LE Audio: the Buds don't answer on their settings channel then
+        match b.status.as_ref().map(levels) {
+            Some(l) => ui.label(RichText::new(l).size(14.0)),
+            None => ui.label(RichText::new(name).size(14.5)),
+        };
+        ui.label(RichText::new("Noise control needs classic Bluetooth, but the Buds are connected over LE Audio.").size(12.5).color(p.muted));
+        if ui.add(egui::Button::new(RichText::new("Bluetooth settings").size(13.0)).corner_radius(255).min_size(vec2(0.0, 34.0))).clicked() { out.push(Act::BluetoothSettings); }
+        ui.add_space(4.0);
+        return;
+    }
     let up = b.link == crate::buds::Link::Up;
     let Some(st) = &b.status else {
         let line = if b.link == crate::buds::Link::Failed { "Their settings can't be opened. Another app may be using them." } else { "Connecting\u{2026}" };
@@ -599,9 +612,8 @@ fn buds(ui: &mut egui::Ui, name: &str, b: &crate::buds::State, out: &mut Vec<Act
         ui.label(RichText::new(line).size(13.0).color(p.muted));
         return;
     };
-    let one = |n: &str, x: &Part| x.battery.map(|l| format!("{n} {l}%{}", if x.charging { " charging" } else { "" }));
-    let levels: Vec<String> = [one("Left", &st.left), one("Right", &st.right), one("Case", &st.case)].into_iter().flatten().collect();
-    if !levels.is_empty() { ui.label(RichText::new(levels.join("  \u{b7}  ")).size(14.0)); }
+    let l = levels(st);
+    if !l.is_empty() { ui.label(RichText::new(l).size(14.0)); }
     ui.add_enabled_ui(up, |ui| {
         let mut pick = |ui: &mut egui::Ui, id: &'static str, title: &str, order: &[u8]| {
             let (Some(s), Some(cur)) = (setting(id), b.shown(id)) else { return };

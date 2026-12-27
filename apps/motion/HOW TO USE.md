@@ -17,7 +17,7 @@ Cosmos Motion is the motion graphics app in Cosmos Suite. It works like a simple
 | **Top bar** | **More** (New / Open / Save, Import, Render queue, Settings, About), the composition name (tap it to change size, fps, length and background) and the tool switcher **Select · Hand · Anchor · Shape · Pen mask · Text**. On the right: **RAM preview**, **Render** (renders to MP4 and opens it in Cosmos Studio), undo/redo and settings. |
 | **Effect controls** (left) | Settings of the selected layer: text and font, shape type. **More layer options** holds blend mode, track matte, parent and transition. Below that, its effects as cards with big sliders. |
 | **Composition** (middle) | The picture. The zoom pill (e.g. **Fit · 24 %**) has Fit, 25–200 % and the preview resolution (Auto, Full, Half, Quarter); the **⋯** button next to it has transparency grid, guides, motion paths and render region. Drag a layer to move it. Use the corner squares to scale and the round knob above a layer to rotate. Pinch or scroll to zoom, and use the Hand tool, middle mouse or Space+drag to pan. |
-| **Effects & presets / Project** (right) | Effects, one-tap animation presets and GL transitions. In **Project** you import photos and videos and manage compositions. |
+| **Effects & presets / Project** (right) | Effects, one-tap animation presets and GL transitions. In **Project** you import photos, videos and sound and manage compositions. |
 | **Timeline** (bottom) | Layers, keyframes and the graph editor. The **Render queue** opens from **More** (or Ctrl+M) as a tab next to it. |
 
 Each panel can be dragged to another spot by its tab; panels can't be closed by accident. The status bar at the bottom only appears when there is something to say (RAM preview memory, render progress, battery saver, messages).
@@ -101,10 +101,22 @@ These buttons appear only when the other app is installed next to Cosmos Motion:
 
 ## Good to know
 
-- Sound from video layers is not played or rendered yet. Add music later in Cosmos Studio.
+- PNG sequences have no sound; render an MP4 for that. Sound files: **Sound** in the Project panel, **More → Import sound**, or drop them onto the window (.mp3, .wav, .m4a, .aac, .flac, .wma, .ogg, .opus).
+- The sound of a video is unpacked once, to `%LOCALAPPDATA%\GalaxyStudio\Motion\sound` (about 700 MB per hour of film). What isn't used for a month is deleted.
 - "Alpha" output is a PNG sequence with transparency, because ProRes doesn't exist on Windows on ARM.
 - Settings → **Preview** sets how much memory RAM preview may use (default 1 GB). At full 1080p a frame takes about 8 MB; at half resolution, about 2 MB.
 - Performance log: start with `GalaxyMotion.exe --perf`. One line per second goes to `%LOCALAPPDATA%\GalaxyStudio\Motion\perf.jsonl`.
+
+## What's new in 0.5.0
+
+- **Music and other sound files.** Add them with **Sound** in the Project panel or drop them onto the window. They are layers like the others: move and trim them on the timeline and animate the **Volume**. They are heard during playback and are in the MP4. An older version of Cosmos Motion opens such a project without the sound.
+- **Files that were moved or renamed** can be found again: click them in the Project panel and show where they are now. Others in the same folder come back with them. A project that was moved together with its files finds them by itself.
+- A render stops with a message when one of its files can't be opened. Before, the layer was simply missing in the video.
+
+## What's new in 0.4.0
+
+- **Sound.** Videos on the timeline are heard during playback and RAM preview, and an MP4 render has their sound. Each video layer has a speaker button and a **Volume** you can animate. Like in After Effects, a hidden layer is still heard until you switch its speaker off.
+- Signing out or shutting down saves the safety copy first. While something renders, Windows shows that and waits for you.
 
 ## What's new in 0.3.1
 

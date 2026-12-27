@@ -159,6 +159,7 @@ pub mod ic {
     pub const LOCK: &str = "\u{E72E}";
     pub const UNLOCK: &str = "\u{E785}";
     pub const IMAGE: &str = "\u{E8B9}";
+    pub const SLIDES: &str = "\u{E786}";
     pub const TEXT: &str = "\u{E8D2}";
     pub const COLOR: &str = "\u{E790}";
     pub const DISPLAY: &str = "\u{E7F8}";

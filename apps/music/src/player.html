@@ -13,6 +13,8 @@ chrome.webview.addEventListener('message', e => {
     return;
   }
   if (!player) return;
+  // nothing was heard for a while: is it meant to be silent?
+  if (m.c === 'quiet') { player.getVolume().then(v => { if (v > 0) send({ t: 'stalled' }); }); return; }
   if (m.c === 'state') { player.getCurrentState().then(s => s && send({ t: 'state', state: s })); return; }
   const run = { toggle: () => player.togglePlay(), pause: () => player.pause(), resume: () => player.resume(),
     next: () => player.nextTrack(), prev: () => player.previousTrack(), seek: () => player.seek(m.v), volume: () => player.setVolume(m.v) }[m.c];

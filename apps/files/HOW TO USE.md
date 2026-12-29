@@ -137,7 +137,7 @@ Double-click a .zip, .rar, .7z, .tar or .tar.gz (.tgz) and it opens like a folde
 - If a name is already taken, the new file gets a number (`photo (2).jpg`). Nothing is overwritten. **Undo** removes what came out.
 - **Extract all** at the top unpacks everything into a new folder next to the archive.
 - The preview pane shows files up to 24 MB. In big archives other than .zip (over 256 MB unpacked) it stays empty, because they may have to be read from the start.
-- Archives inside archives open too.
+- Archives inside archives open too. For a split one inside another archive, take all its parts out first.
 - Archives can only be read: renaming, deleting or adding files inside one isn't possible. Extract it, change the files and compress them again.
 - To open an archive with another program such as WinRAR, right-click it → More → **Open with…**
 
@@ -149,13 +149,14 @@ Opened and copied files are kept in a temporary folder. Cosmos Files clears it w
 - Right-click an archive → **Extract all** unpacks it into a new folder next to it. No other program is needed.
   - If a .rar or .7z has a password, a box asks for it. Cosmos Files remembers it until you close the window, and never saves it.
   - For an archive in several parts (`film.part1.rar`, `film.part2.rar`…), keep all parts in one folder and extract any one of them.
+  - **Split ZIP files** work the same way: `film.zip.001`, `film.zip.002`… and `film.z01`, `film.z02`… with `film.zip`. Double-click any part to look inside, or select one part or all of them and choose **Extract all**. If a part is missing, a message names it before anything is unpacked. `.7z.001` works too.
   - If a file in a .rar is damaged, it is left out and named, and the others are still unpacked.
-  - .7z and .tar files can only be unpacked, not made. A .7z in several parts (`.7z.001`) or packed with a rare method (such as Deflate or Zstandard) isn't supported.
+  - .7z and .tar files can only be unpacked, not made. A .7z packed with a rare method (such as Deflate or Zstandard) isn't supported.
   - Links inside a .rar, .7z or .tar are left out, because they could point to other places on your PC.
   - If the .rar, .7z or .tar was downloaded from the internet, the unpacked files keep that mark, so Windows still warns you about unknown programs.
 - A progress card appears in the lower-right corner, and you can cancel from there.
 - The progress also shows in Cosmos Taskbar's Now Bar.
-- Password-protected ZIP files show their names here, but can't be unpacked. Use Windows' own ZIP support for those.
+- Password-protected ZIP files show their names here, but can't be unpacked. Use Windows' own ZIP support for those, or 7-Zip or WinRAR if the ZIP is split.
 
 ## Make it the default (optional)
 These options are in **Settings → General**:
@@ -265,6 +266,10 @@ A clean-up version: many bug fixes, nothing looks or works differently.
 ## What's new in 0.5.1
 - **Cosmos Files can be the default app for ZIP and RAR files** (Settings → General).
 - Takes in the newest shared updater, and no longer names one laptop model.
+
+## What's new in 0.9.0
+
+- **Split ZIP files open and unpack**: `.zip.001`, `.zip.002`… and `.z01`, `.z02`… with a `.zip`. Split .7z files (`.7z.001`) too.
 
 ## What's new in 0.8.0
 

@@ -2,13 +2,13 @@
 //! wanted files are unpacked, one thread at a time, with a limit on the memory an archive may ask for.
 
 use std::cell::Cell;
-use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::atomic::Ordering;
 
 use sevenz_rust2::{Archive, ArchiveEntry, BlockDecoder, Error, Password};
 
+use super::parts::Parts;
 use super::rar::{Fail, memory};
 use super::unpack::{Ctl, Each, Head, Want, What};
 
@@ -51,8 +51,20 @@ impl Read for Counted<'_, '_> {
     }
 }
 
+/// Does the table of contents, which is at the end, lie behind what is there?
+fn cut_off(f: &mut Parts) -> bool {
+    let mut h = [0u8; 32];
+    let whole = f.read_exact(&mut h).is_ok();
+    let at = |i: usize| u64::from_le_bytes(h[i..i + 8].try_into().unwrap_or_default());
+    let _ = f.seek(SeekFrom::Start(0));
+    whole && h.starts_with(b"7z") && at(12).saturating_add(at(20)).saturating_add(32) > f.len()
+}
+
 pub(super) fn walk(path: &Path, password: Option<&str>, ctl: &Ctl, want: Want, each: Each) -> Result<(), Fail> {
-    let mut f = BufReader::with_capacity(256 << 10, File::open(path).map_err(|e| Fail::Text(e.to_string()))?);
+    let text = |e: std::io::Error| Fail::Text(e.to_string());
+    let mut parts = Parts::open(path).map_err(text)?;
+    if parts.is_split() && cut_off(&mut parts) { return Err("the end of the archive isn't there. The last part is missing or damaged.".into()); }
+    let mut f = BufReader::with_capacity(256 << 10, parts);
     let pw = password.map(Password::from).unwrap_or_else(Password::empty);
     let given = password.is_some();
     // (protected names: what goes wrong with a password is most likely the password)

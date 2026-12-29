@@ -78,7 +78,7 @@ impl Glyph {
 
 /// The glyph of a listing entry (folder or file) inside `rect` (kept square-ish, centred).
 pub fn entry(p: &Painter, rect: Rect, e: &Entry, alpha: f32) {
-    if e.is_dir() { folder(p, rect, alpha); } else { file(p, rect, e.ext(), alpha); }
+    if e.is_dir() { folder(p, rect, alpha); } else { file(p, rect, crate::fs::archive::shown_ext(&e.key).unwrap_or(e.ext()), alpha); }
 }
 
 /// Amber One UI folder: darker back with a tab, lighter front, filling `rect`'s width.

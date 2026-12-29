@@ -112,6 +112,7 @@ impl Icons {
     /// "JPEG image", "Text Document"… (falls back to "EXT file" until Windows answered).
     pub fn type_name(&mut self, e: &crate::fs::Entry) -> String {
         if e.is_dir() { return "File folder".into(); }
+        if crate::fs::archive::shown_ext(&e.key).is_some() { return "Part of a split archive".into(); }
         let x = e.ext();
         if let Some(t) = self.type_names.get(x) { return t.clone(); }
         if !self.asked.contains(x) { self.asked.insert(x.into()); let _ = self.tx_type.send(x.into()); }

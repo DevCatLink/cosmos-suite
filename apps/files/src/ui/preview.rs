@@ -55,8 +55,9 @@ pub fn ui(ui: &mut Ui, app: &mut App) {
         (Some(Content::Nothing), _) => {
             // the type's glyph, big, so the pane never looks empty
             let ext = path.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+            let ext = path.file_name().and_then(|n| crate::fs::archive::shown_ext(&n.to_string_lossy())).unwrap_or(&ext);
             let (r, _) = ui.allocate_exact_size(vec2(w, 120.0), Sense::hover());
-            super::glyphs::file(ui.painter(), Rect::from_center_size(r.center(), vec2(104.0, 104.0)), &ext, 1.0);
+            super::glyphs::file(ui.painter(), Rect::from_center_size(r.center(), vec2(104.0, 104.0)), ext, 1.0);
             ui.add_space(8.0);
             card_line(&mut ui, ic::PREVIEW, "No preview for this file");
         }

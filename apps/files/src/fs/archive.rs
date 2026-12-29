@@ -1,4 +1,4 @@
-//! .zip, .rar, .7z, .tar and .tar.gz files opened like folders. A place inside one is written as a normal path that
+//! .zip, .rar, .7z, .tar and .tar.gz files opened like folders, split ones too (`parts.rs`). A place inside one is written as a normal path that
 //! goes through the archive: `C:\x\photos.zip\2024\a.jpg`. No such path exists on the drive, so
 //! everything that needs a real file (opening, copying, dragging out, previews) unpacks just that
 //! file first: into the folder the user picked, or into a private temp folder.
@@ -14,6 +14,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
 
+use super::parts::{Part, part_of};
 use super::rar::{self, Fail};
 use super::zip::{self, Progress};
 use super::unpack;
@@ -37,7 +38,7 @@ pub const EXT: &[&str] = &["zip", "rar", "7z", "tar", "tgz"];
 const TAR_GZ: &str = ".tar.gz";
 
 /// `name` in lower case.
-pub fn is_archive_name(name: &str) -> bool { name.rsplit_once('.').is_some_and(|(stem, e)| !stem.is_empty() && EXT.contains(&e)) || name.len() > TAR_GZ.len() && name.ends_with(TAR_GZ) }
+pub fn is_archive_name(name: &str) -> bool { name.rsplit_once('.').is_some_and(|(stem, e)| !stem.is_empty() && EXT.contains(&e)) || name.len() > TAR_GZ.len() && name.ends_with(TAR_GZ) || part_of(name).is_some() }
 
 pub fn is_archive(p: &Path) -> bool { p.file_name().is_some_and(|n| is_archive_name(&n.to_string_lossy().to_lowercase())) }
 
@@ -45,14 +46,34 @@ fn has_ext(p: &Path, x: &str) -> bool { p.extension().is_some_and(|e| e.eq_ignor
 
 pub fn is_rar(p: &Path) -> bool { has_ext(p, "rar") }
 
-pub fn is_zip(p: &Path) -> bool { has_ext(p, "zip") }
+/// Is it one, or a part of a split one?
+fn kind_is(p: &Path, x: &str) -> bool {
+    match part_of(&p.file_name().unwrap_or_default().to_string_lossy()) { Some(Part::Cut(base, _)) => has_ext(Path::new(base), x), Some(Part::Disk(_)) => x == "zip", None => has_ext(p, x) }
+}
 
-pub(super) fn is_7z(p: &Path) -> bool { has_ext(p, "7z") }
+pub fn is_zip(p: &Path) -> bool { kind_is(p, "zip") }
+
+pub(super) fn is_7z(p: &Path) -> bool { kind_is(p, "7z") }
+
+/// The picture for a part of a split archive (.001 and .z01 say little themselves). None: not a part.
+pub fn shown_ext(name: &str) -> Option<&'static str> {
+    match part_of(name)? { Part::Cut(base, _) if !has_ext(Path::new(base), "zip") => Some("7z"), _ => Some("zip") }
+}
+
+/// The same for all parts of an archive.
+fn set_key(p: &Path) -> String {
+    let kind = if is_rar(p) { "rar" } else if is_zip(p) { "zip" } else if is_7z(p) { "7z" } else { return lower(p) };
+    format!("{}\\{}.{kind}", p.parent().map(lower).unwrap_or_default(), stem(p).to_lowercase())
+}
+
+/// Are these all parts of one archive?
+pub fn one_set(paths: &[PathBuf]) -> bool { paths.first().is_some_and(|f| { let k = set_key(f); paths.iter().all(|p| is_archive(p) && set_key(p) == k) }) }
 
 /// The archive's name without its extension: the folder it is unpacked into.
 pub fn stem(p: &Path) -> String {
     if is_rar(p) { return rar::stem(p); }
     let name = p.file_name().unwrap_or_default().to_string_lossy();
+    if let Some(Part::Cut(base, _)) = part_of(&name) { return stem(Path::new(base)); }
     match name.len().checked_sub(TAR_GZ.len()) {
         Some(n) if n > 0 && name.get(n..).is_some_and(|e| e.eq_ignore_ascii_case(TAR_GZ)) => name[..n].to_string(),
         _ => p.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
@@ -99,17 +120,11 @@ pub fn covers(archive: &Path, p: &Path) -> bool {
 /// memory: never written anywhere.
 static PASSWORDS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
-/// All parts of a .rar share one password.
-fn password_key(archive: &Path) -> String {
-    if !is_rar(archive) { return lower(archive); }
-    let dir = archive.parent().map(lower).unwrap_or_default();
-    format!("{dir}\\{}", rar::stem(archive).to_lowercase())
-}
-
-pub fn password(archive: &Path) -> Option<String> { let k = password_key(archive); lock(&PASSWORDS).iter().find(|p| p.0 == k).map(|p| p.1.clone()) }
+/// (All parts of an archive share one.)
+pub fn password(archive: &Path) -> Option<String> { let k = set_key(archive); lock(&PASSWORDS).iter().find(|p| p.0 == k).map(|p| p.1.clone()) }
 
 pub fn set_password(archive: &Path, pw: Option<String>) {
-    let k = password_key(archive);
+    let k = set_key(archive);
     let mut g = lock(&PASSWORDS);
     g.retain(|p| p.0 != k);
     if let Some(pw) = pw { g.push((k, pw)); }

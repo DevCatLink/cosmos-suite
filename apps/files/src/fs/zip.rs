@@ -1,6 +1,6 @@
 //! Minimal, fast ZIP support (no extra crates): create (deflate, or "store" for files that are
 //! already compressed such as JPEG/MP4/ZIP, which is several times faster and just as small) and
-//! extract (store + deflate, ZIP64 sizes/offsets, UTF-8 names). Paths are sanitised on extract so a
+//! extract (store + deflate, ZIP64 sizes/offsets, UTF-8 names, split archives through parts.rs). Paths are sanitised on extract so a
 //! hostile archive can't write outside the target folder ("zip slip").
 
 use std::collections::{HashMap, HashSet};
@@ -15,6 +15,7 @@ use flate2::Compression;
 use flate2::read::DeflateDecoder;
 use flate2::write::DeflateEncoder;
 
+use super::parts::Parts;
 use super::rar::Fail;
 use std::collections::hash_map::Entry;
 
@@ -29,6 +30,10 @@ const STORE_EXT: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "heic", "avif"
 struct CdEntry { name: Vec<u8>, crc: u32, csize: u64, usize: u64, offset: u64, method: u16, dos_time: u32, is_dir: bool, encrypted: bool, mtime: u64 }
 
 const PASSWORD: &str = "This archive is password-protected. Open it with Windows' own ZIP support.";
+
+const PASSWORD_SPLIT: &str = "This split ZIP is password-protected, and Cosmos Files can't unpack that yet. 7-Zip and WinRAR can.";
+
+fn password(f: &Parts) -> &'static str { if f.is_split() { PASSWORD_SPLIT } else { PASSWORD } }
 
 fn dos_time(t: std::time::SystemTime) -> u32 {
     let secs = t.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
@@ -263,36 +268,59 @@ fn from_dos(t: u32) -> u64 {
     unix_to_ft(local - super::tz_offset_at(near))
 }
 
-/// Read the central directory.
-fn read_cd(f: &mut File) -> std::io::Result<Vec<CdEntry>> {
-    let len = f.metadata()?.len();
+/// The end of the file and where in it the end record starts.
+fn end_record(f: &mut (impl Read + Seek), len: u64) -> std::io::Result<(Vec<u8>, Option<usize>)> {
     let tail = len.min(66_000 + 22);
     f.seek(SeekFrom::Start(len - tail))?;
     let mut t = vec![0u8; tail as usize];
     f.read_exact(&mut t)?;
-    let eocd = (0..t.len().saturating_sub(21)).rev().find(|&i| u32_at(&t, i) == 0x0605_4b50).ok_or_else(|| io_err("This isn't a ZIP file (or it is damaged)."))?;
+    let eocd = (0..t.len().saturating_sub(21)).rev().find(|&i| u32_at(&t, i) == 0x0605_4b50);
+    Ok((t, eocd))
+}
+
+/// Does a ZIP64 locator stand in front of the end record?
+fn has_locator(t: &[u8], eocd: usize) -> bool { eocd >= 20 && u32_at(t, eocd - 20) == 0x0706_4b50 }
+
+/// How many disks (.z01, .z02…) come before this .zip: 0 for a normal one.
+pub(super) fn disks_before(zip: &mut File) -> Option<u32> {
+    let len = zip.metadata().ok()?.len();
+    let (t, eocd) = end_record(zip, len).ok()?;
+    let eocd = eocd?;
+    let n = u16_at(&t, eocd + 4) as u32;
+    Some(if n == 0xFFFF && has_locator(&t, eocd) { u32_at(&t, eocd - 4).saturating_sub(1) } else { n })
+}
+
+/// Read the central directory.
+fn read_cd(f: &mut Parts) -> std::io::Result<Vec<CdEntry>> {
+    let len = f.len();
+    let (t, eocd) = end_record(f, len)?;
+    let tail = t.len() as u64;
+    let eocd = eocd.ok_or_else(|| io_err(if f.is_split() { "the end of the archive isn't there. The last part is missing or damaged." } else { "This isn't a ZIP file (or it is damaged)." }))?;
+    let mut cd_disk = u16_at(&t, eocd + 6) as u32;
+    let damaged = || io_err("Damaged archive.");
     let mut count = u16_at(&t, eocd + 10) as u64;
     let mut cd_size = u32_at(&t, eocd + 12) as u64;
     let mut cd_start = u32_at(&t, eocd + 16) as u64;
-    if eocd >= 20 && u32_at(&t, eocd - 20) == 0x0706_4b50 {
-        let z64 = u64_at(&t, eocd - 20 + 8);
+    if has_locator(&t, eocd) {
+        let z64 = f.at(u32_at(&t, eocd - 16), u64_at(&t, eocd - 20 + 8)).ok_or_else(damaged)?;
         f.seek(SeekFrom::Start(z64))?;
         let mut z = [0u8; 56];
         f.read_exact(&mut z)?;
-        if u32_at(&z, 0) == 0x0606_4b50 { count = u64_at(&z, 32); cd_size = u64_at(&z, 40); cd_start = u64_at(&z, 48); }
+        if u32_at(&z, 0) == 0x0606_4b50 { count = u64_at(&z, 32); cd_size = u64_at(&z, 40); cd_start = u64_at(&z, 48); cd_disk = u32_at(&z, 20); }
     }
     if cd_size > 512 << 20 { return Err(io_err("The archive's table of contents is too large.")); }
+    let cd_start = f.at(cd_disk, cd_start).ok_or_else(damaged)?;
     let mut cd = vec![0u8; cd_size as usize];
-    let mut table_at = |at: u64| -> std::io::Result<bool> {
+    let mut table_at = |f: &mut Parts, at: u64| -> std::io::Result<bool> {
         f.seek(SeekFrom::Start(at))?;
         f.read_exact(&mut cd)?;
         Ok(count == 0 || cd.len() >= 4 && u32_at(&cd, 0) == 0x0201_4b50)
     };
     // something in front of the archive (a self-extracting one): all positions are off by its size
     let mut shift = 0;
-    if !table_at(cd_start).unwrap_or(false) {
+    if !table_at(f, cd_start).unwrap_or(false) {
         shift = (len - tail + eocd as u64).checked_sub(cd_size).and_then(|at| at.checked_sub(cd_start)).unwrap_or(0);
-        if !table_at(cd_start.saturating_add(shift))? { return Err(io_err("Damaged archive.")); }
+        if f.has_disks() || !table_at(f, cd_start.saturating_add(shift))? { return Err(io_err("Damaged archive.")); }
     }
     // the count comes from the file: never trust it for an allocation
     let mut out = Vec::with_capacity(count.min(cd_size / 46 + 1) as usize);
@@ -305,6 +333,7 @@ fn read_cd(f: &mut File) -> std::io::Result<Vec<CdEntry>> {
         let mut usize_ = u32_at(&cd, i + 24) as u64;
         let (nl, xl, cl) = (u16_at(&cd, i + 28) as usize, u16_at(&cd, i + 30) as usize, u16_at(&cd, i + 32) as usize);
         let mut offset = u32_at(&cd, i + 42) as u64;
+        let mut disk = u16_at(&cd, i + 34) as u32;
         let name = cd.get(i + 46..i + 46 + nl).ok_or_else(|| io_err("Damaged archive."))?.to_vec();
         let extra = cd.get(i + 46 + nl..i + 46 + nl + xl).unwrap_or(&[]);
         // ZIP64 extra field: only the values that are 0xFFFFFFFF in the header, in this order
@@ -317,7 +346,8 @@ fn read_cd(f: &mut File) -> std::io::Result<Vec<CdEntry>> {
                 let mut k = x + 4;
                 if usize_ == 0xFFFF_FFFF && k + 8 <= extra.len() { usize_ = u64_at(extra, k); k += 8; }
                 if csize == 0xFFFF_FFFF && k + 8 <= extra.len() { csize = u64_at(extra, k); k += 8; }
-                if offset == 0xFFFF_FFFF && k + 8 <= extra.len() { offset = u64_at(extra, k); }
+                if offset == 0xFFFF_FFFF && k + 8 <= extra.len() { offset = u64_at(extra, k); k += 8; }
+                if disk == 0xFFFF && k + 4 <= extra.len() { disk = u32_at(extra, k); }
             }
             // the exact time in UTC, from Unix programs (seconds) or Windows ones (FILETIME)
             if id == 0x5455 && sz >= 5 && x + 9 <= extra.len() && extra[x + 4] & 1 != 0 && mtime == 0 {
@@ -327,7 +357,8 @@ fn read_cd(f: &mut File) -> std::io::Result<Vec<CdEntry>> {
             x += 4 + sz;
         }
         let is_dir = name.ends_with(b"/");
-        out.push(CdEntry { name, crc, csize, usize: usize_, offset: offset.saturating_add(shift), method, dos_time, is_dir, encrypted: flags & 1 != 0, mtime: if mtime != 0 { mtime } else { from_dos(dos_time) } });
+        let offset = f.at(disk, offset).ok_or_else(damaged)?.saturating_add(shift);
+        out.push(CdEntry { name, crc, csize, usize: usize_, offset, method, dos_time, is_dir, encrypted: flags & 1 != 0, mtime: if mtime != 0 { mtime } else { from_dos(dos_time) } });
         i += 46 + nl + xl + cl;
     }
     // half a table of contents: better no archive than one that seems to have fewer files
@@ -366,12 +397,12 @@ pub(super) fn safe_rel(name: &[u8]) -> Option<PathBuf> {
 
 /// Extract `zip` into `dest` (created). Returns the number of files written.
 pub fn extract(zip: &Path, dest: &Path, prog: &Arc<Progress>) -> std::io::Result<usize> {
-    let mut f = File::open(zip)?;
+    let mut f = Parts::open(zip)?;
     let cd = read_cd(&mut f)?;
-    if cd.iter().any(|e| e.encrypted) { return Err(io_err(PASSWORD)); }
+    if cd.iter().any(|e| e.encrypted) { return Err(io_err(password(&f))); }
     prog.total.store(cd.iter().fold(0u64, |n, e| n.saturating_add(e.usize)).max(1), Ordering::Relaxed);
     std::fs::create_dir_all(dest)?;
-    let zone = super::rar::zone_of(zip);
+    let zone = f.zone();
     let mut files = 0;
     let mut names: HashMap<String, &Vec<u8>> = HashMap::new();
     for e in &cd {
@@ -392,7 +423,7 @@ pub fn extract(zip: &Path, dest: &Path, prog: &Arc<Progress>) -> std::io::Result
 }
 
 /// One file of the archive into `out`. A file that didn't come out whole is removed again.
-fn unpack(f: &mut File, e: &CdEntry, rel: &Path, out: &Path, prog: &Arc<Progress>) -> std::io::Result<File> {
+fn unpack(f: &mut Parts, e: &CdEntry, rel: &Path, out: &Path, prog: &Arc<Progress>) -> std::io::Result<File> {
     if let Some(d) = out.parent() { std::fs::create_dir_all(d)?; }
     f.seek(SeekFrom::Start(e.offset))?;
     let mut lh = [0u8; 30];
@@ -434,7 +465,7 @@ fn write_out(reader: impl Read, e: &CdEntry, rel: &Path, out: File, prog: &Arc<P
 
 /// The table of contents: every entry with a usable name goes to `each`.
 pub(super) fn list(zip: &Path, each: &mut dyn FnMut(super::archive::Listed)) -> std::io::Result<()> {
-    for e in read_cd(&mut File::open(zip)?)? {
+    for e in read_cd(&mut Parts::open(zip)?)? {
         if let Some(rel) = safe_rel(&e.name) { each(super::archive::Listed { rel, dir: e.is_dir, size: e.usize, mtime: e.mtime }); }
     }
     Ok(())
@@ -443,14 +474,14 @@ pub(super) fn list(zip: &Path, each: &mut dyn FnMut(super::archive::Listed)) -> 
 /// Unpack only what `route` gives a place, with dates and the internet mark.
 pub(super) fn take(zip: &Path, route: super::archive::Route, room: &dyn Fn(u64) -> Result<(), Fail>, prog: &Arc<Progress>, written: &mut Vec<PathBuf>) -> Result<(), Fail> {
     let text = |e: std::io::Error| Fail::Text(e.to_string());
-    let mut f = File::open(zip).map_err(text)?;
+    let mut f = Parts::open(zip).map_err(text)?;
     let cd = read_cd(&mut f).map_err(text)?;
     let want: Vec<(&CdEntry, PathBuf, PathBuf)> = cd.iter().filter_map(|e| { let rel = safe_rel(&e.name)?; let out = route(&rel)?; Some((e, rel, out)) }).collect();
-    if want.iter().any(|w| w.0.encrypted) { return Err(PASSWORD.into()); }
+    if want.iter().any(|w| w.0.encrypted) { return Err(password(&f).into()); }
     let total = want.iter().fold(0u64, |n, w| n.saturating_add(w.0.usize));
     room(total)?;
     prog.total.store(total.max(1), Ordering::Relaxed);
-    let zone = super::rar::zone_of(zip);
+    let zone = f.zone();
     for (e, rel, out) in want {
         if prog.cancel.load(Ordering::Relaxed) { return Err("Cancelled".into()); }
         if e.is_dir { std::fs::create_dir_all(&out).map_err(text)?; continue; }

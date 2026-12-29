@@ -9,6 +9,7 @@ pub mod archive;
 pub mod batch;
 pub mod checksum;
 pub mod drives;
+pub mod parts;
 pub mod rar;
 pub mod rar_pack;
 pub mod scan;

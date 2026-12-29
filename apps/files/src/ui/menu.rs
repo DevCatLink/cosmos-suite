@@ -140,7 +140,7 @@ fn item_menu(ui: &mut Ui, app: &mut App, k: usize, items: &[u32], todo: &mut Opt
         let (stem, label) = if ext.contains("motion") { ("GalaxyMotion", "Open in Cosmos Motion") } else { ("GalaxyVideo", "Open in Cosmos Studio") };
         if installed(stem) && row(ui, ic::VIDEO, label, "", TEXT) { *todo = Some(Do::Sibling(stem, args.clone())); }
     }
-    if all(&[Kind::Archive]) && n == 1 {
+    if all(&[Kind::Archive]) && (n == 1 || crate::fs::archive::one_set(&paths)) {
         if row(ui, ic::UNZIP, "Extract all", "", TEXT) { *todo = Some(Do::Extract); }
     } else {
         if row(ui, ic::ZIP, "Compress to ZIP", "", TEXT) { *todo = Some(Do::Compress); }

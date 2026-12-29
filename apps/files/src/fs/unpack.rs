@@ -74,7 +74,7 @@ pub(super) fn list(archive: &Path, password: Option<&str>, cancel: &AtomicBool, 
 /// Unpack what `route` gives a place, with dates and the internet mark. `written` gets the finished
 /// files. Returns how many links and special files were left out.
 pub(super) fn take(archive: &Path, route: Route, dest: &Path, password: Option<&str>, prog: &Arc<Progress>, written: &mut Vec<PathBuf>) -> Result<u32, Fail> {
-    let zone = rar::zone_of(archive);
+    let zone = if super::archive::is_7z(archive) { super::parts::Parts::open(archive).ok().and_then(|p| p.zone()) } else { rar::zone_of(archive) };
     let free = rar::free_space(dest);
     let (mut need, mut left_out) = (0u64, 0u32);
     let mut sizes: HashMap<PathBuf, u64> = HashMap::new();
